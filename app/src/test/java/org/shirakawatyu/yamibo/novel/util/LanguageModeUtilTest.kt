@@ -8,6 +8,8 @@ class LanguageModeUtilTest {
     @Test
     fun normalizesKnownLanguageModes() {
         assertEquals(LanguageModeUtil.SIMPLIFIED, LanguageModeUtil.normalize("zh-hans"))
+        assertEquals(LanguageModeUtil.SIMPLIFIED, LanguageModeUtil.normalize("zh-Hans"))
+        assertEquals(LanguageModeUtil.TRADITIONAL, LanguageModeUtil.normalize("zh-Hant"))
         assertEquals(LanguageModeUtil.TRADITIONAL, LanguageModeUtil.normalize("zh-tw"))
         assertEquals(LanguageModeUtil.TRADITIONAL, LanguageModeUtil.normalize("繁體中文"))
         assertEquals(LanguageModeUtil.SIMPLIFIED, LanguageModeUtil.normalize("unknown"))
@@ -15,8 +17,8 @@ class LanguageModeUtilTest {
 
     @Test
     fun buildsAcceptLanguageFromMode() {
-        assertTrue(LanguageModeUtil.acceptLanguageHeader(LanguageModeUtil.SIMPLIFIED).startsWith("zh-CN"))
-        assertTrue(LanguageModeUtil.acceptLanguageHeader(LanguageModeUtil.TRADITIONAL).startsWith("zh-TW"))
+        assertTrue(LanguageModeUtil.acceptLanguageHeader(LanguageModeUtil.SIMPLIFIED).startsWith("zh-Hans,zh-CN;q=0.9,"))
+        assertTrue(LanguageModeUtil.acceptLanguageHeader(LanguageModeUtil.TRADITIONAL).startsWith("zh-Hant,zh-TW;q=0.9,"))
     }
 
     @Test

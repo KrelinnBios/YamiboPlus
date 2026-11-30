@@ -21,9 +21,9 @@ object LanguageModeUtil {
 
     fun acceptLanguageHeader(mode: String?): String {
         return if (normalize(mode) == TRADITIONAL) {
-            "zh-TW,zh-Hant;q=0.9,zh;q=0.8,en-US;q=0.7,en;q=0.6"
+            "zh-Hant,zh-TW;q=0.9,zh;q=0.8,en-US;q=0.7,en;q=0.6"
         } else {
-            "zh-CN,zh-Hans;q=0.9,zh;q=0.8,en-US;q=0.7,en;q=0.6"
+            "zh-Hans,zh-CN;q=0.9,zh;q=0.8,en-US;q=0.7,en;q=0.6"
         }
     }
 
