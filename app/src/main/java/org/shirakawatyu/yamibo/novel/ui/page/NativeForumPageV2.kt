@@ -2276,7 +2276,7 @@ private fun ForumPostContentV2(
     onOpenImage: (String) -> Unit,
     onReply: () -> Unit = {}
 ) {
-    if (post.blocks.isEmpty() && post.attachments.isEmpty()) {
+    if (post.blocks.isEmpty() && post.attachments.isEmpty() && post.signatureBlocks.isEmpty()) {
         Text("该楼层没有可显示的内容", color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
@@ -2291,6 +2291,18 @@ private fun ForumPostContentV2(
         } else if (!attachment.isImage) {
             ForumAttachmentRowV2(attachment, onOpenLink)
         }
+    }
+    if (post.signatureBlocks.isNotEmpty()) {
+        Spacer(Modifier.height(12.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            localizedUiText("个性签名"),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(6.dp))
+        ForumPostBlocksV2(post.signatureBlocks, cookie, onOpenLink, onOpenImage, onReply)
     }
 }
 

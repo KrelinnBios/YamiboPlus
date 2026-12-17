@@ -125,9 +125,13 @@ object ThreadPageExtractor {
                     '.pi strong a'
                 ]);
                 var floor = numberFrom(text(floorNode)) || (index + 1);
+                var signatureSelector = '.sign, .signature, [id^="signature_"]';
+                var signature = Array.from(container.querySelectorAll(signatureSelector)).find(function(node) {
+                    return !message.contains(node) && !node.closest('.quote, blockquote, [hidden]');
+                });
                 var attachments = Array.from(container.querySelectorAll('a[href*="mod=attachment"][href*="aid="]'))
                     .filter(function(link) {
-                        if (link.closest('.aimg_tip, .tip_4, [id$="_menu"], .savephotop')) return false;
+                        if (link.closest(signatureSelector) || link.closest('.aimg_tip, .tip_4, [id$="_menu"], .savephotop')) return false;
                         var href = String(link.getAttribute('href') || link.href || '');
                         if (/nothumb=yes/i.test(href)) return false;
                         var nameNode = first(link, ['.link.f_b', '.f_b']);
@@ -154,7 +158,7 @@ object ThreadPageExtractor {
                 var seenAttachUrls = {};
                 attachments.forEach(function(item) { seenAttachUrls[item.attachment] = true; });
                 Array.from(container.querySelectorAll('.pattl img, img[id^="aimg_"], .img_one img, .img_list img'))
-                    .filter(function(img) { return !img.closest('[id^="postmessage_"], .message'); })
+                    .filter(function(img) { return !img.closest('[id^="postmessage_"], .message') && !img.closest(signatureSelector); })
                     .forEach(function(img, imgIndex) {
                         var rawSrc = img.getAttribute('zoomfile') || img.getAttribute('file') || img.getAttribute('data-src') || img.getAttribute('src') || '';
                         if (!rawSrc || rawSrc.indexOf('none.gif') >= 0 || rawSrc.indexOf('static/image/') >= 0) return;
@@ -180,6 +184,7 @@ object ThreadPageExtractor {
                     position: floor,
                     first: floor === 1 ? 1 : 0,
                     message: message.innerHTML,
+                    signature: signature ? signature.innerHTML : '',
                     attachments: attachments
                 };
             });

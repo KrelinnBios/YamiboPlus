@@ -573,10 +573,11 @@ object ForumApiParser {
             val floor = Regex("\\d+").find(floorText)?.value?.toIntOrNull() ?: (index + 1)
             val isFirst = floor == 1 || index == 0 && resolvedPage == 1
 
-            val blocks = parsePostBlocks(messageEl, textTransform = ::normalizedText).toMutableList()
+            val (bodyBlocks, signatureBlocks) = parsePostSections(messageEl, container, ::normalizedText)
+            val blocks = bodyBlocks.toMutableList()
             val existingImages = blocks.flattenedImages.toMutableSet()
             container.select("img[id^=aimg_], .pattl img, .img_one img, .img_list img")
-                .filter { it.closest("[id^=postmessage_], .message") == null }
+                .filter { it.closest("[id^=postmessage_], .message, $postSignatureSelector") == null }
                 .forEach { img ->
                     extractImageUrl(img)?.let { imgUrl ->
                         if (existingImages.add(imgUrl)) {
@@ -587,7 +588,9 @@ object ForumApiParser {
 
             val attachments = container.select("a[href*='mod=attachment'][href*='aid=']")
                 .mapIndexedNotNull { attachIndex, link ->
-                    if (isImageTooltipAttachmentLink(link, textTransform = ::normalizedText)) return@mapIndexedNotNull null
+                    if (link.closest(postSignatureSelector) != null ||
+                        isImageTooltipAttachmentLink(link, textTransform = ::normalizedText)
+                    ) return@mapIndexedNotNull null
                     val href = link.absUrl("href").ifBlank { absoluteUrl(link.attr("href")).orEmpty() }
                     if (href.isBlank() || href.contains("nothumb=yes", ignoreCase = true)) {
                         return@mapIndexedNotNull null
@@ -635,7 +638,8 @@ object ForumApiParser {
                 rateForm = rateForm,
                 commentForm = commentForm,
                 canRate = canRate,
-                canComment = canComment
+                canComment = canComment,
+                signatureBlocks = signatureBlocks
             )
         }
 
@@ -1328,6 +1332,7 @@ object ForumApiParser {
                     createdAt = if (post.createdAt.isBlank()) post.createdAt else tr(post.createdAt),
                     editedAt = post.editedAt?.let(::tr),
                     blocks = post.blocks.map(::translateBlock),
+                    signatureBlocks = post.signatureBlocks.map(::translateBlock),
                     attachments = post.attachments.map { att ->
                         if (att.filename.isBlank()) att else att.copy(filename = tr(att.filename))
                     },
@@ -1424,6 +1429,9 @@ object ForumApiParser {
         val anonymous = value.intValue("anonymous") != 0
         val position = value.intValue("position", value.intValue("number")).coerceAtLeast(1)
         val rawMessage = value.getString("message")
+        val message = Jsoup.parseBodyFragment(rawMessage.orEmpty(), FORUM_ORIGIN).body()
+        val (bodyBlocks, embeddedSignature) = parsePostSections(message, message, textTransform)
+        val separateSignature = value.stringValue("signature")?.takeUnless { it in setOf("0", "false", "null") }
         return ForumPost(
             id = id,
             threadId = value.stringValue("tid") ?: threadId,
@@ -1437,7 +1445,8 @@ object ForumApiParser {
             editedAt = parsePostEditedAt(rawMessage),
             floor = value.intValue("number", position).coerceAtLeast(position),
             isOriginalPost = value.intValue("first") != 0 || position == 1,
-            blocks = parsePostBlocks(rawMessage, textTransform),
+            blocks = bodyBlocks,
+            signatureBlocks = embeddedSignature.ifEmpty { parsePostBlocks(separateSignature, textTransform) },
             attachments = parseAttachments(value["attachments"] ?: value["attachlist"], textTransform)
         )
     }
@@ -1566,6 +1575,26 @@ object ForumApiParser {
         val isImage = value.intValue("isimage") != 0 ||
             extension in setOf("avif", "bmp", "gif", "jpeg", "jpg", "png", "webp")
         return ForumPostAttachment(id, filename, url, isImage)
+    }
+
+    private const val postSignatureSelector = ".sign, .signature, [id^=signature_]"
+
+    internal fun parsePostSections(
+        message: Element,
+        container: Element = message,
+        textTransform: (String?) -> String = ::normalizedText
+    ): Pair<List<ForumPostBlock>, List<ForumPostBlock>> {
+        val candidates = container.select(postSignatureSelector)
+            .filter { node -> node.parent()?.closest(postSignatureSelector) == null }
+            .filterNot { node -> node.closest(".quote, blockquote, [hidden], [style*=display:none], [style*=display: none]") != null }
+        if (candidates.isEmpty()) return parsePostBlocks(message, textTransform) to emptyList()
+
+        val main = message.clone()
+        main.select(postSignatureSelector)
+            .filter { it.closest(".quote, blockquote") == null }
+            .forEach { it.remove() }
+        val signature = candidates.flatMap { parsePostBlocks(it, textTransform) }
+        return parsePostBlocks(main, textTransform) to signature
     }
 
     private fun parsePostBlocks(

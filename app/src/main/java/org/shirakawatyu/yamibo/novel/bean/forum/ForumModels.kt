@@ -189,7 +189,8 @@ data class ForumPost(
     val rateForm: ForumPostActionForm? = null,
     val commentForm: ForumPostActionForm? = null,
     val canRate: Boolean = true,
-    val canComment: Boolean = true
+    val canComment: Boolean = true,
+    val signatureBlocks: List<ForumPostBlock> = emptyList()
 )
 
 data class ForumThreadDetail(
