@@ -59,6 +59,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import org.shirakawatyu.yamibo.novel.ui.component.AccountListCard
+import org.shirakawatyu.yamibo.novel.ui.component.AccountListCardSpacing
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboTabRow
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
@@ -502,13 +504,17 @@ fun NativeSpaceListPage(
                             }
                         }
 
+                        val usesAccountCards = currentRequest.kind == SpacePageKind.BLOG ||
+                            currentRequest.kind == SpacePageKind.USER_THREAD
                         LazyColumn(
                             state = listState,
                             modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(if (currentRequest.kind == SpacePageKind.BLOG) 6.dp else 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(
+                                if (usesAccountCards) AccountListCardSpacing.Gap else 10.dp
+                            ),
                             contentPadding = PaddingValues(
-                                start = 12.dp,
-                                end = 12.dp,
+                                start = if (usesAccountCards) AccountListCardSpacing.Edge else 12.dp,
+                                end = if (usesAccountCards) AccountListCardSpacing.Edge else 12.dp,
                                 top = if (hasFilterSection) 0.dp else 10.dp,
                                 bottom = if (blogManageMode) 96.dp else 20.dp
                             )
@@ -1391,8 +1397,7 @@ private fun BlogItemRow(
     val hapticFeedback = LocalHapticFeedback.current
     val cardModifier = Modifier
         .fillMaxWidth()
-        .padding(vertical = 4.dp)
-    Surface(
+    AccountListCard(
         modifier = if (onLongClick != null) {
             cardModifier.combinedClickable(
                 onClick = onClick,
@@ -1404,15 +1409,7 @@ private fun BlogItemRow(
         } else {
             cardModifier.clickable(onClick = onClick)
         },
-        shape = RoundedCornerShape(14.dp),
-        color = if (isManageMode && isSelected) {
-            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.52f)
-        } else {
-            MaterialTheme.colorScheme.surface
-        },
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
+        selected = isManageMode && isSelected
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -1430,10 +1427,10 @@ private fun BlogItemRow(
             modifier = Modifier
                 .weight(1f)
                 .padding(
-                    start = if (isManageMode) 2.dp else 13.dp,
-                    top = 13.dp,
-                    end = if (item.isPinned) 42.dp else 13.dp,
-                    bottom = 13.dp
+                    start = if (isManageMode) 2.dp else AccountListCardSpacing.ContentHorizontal,
+                    top = AccountListCardSpacing.ContentVertical,
+                    end = if (item.isPinned) 42.dp else AccountListCardSpacing.ContentHorizontal,
+                    bottom = AccountListCardSpacing.ContentVertical
                 ),
             verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
@@ -1752,11 +1749,14 @@ private fun UserThreadGroupCard(
     onTitleClick: () -> Unit,
     onItemClick: (SpaceListItem.UserThread) -> Unit
 ) {
-    ItemCard {
+    AccountListCard {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .padding(
+                    horizontal = AccountListCardSpacing.ContentHorizontal,
+                    vertical = AccountListCardSpacing.ContentVertical
+                )
         ) {
             UserThreadInlineTitle(
                 item = group.items.first(),
@@ -1817,11 +1817,14 @@ private fun UserThreadGroupCard(
 
 @Composable
 private fun UserThreadItemRow(item: SpaceListItem.UserThread, onClick: () -> Unit) {
-    ItemCard(onClick) {
+    AccountListCard(modifier = Modifier.clickable(onClick = onClick)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .padding(
+                    horizontal = AccountListCardSpacing.ContentHorizontal,
+                    vertical = AccountListCardSpacing.ContentVertical
+                )
         ) {
             UserThreadInlineTitle(item)
             if (item.replyExcerpt.isNotBlank()) {

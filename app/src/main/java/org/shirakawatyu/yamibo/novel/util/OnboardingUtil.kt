@@ -8,8 +8,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
  */
 object OnboardingUtil {
     enum class Page(val storageKey: String) {
-        BOTTOM_NAV("bottom_nav"),
-        MANGA_HOME("manga_home"),
+        WELCOME("welcome_guide"),
         MANGA_READER("manga_reader"),
         FAVORITE("favorite"),
         NOVEL_READER("novel_reader"),

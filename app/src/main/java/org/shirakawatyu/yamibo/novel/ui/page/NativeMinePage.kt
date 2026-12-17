@@ -390,6 +390,7 @@ private fun UserProfileCard(
     val totalCredits = profile.totalCredits.takeIf { it > 0 } ?: profile.credits
     val avatarShape = RoundedCornerShape(6.dp)
     val avatarSize = (LocalConfiguration.current.screenWidthDp.dp - 280.dp).coerceIn(88.dp, 120.dp)
+    val identityWidth = avatarSize + 12.dp
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -403,27 +404,29 @@ private fun UserProfileCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    modifier = Modifier.size(avatarSize).clickable(onClick = onManualSign),
-                    shape = avatarShape,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(
-                        if (signStatus == TodaySignStatus.SIGNED) 3.dp else 2.dp,
-                        if (signStatus == TodaySignStatus.SIGNED) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.outlineVariant
-                        }
-                    )
-                ) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current).data(profile.avatarUrl).crossfade(true).build(),
-                        contentDescription = "手动签到",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize().clip(avatarShape)
-                    )
+                Box(Modifier.width(identityWidth), contentAlignment = Alignment.Center) {
+                    Surface(
+                        modifier = Modifier.size(avatarSize).clickable(onClick = onManualSign),
+                        shape = avatarShape,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            if (signStatus == TodaySignStatus.SIGNED) 3.dp else 2.dp,
+                            if (signStatus == TodaySignStatus.SIGNED) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant
+                            }
+                        )
+                    ) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(LocalContext.current).data(profile.avatarUrl).crossfade(true).build(),
+                            contentDescription = "手动签到",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize().clip(avatarShape)
+                        )
+                    }
                 }
-                Spacer(Modifier.width(14.dp))
+                Spacer(Modifier.width(10.dp))
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -473,31 +476,30 @@ private fun UserProfileCard(
                     }
                 }
             }
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(16.dp))
             val username = profile.username.ifEmpty { "未登录" }
-            val usernameWidth = rememberTextMeasurer().measure(
-                text = LanguageModeUtil.displayText(username),
-                style = LocalTextStyle.current.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold),
-                softWrap = false,
-                maxLines = 1
-            ).size.width
-            val useFullWidth = with(LocalDensity.current) { usernameWidth >= avatarSize.roundToPx() }
-            if (useFullWidth) {
-                ProfileIdentity(username, profile, onOpenProfile, onOpenUserGroup, Modifier.fillMaxWidth())
-                Spacer(Modifier.height(12.dp))
-                ProfileStats(totalCredits, profile, onOpenCredits, Modifier.fillMaxWidth())
-            } else {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    ProfileIdentity(
-                        username, profile, onOpenProfile, onOpenUserGroup,
-                        Modifier.width(avatarSize).alignBy(LastBaseline)
-                    )
-                    Spacer(Modifier.width(14.dp))
-                    ProfileStats(
-                        totalCredits, profile, onOpenCredits,
-                        Modifier.weight(1f).alignBy(LastBaseline)
-                    )
-                }
+            val nameText = LanguageModeUtil.displayText(username)
+            val measurer = rememberTextMeasurer()
+            val baseStyle = LocalTextStyle.current.copy(fontWeight = FontWeight.Bold)
+            val maxNameWidth = with(LocalDensity.current) { identityWidth.roundToPx() }
+            val nameFontSize = listOf(18.sp, 17.sp, 16.sp).firstOrNull { size ->
+                measurer.measure(
+                    text = nameText,
+                    style = baseStyle.copy(fontSize = size),
+                    softWrap = false,
+                    maxLines = 1
+                ).size.width <= maxNameWidth
+            } ?: 16.sp
+            Row(modifier = Modifier.fillMaxWidth()) {
+                ProfileIdentity(
+                    username, profile, onOpenProfile, onOpenUserGroup, nameFontSize,
+                    Modifier.width(identityWidth).alignBy(LastBaseline)
+                )
+                Spacer(Modifier.width(10.dp))
+                ProfileStats(
+                    totalCredits, profile, onOpenCredits,
+                    Modifier.weight(1f).alignBy(LastBaseline)
+                )
             }
         }
     }
@@ -509,6 +511,7 @@ private fun ProfileIdentity(
     profile: UserProfile,
     onOpenProfile: () -> Unit,
     onOpenUserGroup: () -> Unit,
+    nameFontSize: TextUnit,
     modifier: Modifier
 ) {
     Column(
@@ -518,7 +521,7 @@ private fun ProfileIdentity(
         ProfileTextLink(
             text = username,
             color = MaterialTheme.colorScheme.primary,
-            fontSize = 18.sp,
+            fontSize = nameFontSize,
             bold = true,
             maxLines = Int.MAX_VALUE,
             onClick = onOpenProfile

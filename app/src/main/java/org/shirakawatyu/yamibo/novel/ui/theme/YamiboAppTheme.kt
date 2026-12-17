@@ -700,6 +700,343 @@ enum class YamiboAppTheme(val label: String, val isDark: Boolean, val scheme: Co
         )
     ),
 
+    WINE_LIGHT(
+        label = "\u9152\u7EA2\u00B7\u6D45",
+        isDark = false,
+        scheme = yamiboLightScheme(
+            primary = Color(0xFF712943),
+            primaryContainer = Color(0xFFF8D9E4),
+            secondary = Color(0xFF6A4C57),
+            secondaryContainer = Color(0xFFEEDCE3),
+            background = Color(0xFFFFF8FA),
+            surface = Color(0xFFFFFCFD),
+            surfaceVariant = Color(0xFFECDCE2)
+        )
+    ),
+
+    WINE_DARK(
+        label = "\u9152\u7EA2\u00B7\u6DF1",
+        isDark = true,
+        scheme = yamiboDarkScheme(
+            primary = Color(0xFFF3B0C4),
+            primaryContainer = Color(0xFF532438),
+            secondary = Color(0xFFD3A9B7),
+            secondaryContainer = Color(0xFF412A33),
+            background = Color(0xFF1B1317),
+            surface = Color(0xFF2A1B21),
+            surfaceVariant = Color(0xFF4A333D)
+        )
+    ),
+
+    LILAC_LIGHT(
+        label = "\u4E01\u9999\u00B7\u6D45",
+        isDark = false,
+        scheme = yamiboLightScheme(
+            primary = Color(0xFF73538B),
+            primaryContainer = Color(0xFFEFDDFA),
+            secondary = Color(0xFF63536E),
+            secondaryContainer = Color(0xFFE9DFEF),
+            background = Color(0xFFFCF8FD),
+            surface = Color(0xFFFFFCFF),
+            surfaceVariant = Color(0xFFE9E0EE)
+        )
+    ),
+
+    LILAC_DARK(
+        label = "\u4E01\u9999\u00B7\u6DF1",
+        isDark = true,
+        scheme = yamiboDarkScheme(
+            primary = Color(0xFFDCBAF3),
+            primaryContainer = Color(0xFF4D3462),
+            secondary = Color(0xFFCEB8D8),
+            secondaryContainer = Color(0xFF3D3346),
+            background = Color(0xFF19141D),
+            surface = Color(0xFF241D2A),
+            surfaceVariant = Color(0xFF47374F)
+        )
+    ),
+
+    FJORD_LIGHT(
+        label = "\u5CE1\u6E7E\u00B7\u6D45",
+        isDark = false,
+        scheme = yamiboLightScheme(
+            primary = Color(0xFF235B72),
+            primaryContainer = Color(0xFFD5EBF3),
+            secondary = Color(0xFF45616A),
+            secondaryContainer = Color(0xFFD8E8EC),
+            background = Color(0xFFF5FAFC),
+            surface = Color(0xFFFCFEFF),
+            surfaceVariant = Color(0xFFDDE9EE)
+        )
+    ),
+
+    FJORD_DARK(
+        label = "\u5CE1\u6E7E\u00B7\u6DF1",
+        isDark = true,
+        scheme = yamiboDarkScheme(
+            primary = Color(0xFF9DD0E5),
+            primaryContainer = Color(0xFF20475A),
+            secondary = Color(0xFFACCCD5),
+            secondaryContainer = Color(0xFF2D424A),
+            background = Color(0xFF10191D),
+            surface = Color(0xFF18262C),
+            surfaceVariant = Color(0xFF304750)
+        )
+    ),
+
+    DUNE_LIGHT(
+        label = "\u6C99\u4E18\u00B7\u6D45",
+        isDark = false,
+        scheme = yamiboLightScheme(
+            primary = Color(0xFF69573F),
+            primaryContainer = Color(0xFFEDE1CD),
+            secondary = Color(0xFF675E50),
+            secondaryContainer = Color(0xFFEAE3D6),
+            background = Color(0xFFFBF8F3),
+            surface = Color(0xFFFFFDF9),
+            surfaceVariant = Color(0xFFE9E2D6)
+        )
+    ),
+
+    DUNE_DARK(
+        label = "\u6C99\u4E18\u00B7\u6DF1",
+        isDark = true,
+        scheme = yamiboDarkScheme(
+            primary = Color(0xFFDBC5A4),
+            primaryContainer = Color(0xFF493C2B),
+            secondary = Color(0xFFD6C9B6),
+            secondaryContainer = Color(0xFF42392E),
+            background = Color(0xFF1B1813),
+            surface = Color(0xFF262118),
+            surfaceVariant = Color(0xFF473E31)
+        )
+    ),
+
+
+    GLACIER_LIGHT(
+        label = "\u51B0\u5DDD\u00B7\u6D45",
+        isDark = false,
+        scheme = yamiboLightScheme(
+            primary = Color(0xFF006A80),
+            primaryContainer = Color(0xFFC8F0F8),
+            secondary = Color(0xFF40616C),
+            secondaryContainer = Color(0xFFD5E9EF),
+            background = Color(0xFFF2FAFC),
+            surface = Color(0xFFFCFEFF),
+            surfaceVariant = Color(0xFFDBEEF2)
+        )
+    ),
+
+    GLACIER_DARK(
+        label = "\u51B0\u5DDD\u00B7\u6DF1",
+        isDark = true,
+        scheme = yamiboDarkScheme(
+            primary = Color(0xFF84D3E9),
+            primaryContainer = Color(0xFF10485A),
+            secondary = Color(0xFFA6CBD6),
+            secondaryContainer = Color(0xFF2A444D),
+            background = Color(0xFF0E191E),
+            surface = Color(0xFF15262D),
+            surfaceVariant = Color(0xFF2C4854)
+        )
+    ),
+
+    COBALT_LIGHT(
+        label = "\u94B4\u84DD\u00B7\u6D45",
+        isDark = false,
+        scheme = yamiboLightScheme(
+            primary = Color(0xFF1549C1),
+            primaryContainer = Color(0xFFDCE5FF),
+            secondary = Color(0xFF4D5D84),
+            secondaryContainer = Color(0xFFDDE5F7),
+            background = Color(0xFFF5F8FF),
+            surface = Color(0xFFFCFDFF),
+            surfaceVariant = Color(0xFFDEE6F7)
+        )
+    ),
+
+    COBALT_DARK(
+        label = "\u94B4\u84DD\u00B7\u6DF1",
+        isDark = true,
+        scheme = yamiboDarkScheme(
+            primary = Color(0xFFAEC7FF),
+            primaryContainer = Color(0xFF203B8D),
+            secondary = Color(0xFFAEBEDF),
+            secondaryContainer = Color(0xFF304164),
+            background = Color(0xFF0D1524),
+            surface = Color(0xFF172440),
+            surfaceVariant = Color(0xFF293D65)
+        )
+    ),
+
+    DEEP_SEA_LIGHT(
+        label = "\u6DF1\u6D77\u00B7\u6D45",
+        isDark = false,
+        scheme = yamiboLightScheme(
+            primary = Color(0xFF183968),
+            primaryContainer = Color(0xFFD7E5F9),
+            secondary = Color(0xFF495D75),
+            secondaryContainer = Color(0xFFDCE7F3),
+            background = Color(0xFFF4F8FD),
+            surface = Color(0xFFFCFDFF),
+            surfaceVariant = Color(0xFFDDE7F3)
+        )
+    ),
+
+    DEEP_SEA_DARK(
+        label = "\u6DF1\u6D77\u00B7\u6DF1",
+        isDark = true,
+        scheme = yamiboDarkScheme(
+            primary = Color(0xFFAAC7F3),
+            primaryContainer = Color(0xFF1B3657),
+            secondary = Color(0xFFB0C7E1),
+            secondaryContainer = Color(0xFF2F4056),
+            background = Color(0xFF0A1424),
+            surface = Color(0xFF111E32),
+            surfaceVariant = Color(0xFF263B54)
+        )
+    ),
+
+    IRIS_LIGHT(
+        label = "\u9E22\u5C3E\u00B7\u6D45",
+        isDark = false,
+        scheme = yamiboLightScheme(
+            primary = Color(0xFF6351C5),
+            primaryContainer = Color(0xFFE8E1FF),
+            secondary = Color(0xFF5B547C),
+            secondaryContainer = Color(0xFFE9E1F6),
+            background = Color(0xFFFAF7FF),
+            surface = Color(0xFFFEFCFF),
+            surfaceVariant = Color(0xFFE9E0F4)
+        )
+    ),
+
+    IRIS_DARK(
+        label = "\u9E22\u5C3E\u00B7\u6DF1",
+        isDark = true,
+        scheme = yamiboDarkScheme(
+            primary = Color(0xFFC9BAFF),
+            primaryContainer = Color(0xFF43378B),
+            secondary = Color(0xFFC2B7DE),
+            secondaryContainer = Color(0xFF403753),
+            background = Color(0xFF171225),
+            surface = Color(0xFF221A37),
+            surfaceVariant = Color(0xFF45366C)
+        )
+    ),
+
+    CORAL_LIGHT(
+        label = "\u73CA\u745A\u00B7\u6D45",
+        isDark = false,
+        scheme = yamiboLightScheme(
+            primary = Color(0xFFA04652),
+            primaryContainer = Color(0xFFFFDBDB),
+            secondary = Color(0xFF775457),
+            secondaryContainer = Color(0xFFF3DEDE),
+            background = Color(0xFFFFF7F6),
+            surface = Color(0xFFFFFCFB),
+            surfaceVariant = Color(0xFFF2DEDB)
+        )
+    ),
+
+    CORAL_DARK(
+        label = "\u73CA\u745A\u00B7\u6DF1",
+        isDark = true,
+        scheme = yamiboDarkScheme(
+            primary = Color(0xFFFFB6BA),
+            primaryContainer = Color(0xFF682934),
+            secondary = Color(0xFFE1B9B9),
+            secondaryContainer = Color(0xFF512F34),
+            background = Color(0xFF201316),
+            surface = Color(0xFF2D1A1F),
+            surfaceVariant = Color(0xFF533139)
+        )
+    ),
+
+    SAFFRON_LIGHT(
+        label = "\u85CF\u7EA2\u00B7\u6D45",
+        isDark = false,
+        scheme = yamiboLightScheme(
+            primary = Color(0xFF805B16),
+            primaryContainer = Color(0xFFFFE4AB),
+            secondary = Color(0xFF6D5B3B),
+            secondaryContainer = Color(0xFFF3E5C9),
+            background = Color(0xFFFFF9EC),
+            surface = Color(0xFFFFFCF5),
+            surfaceVariant = Color(0xFFF1E6CF)
+        )
+    ),
+
+    SAFFRON_DARK(
+        label = "\u85CF\u7EA2\u00B7\u6DF1",
+        isDark = true,
+        scheme = yamiboDarkScheme(
+            primary = Color(0xFFF7C76F),
+            primaryContainer = Color(0xFF523B0D),
+            secondary = Color(0xFFDCC8A1),
+            secondaryContainer = Color(0xFF473B25),
+            background = Color(0xFF1D170C),
+            surface = Color(0xFF292011),
+            surfaceVariant = Color(0xFF503C21)
+        )
+    ),
+
+    SAGE_LIGHT(
+        label = "\u9F20\u5C3E\u8349\u00B7\u6D45",
+        isDark = false,
+        scheme = yamiboLightScheme(
+            primary = Color(0xFF45634F),
+            primaryContainer = Color(0xFFD7ECD9),
+            secondary = Color(0xFF536458),
+            secondaryContainer = Color(0xFFDCE9DD),
+            background = Color(0xFFF4FAF5),
+            surface = Color(0xFFFBFEFB),
+            surfaceVariant = Color(0xFFDFEBE0)
+        )
+    ),
+
+    SAGE_DARK(
+        label = "\u9F20\u5C3E\u8349\u00B7\u6DF1",
+        isDark = true,
+        scheme = yamiboDarkScheme(
+            primary = Color(0xFFB0D4B8),
+            primaryContainer = Color(0xFF304F3C),
+            secondary = Color(0xFFB8CEBB),
+            secondaryContainer = Color(0xFF33473A),
+            background = Color(0xFF111916),
+            surface = Color(0xFF1B2820),
+            surfaceVariant = Color(0xFF394A3F)
+        )
+    ),
+
+    STONE_LIGHT(
+        label = "\u5CA9\u7070\u00B7\u6D45",
+        isDark = false,
+        scheme = yamiboLightScheme(
+            primary = Color(0xFF535D55),
+            primaryContainer = Color(0xFFE0E9E0),
+            secondary = Color(0xFF555F56),
+            secondaryContainer = Color(0xFFE2E9E2),
+            background = Color(0xFFF6F9F5),
+            surface = Color(0xFFFCFDFB),
+            surfaceVariant = Color(0xFFE4EBE4)
+        )
+    ),
+
+    STONE_DARK(
+        label = "\u5CA9\u7070\u00B7\u6DF1",
+        isDark = true,
+        scheme = yamiboDarkScheme(
+            primary = Color(0xFFBBCBC0),
+            primaryContainer = Color(0xFF35473C),
+            secondary = Color(0xFFBECBC0),
+            secondaryContainer = Color(0xFF3A443D),
+            background = Color(0xFF151A17),
+            surface = Color(0xFF1D2520),
+            surfaceVariant = Color(0xFF3A4740)
+        )
+    ),
+
     WHITE(
         label = "月白",
         isDark = false,
@@ -932,6 +1269,78 @@ enum class YamiboThemePalette(
         YamiboAppTheme.MAGENTA_DARK,
         listOf(Color(0xFF9B2E7E), Color(0xFFFFD7F0), Color(0xFFFFADE0), Color(0xFF281821))
     ),
+    WINE(
+        "\u9152\u7EA2",
+        YamiboAppTheme.WINE_LIGHT,
+        YamiboAppTheme.WINE_DARK,
+        themeSwatches(YamiboAppTheme.WINE_LIGHT, YamiboAppTheme.WINE_DARK)
+    ),
+    LILAC(
+        "\u4E01\u9999",
+        YamiboAppTheme.LILAC_LIGHT,
+        YamiboAppTheme.LILAC_DARK,
+        themeSwatches(YamiboAppTheme.LILAC_LIGHT, YamiboAppTheme.LILAC_DARK)
+    ),
+    FJORD(
+        "\u5CE1\u6E7E",
+        YamiboAppTheme.FJORD_LIGHT,
+        YamiboAppTheme.FJORD_DARK,
+        themeSwatches(YamiboAppTheme.FJORD_LIGHT, YamiboAppTheme.FJORD_DARK)
+    ),
+    DUNE(
+        "\u6C99\u4E18",
+        YamiboAppTheme.DUNE_LIGHT,
+        YamiboAppTheme.DUNE_DARK,
+        themeSwatches(YamiboAppTheme.DUNE_LIGHT, YamiboAppTheme.DUNE_DARK)
+    ),
+    GLACIER(
+        "\u51B0\u5DDD",
+        YamiboAppTheme.GLACIER_LIGHT,
+        YamiboAppTheme.GLACIER_DARK,
+        themeSwatches(YamiboAppTheme.GLACIER_LIGHT, YamiboAppTheme.GLACIER_DARK)
+    ),
+    COBALT(
+        "\u94B4\u84DD",
+        YamiboAppTheme.COBALT_LIGHT,
+        YamiboAppTheme.COBALT_DARK,
+        themeSwatches(YamiboAppTheme.COBALT_LIGHT, YamiboAppTheme.COBALT_DARK)
+    ),
+    DEEP_SEA(
+        "\u6DF1\u6D77",
+        YamiboAppTheme.DEEP_SEA_LIGHT,
+        YamiboAppTheme.DEEP_SEA_DARK,
+        themeSwatches(YamiboAppTheme.DEEP_SEA_LIGHT, YamiboAppTheme.DEEP_SEA_DARK)
+    ),
+    IRIS(
+        "\u9E22\u5C3E",
+        YamiboAppTheme.IRIS_LIGHT,
+        YamiboAppTheme.IRIS_DARK,
+        themeSwatches(YamiboAppTheme.IRIS_LIGHT, YamiboAppTheme.IRIS_DARK)
+    ),
+    CORAL(
+        "\u73CA\u745A",
+        YamiboAppTheme.CORAL_LIGHT,
+        YamiboAppTheme.CORAL_DARK,
+        themeSwatches(YamiboAppTheme.CORAL_LIGHT, YamiboAppTheme.CORAL_DARK)
+    ),
+    SAFFRON(
+        "\u85CF\u7EA2",
+        YamiboAppTheme.SAFFRON_LIGHT,
+        YamiboAppTheme.SAFFRON_DARK,
+        themeSwatches(YamiboAppTheme.SAFFRON_LIGHT, YamiboAppTheme.SAFFRON_DARK)
+    ),
+    SAGE(
+        "\u9F20\u5C3E\u8349",
+        YamiboAppTheme.SAGE_LIGHT,
+        YamiboAppTheme.SAGE_DARK,
+        themeSwatches(YamiboAppTheme.SAGE_LIGHT, YamiboAppTheme.SAGE_DARK)
+    ),
+    STONE(
+        "\u5CA9\u7070",
+        YamiboAppTheme.STONE_LIGHT,
+        YamiboAppTheme.STONE_DARK,
+        themeSwatches(YamiboAppTheme.STONE_LIGHT, YamiboAppTheme.STONE_DARK)
+    ),
     WHITE(
         "月白",
         YamiboAppTheme.WHITE,
@@ -948,6 +1357,13 @@ enum class YamiboThemePalette(
     fun resolve(isDark: Boolean): YamiboAppTheme = if (isDark) darkTheme else lightTheme
 
     companion object {
+        internal val displayOrder = listOf(
+            CLASSIC, CRIMSON, ORANGE, CORAL, CHESTNUT, AMBER, DUNE, SAFFRON,
+            GOLD, LIME, MOSS, GREEN, SAGE, STONE, JADE, TEAL,
+            CYAN, GLACIER, FJORD, MIST, BLUE, DEEP_SEA, COBALT, INDIGO,
+            IRIS, PURPLE, LILAC, MAGENTA, WINE, SAKURA, WHITE, BLACK
+        )
+
         val DEFAULT = CLASSIC
 
         fun parse(name: String?): YamiboThemePalette? =
@@ -972,11 +1388,31 @@ enum class YamiboThemePalette(
             YamiboAppTheme.INDIGO_LIGHT, YamiboAppTheme.INDIGO_DARK -> INDIGO
             YamiboAppTheme.PURPLE_LIGHT, YamiboAppTheme.MIDNIGHT_PURPLE -> PURPLE
             YamiboAppTheme.MAGENTA_LIGHT, YamiboAppTheme.MAGENTA_DARK -> MAGENTA
+            YamiboAppTheme.WINE_LIGHT, YamiboAppTheme.WINE_DARK -> WINE
+            YamiboAppTheme.LILAC_LIGHT, YamiboAppTheme.LILAC_DARK -> LILAC
+            YamiboAppTheme.FJORD_LIGHT, YamiboAppTheme.FJORD_DARK -> FJORD
+            YamiboAppTheme.DUNE_LIGHT, YamiboAppTheme.DUNE_DARK -> DUNE
+            YamiboAppTheme.GLACIER_LIGHT, YamiboAppTheme.GLACIER_DARK -> GLACIER
+            YamiboAppTheme.COBALT_LIGHT, YamiboAppTheme.COBALT_DARK -> COBALT
+            YamiboAppTheme.DEEP_SEA_LIGHT, YamiboAppTheme.DEEP_SEA_DARK -> DEEP_SEA
+            YamiboAppTheme.IRIS_LIGHT, YamiboAppTheme.IRIS_DARK -> IRIS
+            YamiboAppTheme.CORAL_LIGHT, YamiboAppTheme.CORAL_DARK -> CORAL
+            YamiboAppTheme.SAFFRON_LIGHT, YamiboAppTheme.SAFFRON_DARK -> SAFFRON
+            YamiboAppTheme.SAGE_LIGHT, YamiboAppTheme.SAGE_DARK -> SAGE
+            YamiboAppTheme.STONE_LIGHT, YamiboAppTheme.STONE_DARK -> STONE
             YamiboAppTheme.WHITE -> WHITE
             YamiboAppTheme.BLACK -> BLACK
         }
     }
 }
+
+private fun themeSwatches(light: YamiboAppTheme, dark: YamiboAppTheme): List<Color> = listOf(
+    light.scheme.primary,
+    light.scheme.primaryContainer,
+    dark.scheme.primary,
+    dark.scheme.surface
+)
+
 
 enum class YamiboThemeMode(val label: String) {
     SYSTEM("自动"),
@@ -999,7 +1435,7 @@ enum class YamiboThemeMode(val label: String) {
 
 data class YamiboThemePreference(
     val palette: YamiboThemePalette = YamiboThemePalette.DEFAULT,
-    val mode: YamiboThemeMode = YamiboThemeMode.SYSTEM,
+    val mode: YamiboThemeMode = YamiboThemeMode.LIGHT,
     val pureBlack: Boolean = false
 ) {
     fun resolve(systemDark: Boolean): YamiboAppTheme =
@@ -1017,7 +1453,7 @@ data class YamiboThemePreference(
                 ?: legacyTheme?.let(YamiboThemePalette::fromTheme)
                 ?: YamiboThemePalette.DEFAULT
             val mode = YamiboThemeMode.parse(modeName) ?: when {
-                legacyTheme == null -> YamiboThemeMode.SYSTEM
+                legacyTheme == null -> YamiboThemeMode.LIGHT
                 legacyTheme.isDark -> YamiboThemeMode.DARK
                 else -> YamiboThemeMode.LIGHT
             }
@@ -1037,7 +1473,7 @@ internal object YamiboThemeStateHolder {
     val isDarkMode = MutableStateFlow(false)
     val appTheme = MutableStateFlow(YamiboAppTheme.CLASSIC_LIGHT)
     val themePreference = MutableStateFlow(YamiboThemePreference())
-    val themeMode = MutableStateFlow(YamiboThemeMode.SYSTEM)
+    val themeMode = MutableStateFlow(YamiboThemeMode.LIGHT)
     val themePalette = MutableStateFlow(YamiboThemePalette.DEFAULT)
     val pureBlackMode = MutableStateFlow(false)
 

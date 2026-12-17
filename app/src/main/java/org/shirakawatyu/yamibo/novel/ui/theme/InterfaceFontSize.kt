@@ -7,9 +7,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 
 internal enum class InterfaceFontSize(val label: String, val multiplier: Float) {
+    EXTRA_SMALL("最小", 0.75f),
     SMALL("较小", 0.85f),
     DEFAULT("默认", 1f),
-    LARGE("较大", 1.15f);
+    LARGE("较大", 1.15f),
+    EXTRA_LARGE("最大", 1.30f);
 
     fun applyTo(systemFontScale: Float): Float = systemFontScale * multiplier
 

@@ -82,11 +82,8 @@ import org.shirakawatyu.yamibo.novel.ui.theme.yamiboFocusBorderColor
 import org.shirakawatyu.yamibo.novel.ui.vm.BottomNavBarVM
 import org.shirakawatyu.yamibo.novel.ui.vm.FavoriteTypeResolver
 import org.shirakawatyu.yamibo.novel.ui.vm.MangaHomeVM
-import org.shirakawatyu.yamibo.novel.ui.widget.OnboardingOverlay
-import org.shirakawatyu.yamibo.novel.ui.widget.OnboardingStep
 import org.shirakawatyu.yamibo.novel.ui.widget.ObserveBottomBarLazyListScroll
 
-import org.shirakawatyu.yamibo.novel.util.OnboardingUtil
 import org.shirakawatyu.yamibo.novel.util.localizedUiText
 import org.shirakawatyu.yamibo.novel.util.favorite.FavoriteUtil
 import org.shirakawatyu.yamibo.novel.util.manga.MangaProber
@@ -119,20 +116,6 @@ fun MangaHomePage(
             .mapTo(HashSet()) { MangaTitleCleaner.getCleanBookName(it.title) }
     }
 
-    OnboardingOverlay(
-        page = OnboardingUtil.Page.MANGA_HOME,
-        enabled = GlobalData.currentUid.isNotBlank(),
-        steps = listOf(
-            OnboardingStep(
-                title = "漫画发现小提示",
-                description = "可在顶部分区切换中文漫画区和漫画图源区，点击搜索图标按书名/作者搜索。"
-            ),
-            OnboardingStep(
-                title = "漫画发现小提示",
-                description = "点开一部作品后会自动生成本地漫画目录，之后可以在目录里更新、整理章节顺序。"
-            )
-        )
-    )
 
     val componentColors = yamiboComponentColors()
     val headerContainerColor = componentColors.topBarContainer

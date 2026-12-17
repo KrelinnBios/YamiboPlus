@@ -6,14 +6,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.shirakawatyu.yamibo.novel.ui.theme.yamiboSliderColors
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -25,14 +23,13 @@ fun ReaderProgressSlider(
     modifier: Modifier = Modifier,
     onValueChangeFinished: (() -> Unit)? = null
 ) {
-    Slider(
+    YamiboSlider(
         value = value.coerceIn(valueRange.start, valueRange.endInclusive),
         onValueChange = onValueChange,
         onValueChangeFinished = onValueChangeFinished,
         valueRange = valueRange,
         steps = 0,
-        modifier = modifier.height(24.dp),
-        colors = yamiboSliderColors()
+        modifier = modifier.height(24.dp)
     )
 }
 
@@ -57,15 +54,14 @@ fun ReaderSettingSlider(
             fontSize = 15.sp,
             modifier = Modifier.width(82.dp)
         )
-        Slider(
+        YamiboSlider(
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),
             onValueChange = onValueChange,
             valueRange = valueRange,
             steps = steps,
             modifier = Modifier
                 .weight(1f)
-                .height(32.dp),
-            colors = yamiboSliderColors()
+                .height(32.dp)
         )
     }
 }

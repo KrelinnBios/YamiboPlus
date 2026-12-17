@@ -53,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import org.shirakawatyu.yamibo.novel.ui.page.NativeUsageGuidePage
+import org.shirakawatyu.yamibo.novel.ui.page.NativeWelcomeGuideDialog
 import org.shirakawatyu.yamibo.novel.ui.theme.InterfaceFontSize
 import org.shirakawatyu.yamibo.novel.ui.theme.LocalSystemInterfaceDensity
 import org.shirakawatyu.yamibo.novel.ui.theme.WithReaderFontDensity
@@ -143,8 +144,6 @@ import org.shirakawatyu.yamibo.novel.ui.theme.yamiboComponentColors
 import org.shirakawatyu.yamibo.novel.ui.vm.BottomNavBarVM
 import org.shirakawatyu.yamibo.novel.ui.vm.ViewModelFactory
 import org.shirakawatyu.yamibo.novel.ui.widget.BottomNavBar
-import org.shirakawatyu.yamibo.novel.ui.widget.OnboardingOverlay
-import org.shirakawatyu.yamibo.novel.ui.widget.OnboardingStep
 import org.shirakawatyu.yamibo.novel.ui.widget.YamiboToastHost
 import org.shirakawatyu.yamibo.novel.util.AccountSyncManager
 import org.shirakawatyu.yamibo.novel.util.AppUpdateInfo
@@ -699,24 +698,25 @@ fun App(webChromeClient: WebChromeClient) {
                             }
                         }
 
-                        OnboardingOverlay(
-                            page = OnboardingUtil.Page.BOTTOM_NAV,
-                            enabled = GlobalData.currentUid.isNotBlank() && bottomNavBarVM.showBottomNavBar,
-                            steps = listOf(
-                                OnboardingStep(
-                                    title = "底栏操作小提示",
-                                    description = "单击底栏图标：切换到对应板块；已在该板块时单击不会重新加载。"
-                                ),
-                                OnboardingStep(
-                                    title = "底栏操作小提示",
-                                    description = "长按底栏图标：直接回到该板块主页（论坛首页/个人资料/漫画首页/收藏首页）。"
-                                ),
-                                OnboardingStep(
-                                    title = "底栏操作小提示",
-                                    description = "下拉页面：刷新当前内容，长按已不再用于刷新。"
-                                )
+                        var welcomePending by rememberSaveable { mutableStateOf(false) }
+                        LaunchedEffect(Unit) {
+                            OnboardingUtil.hasShown(OnboardingUtil.Page.WELCOME) { shown ->
+                                welcomePending = !shown
+                            }
+                        }
+                        if (welcomePending && currentRoute == homeRoute && appUpdateInfo == null) {
+                            val dismissWelcome = {
+                                welcomePending = false
+                                OnboardingUtil.markShown(OnboardingUtil.Page.WELCOME)
+                            }
+                            NativeWelcomeGuideDialog(
+                                onDismiss = dismissWelcome,
+                                onOpenGuide = {
+                                    dismissWelcome()
+                                    navController.navigate("NativeUsageGuidePage") { launchSingleTop = true }
+                                }
                             )
-                        )
+                        }
 
                         val density = androidx.compose.ui.platform.LocalDensity.current.density
 

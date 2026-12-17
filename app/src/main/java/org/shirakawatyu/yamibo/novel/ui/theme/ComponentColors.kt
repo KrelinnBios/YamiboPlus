@@ -116,9 +116,9 @@ fun yamiboSliderColors(): SliderColors {
     return SliderDefaults.colors(
         thumbColor = colors.primary,
         activeTrackColor = colors.primary,
-        activeTickColor = colors.primary,
+        activeTickColor = colors.onPrimary,
         inactiveTrackColor = colors.primary.copy(alpha = 0.24f),
-        inactiveTickColor = colors.primary.copy(alpha = 0.24f),
+        inactiveTickColor = colors.primary.copy(alpha = 0.65f),
         disabledThumbColor = colors.onSurface.copy(alpha = 0.38f),
         disabledActiveTrackColor = colors.onSurface.copy(alpha = 0.38f),
         disabledInactiveTrackColor = colors.onSurface.copy(alpha = 0.12f),

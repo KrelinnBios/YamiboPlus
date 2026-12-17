@@ -33,6 +33,8 @@ import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
+import org.shirakawatyu.yamibo.novel.ui.component.AccountListCard
+import org.shirakawatyu.yamibo.novel.ui.component.AccountListCardSpacing
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog as AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -879,14 +881,11 @@ fun HistoryPage(navController: NavController) {
                         ) { entry ->
                             val isSelected = entry.url in selectedUrls
 
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                shape = RoundedCornerShape(14.dp),
-                                tonalElevation = 0.dp,
-                                shadowElevation = 1.dp
+                            AccountListCard(
+                                modifier = Modifier.padding(
+                                    horizontal = AccountListCardSpacing.Edge,
+                                    vertical = AccountListCardSpacing.Gap / 2
+                                )
                             ) {
                             Row(
                                 modifier = Modifier
@@ -919,7 +918,10 @@ fun HistoryPage(navController: NavController) {
                                             }
                                         }
                                     }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    .padding(
+                                        horizontal = AccountListCardSpacing.ContentHorizontal,
+                                        vertical = AccountListCardSpacing.ContentVertical
+                                    ),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 if (isManageMode) {

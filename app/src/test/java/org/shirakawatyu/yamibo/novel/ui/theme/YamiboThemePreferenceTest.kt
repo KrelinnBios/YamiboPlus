@@ -9,6 +9,15 @@ import org.junit.Test
 
 class YamiboThemePreferenceTest {
     @Test
+    fun displayOrderKeepsAllPaletteIdsWithClassicAndNeutralAnchors() {
+        val order = YamiboThemePalette.displayOrder
+        assertEquals(YamiboThemePalette.CLASSIC, order.first())
+        assertEquals(listOf(YamiboThemePalette.WHITE, YamiboThemePalette.BLACK), order.takeLast(2))
+        assertEquals(32, order.size)
+        assertEquals(YamiboThemePalette.entries.size, order.size)
+        assertEquals(YamiboThemePalette.entries.toSet(), order.toSet())
+    }
+    @Test
     fun systemModeFollowsSystemAppearance() {
         val preference = YamiboThemePreference(
             palette = YamiboThemePalette.TEAL,
@@ -43,11 +52,21 @@ class YamiboThemePreferenceTest {
     }
 
     @Test
-    fun missingStoredThemeUsesClassicAndFollowsSystem() {
+    fun firstLaunchRemainsClassicLightEvenOnDarkSystem() {
         val preference = YamiboThemePreference.fromStored(null, null, null, null)
 
+        assertEquals(YamiboThemePreference(), preference)
         assertEquals(YamiboThemePalette.CLASSIC, preference.palette)
-        assertEquals(YamiboThemeMode.SYSTEM, preference.mode)
+        assertEquals(YamiboThemeMode.LIGHT, preference.mode)
+        assertEquals(YamiboAppTheme.CLASSIC_LIGHT, preference.resolve(systemDark = true))
+    }
+
+    @Test
+    fun storedAutomaticModeIsNotOverwrittenByTheNewDefault() {
+        val stored = YamiboThemePreference.fromStored("SAKURA", "SYSTEM", null, null)
+        assertEquals(YamiboThemePalette.SAKURA, stored.palette)
+        assertEquals(YamiboThemeMode.SYSTEM, stored.mode)
+        assertEquals(YamiboAppTheme.SAKURA_DARK, stored.resolve(systemDark = true))
     }
 
     @Test
@@ -61,6 +80,39 @@ class YamiboThemePreferenceTest {
             assertNotEquals(palette.label, palette.lightTheme, palette.darkTheme)
         }
     }
+
+    @Test
+    fun newPalettesRoundTripWithSwatchesFromTheirActualColorSchemes() {
+        val ids = listOf(
+            "WINE", "LILAC", "FJORD", "DUNE",
+            "GLACIER", "COBALT", "DEEP_SEA", "IRIS", "CORAL", "SAFFRON", "SAGE", "STONE"
+        )
+        val palettes = ids.map { id ->
+            val preference = YamiboThemePreference.fromStored(id, "SYSTEM", null, null)
+            val palette = preference.palette
+            assertEquals(id, palette.name)
+            assertEquals(YamiboThemeMode.SYSTEM, preference.mode)
+            assertEquals(palette.lightTheme, preference.resolve(systemDark = false))
+            assertEquals(palette.darkTheme, preference.resolve(systemDark = true))
+            assertEquals(palette, YamiboThemePalette.fromTheme(palette.lightTheme))
+            assertEquals(palette, YamiboThemePalette.fromTheme(palette.darkTheme))
+            with(palette) {
+                assertEquals(listOf(
+                    lightTheme.scheme.primary,
+                    lightTheme.scheme.primaryContainer,
+                    darkTheme.scheme.primary,
+                    darkTheme.scheme.surface
+                ), swatches)
+            }
+            palette
+        }
+        val previous = YamiboThemePalette.entries - palettes.toSet()
+        assertEquals(ids.size, palettes.map { it.swatches.first() }.toSet().size)
+        palettes.forEach { palette ->
+            assertTrue(previous.none { it.swatches.first() == palette.swatches.first() })
+        }
+    }
+
 
     @Test
     fun whitePaletteIsAlwaysLightAndBlackPaletteIsAlwaysDark() {

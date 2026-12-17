@@ -36,6 +36,14 @@ internal fun computeSignStreak(signedDates: Set<Int>, today: Int): Int {
     return streak
 }
 
+internal fun boundedSignMonth(year: Int, month: Int, today: Int): Pair<Int, Int> {
+    val currentYear = today / 10000
+    val currentMonth = today / 100 % 100
+    val valid = year > 0 && month in 1..12 &&
+        (year < currentYear || year == currentYear && month <= currentMonth)
+    return if (valid) year to month else currentYear to currentMonth
+}
+
 data class SignPageState(
     val today: Int = AutoSignManager.getServerTodayPublic().replace("-", "").toInt(),
     val year: Int = today / 10000,
@@ -45,6 +53,7 @@ data class SignPageState(
     val loading: Boolean = false,
     val error: String? = null
 ) {
+    val canGoToNextMonth: Boolean get() = year.toLong() * 100 + month < today / 100
     val signedToday get() = today in signedDates || details?.signedToday == true
     val streakDays: Int
         get() = computeSignStreak(
@@ -89,14 +98,15 @@ class SignPageVM(
         val hash = AutoSignManager.getCurrentAccountHash()
         val date = AutoSignManager.getServerTodayPublic()
         val today = date.replace("-", "").toInt()
+        val (safeYear, safeMonth) = boundedSignMonth(year, month, today)
         val capturedDetails = SignRepository.getCapturedDetails(hash)
         val previous = state.value
         _state.value = if (account != hash || previous.today != today) {
             SignPageState(today = today, details = capturedDetails, loading = true)
         } else {
             previous.copy(
-                year = year,
-                month = month,
+                year = safeYear,
+                month = safeMonth,
                 details = previous.details ?: capturedDetails,
                 loading = true,
                 error = null
