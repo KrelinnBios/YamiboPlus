@@ -99,7 +99,7 @@ fun NativeUsageGuidePage(onBack: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(localizedUiText(section.title), Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        style = MaterialTheme.typography.titleMedium, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                     Icon(if (isOpen) Icons.Default.ExpandMore else Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = null)
                 }
@@ -111,8 +111,10 @@ fun NativeUsageGuidePage(onBack: () -> Unit) {
                         section.entries.forEach { entry ->
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(localizedUiText(entry.title), Modifier.semantics { heading() },
-                                    style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                    style = MaterialTheme.typography.titleSmall, fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                                 Text(localizedUiText(entry.route), style = MaterialTheme.typography.labelLarge,
+                                    fontSize = 13.sp, fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.primary)
                                 Text(localizedUiText(entry.help), style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)

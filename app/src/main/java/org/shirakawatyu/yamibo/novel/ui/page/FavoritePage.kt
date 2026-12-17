@@ -111,13 +111,10 @@ import org.shirakawatyu.yamibo.novel.ui.vm.BottomNavBarVM
 import org.shirakawatyu.yamibo.novel.ui.vm.FavoriteVM
 import org.shirakawatyu.yamibo.novel.ui.vm.FavoriteTypeResolver
 import org.shirakawatyu.yamibo.novel.ui.vm.ViewModelFactory
-import org.shirakawatyu.yamibo.novel.ui.widget.OnboardingOverlay
-import org.shirakawatyu.yamibo.novel.ui.widget.OnboardingStep
 import org.shirakawatyu.yamibo.novel.ui.widget.ObserveBottomBarLazyListScroll
 import org.shirakawatyu.yamibo.novel.ui.widget.TopBar
 import org.shirakawatyu.yamibo.novel.ui.widget.YamiboToast
 import org.shirakawatyu.yamibo.novel.ui.widget.favorite.FavoriteTopSearchField
-import org.shirakawatyu.yamibo.novel.util.OnboardingUtil
 import org.shirakawatyu.yamibo.novel.util.manga.MangaImagePipeline
 import org.shirakawatyu.yamibo.novel.util.manga.MangaProber
 import org.shirakawatyu.yamibo.novel.util.manga.MangaTitleCleaner
@@ -169,12 +166,17 @@ fun FavoritePage(
     // 链路进行中（列表同步 + 批量更新检查）用超长时长常驻「正在刷新…」，
     // 结束后结果文案顶替同一个胶囊短暂展示。
     val refreshChainActive = isRefreshing || pendingBatchCheck || uiState.isBatchChecking
-    LaunchedEffect(refreshChainActive) {
-        if (refreshChainActive) {
-            YamiboToast.showPersistent(
-                ownerKey = FAVORITE_REFRESH_TOAST_KEY,
-                message = "正在刷新收藏"
-            )
+    val refreshMessage = when {
+        uiState.isBatchChecking && uiState.batchTotalCount > 0 ->
+            "正在检查收藏 ${uiState.batchCheckedCount}/${uiState.batchTotalCount}"
+        isRefreshing && uiState.refreshTotalCount > 0 ->
+            "正在同步收藏 ${uiState.refreshLoadedCount}/${uiState.refreshTotalCount}"
+        refreshChainActive -> "正在刷新收藏"
+        else -> null
+    }
+    LaunchedEffect(refreshMessage) {
+        if (refreshMessage != null) {
+            YamiboToast.showPersistent(FAVORITE_REFRESH_TOAST_KEY, refreshMessage)
         } else {
             YamiboToast.dismiss(FAVORITE_REFRESH_TOAST_KEY)
         }
@@ -202,32 +204,6 @@ fun FavoritePage(
         }
     }
 
-    OnboardingOverlay(
-        page = OnboardingUtil.Page.FAVORITE,
-        enabled = GlobalData.currentUid.isNotBlank(),
-        steps = listOf(
-            OnboardingStep(
-                title = "收藏管理小提示",
-                description = "长按收藏项弹出菜单：置顶、检查更新、清理缓存、删除都在这里。"
-            ),
-            OnboardingStep(
-                title = "收藏管理小提示",
-                description = "点击右上角「管理」图标进入批量管理模式，可以全选、隐藏或删除多项收藏；顶部还支持分类切换和搜索。"
-            ),
-            OnboardingStep(
-                title = "收藏管理小提示",
-                description = "长按小说、漫画或其他帖子收藏项可手动检查更新，检查后有新内容会显示提示。"
-            ),
-            OnboardingStep(
-                title = "收藏管理小提示",
-                description = "未识别收藏可长按选择小说、漫画或其他；选择「其他」后，可在顶部的「其他」分类中查看。"
-            ),
-            OnboardingStep(
-                title = "收藏管理小提示",
-                description = "每个收藏都能单独清理本地缓存，不影响其他收藏的已缓存内容。"
-            )
-        )
-    )
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var itemActionTarget by remember { mutableStateOf<Favorite?>(null) }
     var singleDeleteTarget by remember { mutableStateOf<Favorite?>(null) }

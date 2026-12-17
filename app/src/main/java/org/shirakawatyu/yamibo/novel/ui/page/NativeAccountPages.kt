@@ -300,7 +300,7 @@ fun NativeUserProfilePage(
                                     if (isSelf) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             OutlinedButton(
                                                 onClick = {
@@ -324,23 +324,26 @@ fun NativeUserProfilePage(
                                                     }
                                                 },
                                                 modifier = Modifier.weight(1f),
+                                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
                                                 shape = RoundedCornerShape(10.dp)
                                             ) {
-                                                Text(LanguageModeUtil.uiText("编辑资料"))
+                                                Text(LanguageModeUtil.uiText("编辑资料"), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                             OutlinedButton(
                                                 onClick = onOpenCreditLog,
                                                 modifier = Modifier.weight(1f),
+                                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
                                                 shape = RoundedCornerShape(10.dp)
                                             ) {
-                                                Text(LanguageModeUtil.uiText("积分记录"))
+                                                Text(LanguageModeUtil.uiText("积分记录"), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                             OutlinedButton(
                                                 onClick = onOpenUserGroup,
                                                 modifier = Modifier.weight(1f),
+                                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
                                                 shape = RoundedCornerShape(10.dp)
                                             ) {
-                                                Text(LanguageModeUtil.uiText("用户组"))
+                                                Text(LanguageModeUtil.uiText("用户组"), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                         }
                                     } else if (currentProfile.befriendUrl != null ||

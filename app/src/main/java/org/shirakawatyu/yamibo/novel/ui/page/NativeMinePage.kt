@@ -389,8 +389,8 @@ private fun UserProfileCard(
 ) {
     val totalCredits = profile.totalCredits.takeIf { it > 0 } ?: profile.credits
     val avatarShape = RoundedCornerShape(6.dp)
-    val avatarSize = (LocalConfiguration.current.screenWidthDp.dp - 280.dp).coerceIn(88.dp, 120.dp)
-    val identityWidth = avatarSize + 12.dp
+    val avatarSize = (LocalConfiguration.current.screenWidthDp.dp - 254.dp).coerceIn(72.dp, 124.dp)
+    val identityWidth = avatarSize + 8.dp
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -426,12 +426,12 @@ private fun UserProfileCard(
                         )
                     }
                 }
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(8.dp))
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ProfileActionButton(
                             text = LanguageModeUtil.uiText("消息"),
                             iconRes = R.drawable.ic_mine_message,
@@ -446,7 +446,7 @@ private fun UserProfileCard(
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ProfileActionButton(
                             text = LanguageModeUtil.uiText("主题"),
                             iconRes = R.drawable.ic_mine_threads,
@@ -460,7 +460,7 @@ private fun UserProfileCard(
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ProfileActionButton(
                             text = LanguageModeUtil.uiText("日志"),
                             iconRes = R.drawable.ic_mine_blog,
@@ -495,7 +495,7 @@ private fun UserProfileCard(
                     username, profile, onOpenProfile, onOpenUserGroup, nameFontSize,
                     Modifier.width(identityWidth).alignBy(LastBaseline)
                 )
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(8.dp))
                 ProfileStats(
                     totalCredits, profile, onOpenCredits,
                     Modifier.weight(1f).alignBy(LastBaseline)
@@ -637,13 +637,13 @@ internal fun ProfileActionButton(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
             ) {
                 Icon(
                     painter = painterResource(iconRes),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(19.dp)
+                    modifier = Modifier.size(18.dp)
                 )
                 Text(
                     text = text,

@@ -76,9 +76,6 @@ import org.shirakawatyu.yamibo.novel.global.GlobalData
 import org.shirakawatyu.yamibo.novel.openNativeForumPost
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboComponentColors
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboDangerColor
-import org.shirakawatyu.yamibo.novel.ui.widget.OnboardingOverlay
-import org.shirakawatyu.yamibo.novel.ui.widget.OnboardingStep
-import org.shirakawatyu.yamibo.novel.util.OnboardingUtil
 import org.shirakawatyu.yamibo.novel.util.YamiboPostLinkUtil
 import org.shirakawatyu.yamibo.novel.util.history.HistoryUtil
 import java.util.Calendar
@@ -533,25 +530,6 @@ fun HistoryPage(navController: NavController) {
 
     val navBarPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val lazyListState = rememberLazyListState()
-
-    OnboardingOverlay(
-        page = OnboardingUtil.Page.HISTORY,
-        enabled = GlobalData.currentUid.isNotBlank(),
-        steps = listOf(
-            OnboardingStep(
-                title = "浏览历史小提示",
-                description = "搜索框支持组合查询：多个关键词用空格隔开，标题、作者或版块里包含全部关键词的记录才会显示。"
-            ),
-            OnboardingStep(
-                title = "浏览历史小提示",
-                description = "点击搜索框右侧的日历图标可以按日期筛选：左右箭头只切换到有浏览记录的月份，颜色越深表示当天记录越多，只能点选有记录的日期。点一个日期筛选当天，再点另一个日期即为范围，重复点击已选日期可以取消。筛选生效后上方会出现日期标签，点击标签可以清除。"
-            ),
-            OnboardingStep(
-                title = "浏览历史小提示",
-                description = "点击右上角「管理」图标进入多选模式，可以全选并批量删除；右上角垃圾桶图标可以一键清空全部历史（有二次确认）。"
-            )
-        )
-    )
 
     // 组合式日期选择器 Dialog
     if (showDatePicker) {

@@ -1334,6 +1334,9 @@ class FavoriteVM(private val applicationContext: Context) : ViewModel() {
             _uiState.update {
                 it.copy(
                     failedUpdateUrls = it.failedUpdateUrls - checkedUrls,
+                    isBatchChecking = false,
+                    batchCheckedCount = 0,
+                    batchTotalCount = 0,
                     batchRefreshResult = "全部${scopeLabel}刷新完成"
                 )
             }
@@ -1343,11 +1346,13 @@ class FavoriteVM(private val applicationContext: Context) : ViewModel() {
         _uiState.update {
             it.copy(
                 isBatchChecking = true,
+                batchCheckedCount = 0,
+                batchTotalCount = items.size,
                 batchRefreshResult = null,
                 failedUpdateUrls = it.failedUpdateUrls - checkedUrls
             )
         }
-        batchUpdateCheckJob = viewModelScope.launch(Dispatchers.IO) {
+        batchUpdateCheckJob = viewModelScope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
             val myJob = coroutineContext[Job]
             try {
                 val failedUrls = linkedSetOf<String>()
@@ -1355,6 +1360,8 @@ class FavoriteVM(private val applicationContext: Context) : ViewModel() {
                     if (!isActive) return@launch
                     if (index > 0) delay(600)
                     val result = runUpdateCheckForFavorite(favorite, notify = false)
+                    if (!isActive || batchUpdateCheckJob !== myJob) return@launch
+                    _uiState.update { it.copy(batchCheckedCount = index + 1) }
                     if (result == UpdateCheckResult.FAILURE) {
                         failedUrls += favorite.url
                     }
@@ -1379,6 +1386,7 @@ class FavoriteVM(private val applicationContext: Context) : ViewModel() {
                 }
             }
         }
+        batchUpdateCheckJob?.start()
     }
 
     fun clearBatchRefreshResult() {

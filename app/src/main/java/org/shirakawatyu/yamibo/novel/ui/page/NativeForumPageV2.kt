@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -38,7 +39,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -136,6 +136,9 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -420,7 +423,6 @@ private fun ForumTopBarV2(
     actions: @Composable RowScope.() -> Unit
 ) {
     val configuration = LocalConfiguration.current
-    val compactStats = configuration.screenWidthDp < 460 || LocalDensity.current.fontScale >= 1.15f
     val logoStartPadding = when {
         configuration.screenWidthDp >= 840 -> 24.dp
         configuration.screenWidthDp >= 600 -> 20.dp
@@ -455,6 +457,8 @@ private fun ForumTopBarV2(
                             .padding(top = 7.dp, bottom = 7.dp)
                     )
                     Spacer(Modifier.weight(1f))
+                } else if (forum != null) {
+                    ForumBoardTitle(title, forum, Modifier.weight(1f))
                 } else {
                     Text(
                         title,
@@ -463,38 +467,63 @@ private fun ForumTopBarV2(
                         fontWeight = FontWeight.Medium,
                         lineHeight = 22.sp,
                         maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    if (forum != null && !compactStats) {
-                        ForumBoardStats(
-                            forum = forum,
-                            modifier = Modifier.padding(start = 12.dp, end = 12.dp)
-                        )
-                    }
                 }
                 Row(content = actions)
-            }
-            if (forum != null && compactStats) {
-                ForumBoardStats(
-                    forum = forum,
-                    modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 8.dp)
-                )
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ForumBoardStats(forum: ForumBoard, modifier: Modifier = Modifier) {
-    FlowRow(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Text("${forumText(20027, 39064)} ${forum.threadCount}", fontSize = 12.sp)
-        Text("${forumText(20170, 26085)} ${forum.todayPostCount}", fontSize = 12.sp)
-        Text("${forumText(25490, 21517)} ${forum.rank ?: "--"}", fontSize = 12.sp)
+private fun ForumBoardTitle(title: String, forum: ForumBoard, modifier: Modifier = Modifier) {
+    var expanded by remember(title) { mutableStateOf(false) }
+    val disclosure = LanguageModeUtil.uiText(if (expanded) "已展开板块统计" else "已收起板块统计")
+    Box(modifier) {
+        Row(
+            modifier = Modifier.heightIn(min = 48.dp)
+                .clickable(role = Role.Button) { expanded = !expanded }
+                .semantics { stateDescription = disclosure }
+                .padding(end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Start
+        ) {
+            Text(
+                title, modifier = Modifier.weight(1f, fill = false),
+                fontSize = 18.sp, fontWeight = FontWeight.Medium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            val arrowRotation by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = if (expanded) 180f else 0f,
+                label = "boardStatsArrow"
+            )
+            Icon(
+                painterResource(R.drawable.ic_arrow_down),
+                contentDescription = null,
+                modifier = Modifier.size(24.dp).graphicsLayer { rotationZ = arrowRotation }
+            )
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            Column(
+                Modifier.width(IntrinsicSize.Max).padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                val stats = listOf(
+                    forumText(20027, 39064) to forum.threadCount.toString(),
+                    forumText(20170, 26085) to forum.todayPostCount.toString(),
+                    forumText(25490, 21517) to (forum.rank?.toString() ?: "—")
+                )
+                stats.forEach { (label, value) ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        Spacer(Modifier.width(12.dp))
+                        Text(value, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -510,6 +539,16 @@ private fun ForumIndexListV2(
 ) {
     if (state.categories.isEmpty()) return EmptyForumMessageV2("暂无可浏览板块")
     val banners = state.banners
+    val hasBanners = banners.isNotEmpty()
+    var hadBanners by remember { mutableStateOf(hasBanners) }
+    // LazyColumn keeps its keyed first category in place when banners arrive.
+    // At the top, reveal the new leading item instead of leaving it above the viewport.
+    val revealBanner = hasBanners && !hadBanners && !listState.canScrollBackward &&
+        !listState.isScrollInProgress
+    LaunchedEffect(hasBanners) {
+        hadBanners = hasBanners
+        if (revealBanner) listState.requestScrollToItem(0)
+    }
     val pagerState = rememberPagerState(pageCount = { banners.size })
     val isBannerDragged by pagerState.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(banners.size, isBannerDragged) {

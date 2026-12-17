@@ -48,6 +48,7 @@ class ForumVM(
     private var requestVersion = 0L
     private var listJob: Job? = null
     private var favoriteForumsJob: Job? = null
+    private var bannersJob: Job? = null
     private var inFlightTarget: LoadTarget? = null
 
     init {
@@ -155,6 +156,7 @@ class ForumVM(
         listJob?.cancel()
         _uiState.update { it.forBoard(null) }
         if (_uiState.value.categories.isEmpty()) refresh()
+        else if (_uiState.value.banners.isEmpty()) refreshBanners()
     }
 
     fun setSort(sort: ForumSort) {
@@ -337,7 +339,7 @@ class ForumVM(
             }
         }
         if (selectedForum == null) {
-            refreshBanners(version)
+            refreshBanners()
             refreshFavoriteForums(version)
         } else {
             favoriteForumsJob?.cancel()
@@ -417,12 +419,12 @@ class ForumVM(
         }
     }
 
-    private fun refreshBanners(version: Long) {
-        viewModelScope.launch {
-            delay(350L)
-            if (version != requestVersion) return@launch
+    private fun refreshBanners() {
+        if (bannersJob?.isActive == true) return
+        // The home carousel must not depend on the thread-list request version.
+        bannersJob = viewModelScope.launch {
             runCatching { withContext(Dispatchers.IO) { repository.getForumBanners() } }.onSuccess { banners ->
-                if (version == requestVersion) {
+                if (banners.isNotEmpty()) {
                     _uiState.update { it.copy(banners = banners) }
                 }
             }.onFailure { error ->
