@@ -26,7 +26,7 @@ YamiboPlus 是面向百合会论坛的非官方 Android 阅读客户端。提供
 
 - 论坛浏览：登录、搜索、发帖、回帖和编辑，支持深色显示与内容屏蔽。
 - 个人空间：查看相册、留言、发布和编辑日志，查看记录中谁回复了谁。
-- 每日签到：支持自动签到和手动打卡，按积分流水显示打卡月历。遇到论坛验证时，可从签到页打开浏览器，登录同一账号完成验证并打卡，返回后刷新记录。
+- 每日签到：支持前往论坛打卡页手动完成验证打卡，展示连续打卡天数、紧凑月历和全站最近打卡记录，返回后自动刷新。
 - 帖子续读：按正序浏览全部楼层时自动记录阅读位置，再次打开帖子可从上次的楼层继续阅读。指定楼层的链接优先直达该楼层。
 - 链接直达：识别剪贴板或外部应用中的帖子链接，并在应用内打开。
 - 漫画阅读：浏览与搜索漫画板块，管理目录并使用原生阅读器。
@@ -39,19 +39,11 @@ YamiboPlus 是面向百合会论坛的非官方 Android 阅读客户端。提供
 ## 界面预览
 
 <p align="center">
-  <img src="screenshots/1.png" width="19%" alt="漫画发现">
-  <img src="screenshots/2.png" width="19%" alt="漫画目录编辑">
-  <img src="screenshots/3.png" width="19%" alt="收藏管理">
-  <img src="screenshots/4.png" width="19%" alt="小说阅读">
-  <img src="screenshots/5.png" width="19%" alt="浏览历史">
-</p>
-
-<p align="center">
-  <img src="screenshots/6.png" width="19%" alt="论坛浏览">
-  <img src="screenshots/7.png" width="19%" alt="论坛屏蔽">
-  <img src="screenshots/8.png" width="19%" alt="个人中心">
-  <img src="screenshots/9.png" width="19%" alt="应用设置">
-  <img src="screenshots/10.png" width="19%" alt="黑名单">
+  <img src="screenshots/manga-purple.png" width="19%" alt="漫画浏览（暮紫主题）">
+  <img src="screenshots/forum-emerald.png" width="19%" alt="论坛板块（翡翠主题）">
+  <img src="screenshots/editor-amber.png" width="19%" alt="原生发帖（琥珀主题）">
+  <img src="screenshots/theme-blue.png" width="19%" alt="主题选择（晴蓝主题）">
+  <img src="screenshots/settings-pink.png" width="19%" alt="应用设置（樱粉主题）">
 </p>
 
 ## 使用方式
