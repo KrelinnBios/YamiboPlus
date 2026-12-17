@@ -1,5 +1,7 @@
 package org.shirakawatyu.yamibo.novel.parser
 
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.shirakawatyu.yamibo.novel.util.network.ForumImageSessionPolicy
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -670,16 +672,11 @@ object SpaceDesktopParser {
             val quotedContent = quoteElement
                 ?.clone()
                 ?.apply { select("b").remove() }
-                ?.let(::formattedTextWithImages)
-                ?.removePrefix(":")
-                ?.removePrefix("：")
-                ?.trim()
-                .orEmpty()
+                ?.let { formattedForumText(it, captureSmileys = true, stripQuoteSeparator = true) }
             val content = contentElement
                 ?.clone()
                 ?.apply { select(".quote").remove() }
-                ?.let(::formattedTextWithImages)
-                .orEmpty()
+                ?.let { formattedForumText(it, captureSmileys = true) }
             val actions = item.select("dt span.y a")
             BlogComment(
                 id = id,
@@ -687,9 +684,11 @@ object SpaceDesktopParser {
                 authorUid = authorUid,
                 avatarUrl = item.selectFirst("dd.avt img")?.let { avatarUrl(it) },
                 time = item.selectFirst("dt span.xg1")?.text()?.trim().orEmpty(),
-                content = content,
+                content = content?.text.orEmpty(),
                 quotedAuthor = quotedAuthor,
-                quotedContent = quotedContent,
+                quotedContent = quotedContent?.text.orEmpty(),
+                contentImages = content?.images.orEmpty(),
+                quotedContentImages = quotedContent?.images.orEmpty(),
                 replyUrl = actions.firstOrNull { it.text().trim() == "回复" }
                     ?.absUrl("href")
                     .orEmpty(),
@@ -703,30 +702,84 @@ object SpaceDesktopParser {
         }
 
     /** 保留评论中的 br/段落边界，同时给无 alt 的论坛表情留下可见占位。 */
-    private fun formattedTextWithImages(element: Element): String {
+    private fun formattedForumText(
+        element: Element,
+        captureSmileys: Boolean = false,
+        stripQuoteSeparator: Boolean = false
+    ): ParsedForumText {
         val copy = element.clone()
-        copy.select("img").forEach { image ->
+        if (captureSmileys) {
+            // HTML indentation is whitespace, not an intentional comment line break.
+            fun collapseSourceLineBreaks(node: org.jsoup.nodes.Node) {
+                if (node is TextNode) {
+                    node.text(node.wholeText.replace(Regex("[\\r\\n]+"), " "))
+                } else {
+                    node.childNodes().forEach(::collapseSourceLineBreaks)
+                }
+            }
+            collapseSourceLineBreaks(copy)
+        }
+        var markerPrefix = "\uE000"
+        val originalText = copy.wholeText()
+        while (markerPrefix in originalText) markerPrefix += "\uE000"
+        val sourceImages = copy.select("img").mapIndexed { index, image ->
             val label = image.attr("alt").trim()
                 .ifBlank { image.attr("title").trim() }
                 .ifBlank { "[表情]" }
-            image.after(" $label ")
+            val url = if (captureSmileys) {
+                sequenceOf("src", "data-src", "file")
+                    .map { image.absUrl(it) }
+                    .firstOrNull(::isTrustedForumSmiley)
+                    .orEmpty()
+            } else ""
+            image.after(TextNode(" $markerPrefix$index\uE001 "))
             image.remove()
+            url to label
         }
         copy.select("br").forEach { lineBreak ->
-            lineBreak.after("\n")
+            lineBreak.after(TextNode("\n"))
             lineBreak.remove()
         }
         copy.select("p, li").forEach { block ->
-            block.before("\n")
-            block.after("\n")
+            block.before(TextNode("\n"))
+            block.after(TextNode("\n"))
         }
-        return copy.wholeText()
+        val normalized = copy.wholeText()
             .replace("\r\n", "\n")
             .replace(Regex("[\\t\\u000B\\f ]+"), " ")
             .replace(Regex(" *\\n *"), "\n")
             .replace(Regex("\\n{3,}"), "\n\n")
             .trim()
+            .let { if (stripQuoteSeparator) it.removePrefix(":").removePrefix("：").trim() else it }
+        return restoreInlineImages(normalized, markerPrefix, sourceImages)
     }
+
+    private fun restoreInlineImages(
+        normalized: String,
+        markerPrefix: String,
+        sourceImages: List<Pair<String, String>>
+    ): ParsedForumText {
+        val images = mutableListOf<ForumInlineImage>()
+        val text = buildString {
+            var cursor = 0
+            Regex("${Regex.escape(markerPrefix)}(\\d+)\uE001").findAll(normalized).forEach { match ->
+                append(normalized.substring(cursor, match.range.first))
+                val (url, label) = sourceImages[match.groupValues[1].toInt()]
+                if (url.isNotBlank()) images += ForumInlineImage(length, url, label)
+                append(label)
+                cursor = match.range.last + 1
+            }
+            append(normalized.substring(cursor))
+        }
+        return ParsedForumText(text, images)
+    }
+
+    private fun isTrustedForumSmiley(url: String): Boolean {
+        val parsed = url.toHttpUrlOrNull() ?: return false
+        return ForumImageSessionPolicy.isTrustedForumOrigin(parsed) &&
+            parsed.encodedPath.startsWith("/static/image/smiley/", ignoreCase = true)
+    }
+
 
     fun isPrivateSpace(html: String): Boolean {
         val document = Jsoup.parse(html, ORIGIN)
@@ -742,6 +795,10 @@ object SpaceDesktopParser {
         working.select("script, style, [style*=display:none], [style*=display: none]").remove()
         val blocks = mutableListOf<BlogContentBlock>()
         val textBuffer = StringBuilder()
+        val sourceImages = mutableListOf<Pair<String, String>>()
+        var markerPrefix = "\uE000"
+        val originalText = working.wholeText()
+        while (markerPrefix in originalText) markerPrefix += "\uE000"
 
         fun flushText() {
             val cleaned = textBuffer.toString()
@@ -752,7 +809,8 @@ object SpaceDesktopParser {
                 .trim()
             textBuffer.clear()
             if (cleaned.isNotEmpty()) {
-                blocks += BlogContentBlock.Text(cleaned)
+                val rich = restoreInlineImages(cleaned, markerPrefix, sourceImages)
+                blocks += BlogContentBlock.Text(rich.text, rich.images)
             }
         }
 
@@ -786,18 +844,27 @@ object SpaceDesktopParser {
                     when {
                         tag == "blockquote" || node.hasClass("quote") -> {
                             flushText()
-                            val quoteText = formattedTextWithImages(node)
-                            if (quoteText.isNotBlank()) blocks += BlogContentBlock.Quote(quoteText)
+                            val quote = formattedForumText(node, captureSmileys = true)
+                            if (quote.text.isNotBlank()) blocks += BlogContentBlock.Quote(quote.text, quote.images)
                         }
                         tag == "br" -> textBuffer.append('\n')
                         tag == "img" -> {
-                            extractBlogImageUrl(node)?.let { url ->
-                                if ("/smiley/" in url) {
-                                    val label = node.attr("alt").trim()
-                                        .ifBlank { node.attr("title").trim() }
-                                        .ifBlank { "[表情]" }
-                                    textBuffer.append(label)
-                                } else {
+                            val smileyCandidates = sequenceOf("src", "data-src", "file", "zoomfile")
+                                .map { node.absUrl(it) }
+                                .filter { url ->
+                                    url.toHttpUrlOrNull()?.encodedPath?.contains("/smiley/", ignoreCase = true) == true
+                                }
+                                .toList()
+                            if (smileyCandidates.isNotEmpty()) {
+                                val label = node.attr("alt").trim()
+                                    .ifBlank { node.attr("title").trim() }
+                                    .ifBlank { "[表情]" }
+                                val url = smileyCandidates.firstOrNull(::isTrustedForumSmiley).orEmpty()
+                                val index = sourceImages.size
+                                sourceImages += url to label
+                                textBuffer.append(markerPrefix).append(index).append('\uE001')
+                            } else {
+                                extractBlogImageUrl(node)?.let { url ->
                                     flushText()
                                     blocks += BlogContentBlock.Image(url)
                                 }

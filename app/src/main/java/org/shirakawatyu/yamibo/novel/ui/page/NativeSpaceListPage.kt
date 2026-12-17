@@ -505,7 +505,7 @@ fun NativeSpaceListPage(
                         LazyColumn(
                             state = listState,
                             modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (currentRequest.kind == SpacePageKind.BLOG) 6.dp else 10.dp),
                             contentPadding = PaddingValues(
                                 start = 12.dp,
                                 end = 12.dp,
@@ -1299,7 +1299,7 @@ private data class DoingActionTarget(
 )
 
 @Composable
-private fun ForumInlineText(
+internal fun ForumInlineText(
     text: String,
     images: List<ForumInlineImage>,
     fontSize: androidx.compose.ui.unit.TextUnit,

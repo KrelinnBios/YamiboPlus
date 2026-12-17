@@ -174,9 +174,9 @@ data class BlogBatchActionResult(
 )
 
 sealed interface BlogContentBlock {
-    data class Text(val value: String) : BlogContentBlock
+    data class Text(val value: String, val inlineImages: List<ForumInlineImage> = emptyList()) : BlogContentBlock
     data class Image(val url: String) : BlogContentBlock
-    data class Quote(val value: String) : BlogContentBlock
+    data class Quote(val value: String, val inlineImages: List<ForumInlineImage> = emptyList()) : BlogContentBlock
 }
 
 data class BlogComment(
@@ -190,7 +190,9 @@ data class BlogComment(
     val quotedContent: String = "",
     val replyUrl: String = "",
     val editUrl: String = "",
-    val deleteUrl: String = ""
+    val deleteUrl: String = "",
+    val contentImages: List<ForumInlineImage> = emptyList(),
+    val quotedContentImages: List<ForumInlineImage> = emptyList()
 )
 
 data class BlogDetail(

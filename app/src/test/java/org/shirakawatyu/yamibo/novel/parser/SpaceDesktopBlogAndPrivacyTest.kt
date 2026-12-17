@@ -49,9 +49,39 @@ class SpaceDesktopBlogAndPrivacyTest {
         assertEquals(BlogContentBlock.Image("https://bbs.yamibo.com/data/attachment/album/one.jpg"), detail.blocks[1])
         assertEquals(BlogContentBlock.Text("第二段顶层文本"), detail.blocks[2])
         assertEquals(BlogContentBlock.Quote("引用的话\n第二行"), detail.blocks[3])
-        assertEquals(BlogContentBlock.Text("结尾段落 [开心]"), detail.blocks[4])
+        val lastText = detail.blocks[4] as BlogContentBlock.Text
+        assertEquals("结尾段落 [开心]", lastText.value)
+        assertEquals(lastText.value.indexOf("[开心]"), lastText.inlineImages.single().offset)
+        assertEquals("https://bbs.yamibo.com/static/image/smiley/yami/1.gif", lastText.inlineImages.single().url)
     }
 
+    @Test
+    fun parseBlogDetail_keepsInlineSmileysSeparateFromFullImages() {
+        val html = """
+            <div id="pcd"><div class="hm"><a href="space-uid-55.html">Writer</a></div></div>
+            <div id="blog_article">
+                Before <a href="https://example.invalid/page">linked label</a>
+                <img src="/static/image/common/none.gif" data-src="/static/image/smiley/yami/5.gif" alt="smile">
+                <br>Next
+                <img src="/data/attachment/album/photo.jpg">
+                <p>Tail<img src="https://bbs.yamibo.com.evil.invalid/static/image/smiley/yami/6.gif" alt="unsafe"></p>
+                <blockquote>Quote<br><img src="static/image/smiley/comcom/7.gif"></blockquote>
+            </div>
+        """.trimIndent()
+
+        val detail = SpaceDesktopParser.parseBlogDetail(html, "https://bbs.yamibo.com/blog-55-10.html")
+        val first = detail.blocks[0] as BlogContentBlock.Text
+        assertEquals("Before linked label smile\nNext", first.value)
+        assertEquals(first.value.indexOf("smile"), first.inlineImages.single().offset)
+        assertEquals("https://bbs.yamibo.com/static/image/smiley/yami/5.gif", first.inlineImages.single().url)
+        assertEquals(BlogContentBlock.Image("https://bbs.yamibo.com/data/attachment/album/photo.jpg"), detail.blocks[1])
+        assertEquals(BlogContentBlock.Text("Tailunsafe"), detail.blocks[2])
+        val quote = detail.blocks[3] as BlogContentBlock.Quote
+        assertEquals("Quote\n[表情]", quote.value)
+        assertEquals(6, quote.inlineImages.single().offset)
+        assertEquals("https://bbs.yamibo.com/static/image/smiley/comcom/7.gif", quote.inlineImages.single().url)
+        assertEquals(4, detail.blocks.size)
+    }
     @Test
     fun parseBlogDetail_keepsQuoteAndTrailingParagraphSeparate() {
         val html = """

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -62,6 +63,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -267,6 +269,11 @@ fun NativeBlogDetailPage(
                         items(current.comments, key = { it.id }) { comment ->
                             BlogCommentCard(
                                 comment = comment,
+                                onOpenProfile = comment.authorUid.takeIf { uid ->
+                                    uid.isNotBlank() && uid.all(Char::isDigit) && uid.any { it != '0' }
+                                }?.let { uid ->
+                                    { navController.navigate("NativeUserProfilePage/" + Uri.encode(uid)) }
+                                },
                                 onReply = comment.replyUrl.takeIf(String::isNotBlank)?.let {
                                     { editorRequest = BlogCommentEditorRequest(comment, edit = false) }
                                 },
@@ -439,8 +446,9 @@ private fun BlogDetailHeader(
 @Composable
 private fun BlogContentBlockView(block: BlogContentBlock) {
     when (block) {
-        is BlogContentBlock.Text -> Text(
+        is BlogContentBlock.Text -> ForumInlineText(
             text = block.value,
+            images = block.inlineImages,
             color = MaterialTheme.colorScheme.onSurface,
             fontSize = 16.sp,
             lineHeight = 27.sp
@@ -449,8 +457,9 @@ private fun BlogContentBlockView(block: BlogContentBlock) {
             shape = RoundedCornerShape(8.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh
         ) {
-            Text(
+            ForumInlineText(
                 text = block.value,
+                images = block.inlineImages,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 14.sp,
                 lineHeight = 23.sp,
@@ -693,8 +702,28 @@ private fun BlogCommentEditorDialog(
 }
 
 @Composable
+private fun BlogCommentAction(label: String, onClick: () -> Unit, destructive: Boolean = false) {
+    Box(
+        modifier = Modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            localizedUiText(label),
+            color = if (destructive) yamiboDangerColor() else MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.labelMedium
+        )
+    }
+}
+
+
+@Composable
 private fun BlogCommentCard(
     comment: org.shirakawatyu.yamibo.novel.bean.space.BlogComment,
+    onOpenProfile: (() -> Unit)?,
     onReply: (() -> Unit)?,
     onEdit: (() -> Unit)?,
     onDelete: (() -> Unit)?
@@ -708,57 +737,34 @@ private fun BlogCommentCard(
                 SpaceAvatar(
                     url = comment.avatarUrl,
                     size = 36,
-                    modifier = Modifier.clip(CircleShape)
+                    modifier = Modifier.clip(CircleShape).then(
+                        if (onOpenProfile != null) Modifier.clickable(onClick = onOpenProfile) else Modifier
+                    )
                 )
                 Spacer(Modifier.width(9.dp))
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Column(Modifier.weight(1f).padding(end = 4.dp)) {
                     Text(
                         text = comment.authorName,
-                        modifier = Modifier.weight(1f, fill = false),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        modifier = if (onOpenProfile != null) {
+                            Modifier.clickable(onClick = onOpenProfile)
+                        } else Modifier,
+                        color = if (onOpenProfile != null) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
                     )
                     if (comment.time.isNotBlank()) {
                         Text(
-                            text = " · " + comment.time,
+                            text = comment.time,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            style = MaterialTheme.typography.labelSmall
                         )
                     }
                 }
                 Row {
-                    onReply?.let {
-                        TextButton(
-                            onClick = it,
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
-                        ) { Text("回复", fontSize = 12.sp) }
-                    }
-                    onEdit?.let {
-                        TextButton(
-                            onClick = it,
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
-                        ) { Text("编辑", fontSize = 12.sp) }
-                    }
-                    onDelete?.let {
-                        TextButton(
-                            onClick = it,
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
-                        ) {
-                            Text(
-                                "删除",
-                                color = yamiboDangerColor(),
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
+                    onReply?.let { BlogCommentAction("回复", it) }
+                    onEdit?.let { BlogCommentAction("编辑", it) }
+                    onDelete?.let { BlogCommentAction("删除", it, destructive = true) }
                 }
             }
             Spacer(Modifier.height(7.dp))
@@ -782,8 +788,9 @@ private fun BlogCommentCard(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium
                         )
-                        Text(
+                        ForumInlineText(
                             text = comment.quotedContent,
+                            images = comment.quotedContentImages,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 13.sp,
                             lineHeight = 20.sp
@@ -792,8 +799,9 @@ private fun BlogCommentCard(
                 }
                 Spacer(Modifier.height(8.dp))
             }
-            Text(
+            ForumInlineText(
                 text = comment.content,
+                images = comment.contentImages,
                 color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 14.sp,
                 lineHeight = 23.sp

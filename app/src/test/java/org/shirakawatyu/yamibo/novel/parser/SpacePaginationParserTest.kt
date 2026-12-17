@@ -376,6 +376,50 @@ class SpacePaginationParserTest {
     }
 
     @Test
+    fun desktopBlogCommentPreservesTrustedSmileysInBodyAndQuote() {
+        val html = """
+            <div class="vw"><div class="h"><h1 class="ph">Journal</h1></div>
+                <div id="blog_article"><p>Entry</p></div>
+            </div>
+            <div id="comment_ul">
+                <dl id="comment_123_li">
+                  <dt><a id="author_123" href="space-uid-123.html">Reader</a></dt>
+                  <dd id="comment_123">
+                    <div class="quote"><blockquote><b>Writer</b>：<img src="/static/image/smiley/comcom/2.gif">quoted text</blockquote></div>
+                    first<img src="static/image/smiley/comcom/1.gif" alt="&lt;smile&gt;">
+                    <br><br>second<img data-src="/static/image/smiley/comcom/3.gif" title="wave">
+                    <img src="https://bbs.yamibo.com.evil.invalid/static/image/smiley/comcom/4.gif" alt="untrusted">
+                    <img src="https://bbs.yamibo.com/upload/other.gif" alt="attachment">
+                    <img src="http://bbs.yamibo.com/static/image/smiley/comcom/5.gif" alt="insecure">
+                  </dd>
+                </dl>
+            </div>
+        """.trimIndent()
+        val comment = SpaceDesktopParser.parseBlogDetail(
+            html,
+            "https://bbs.yamibo.com/blog-123-456.html"
+        ).comments.single()
+
+        assertEquals("first <smile>\n\nsecond wave untrusted attachment insecure", comment.content)
+        assertEquals(listOf("<smile>", "wave"), comment.contentImages.map { it.alternateText })
+        assertEquals(
+            listOf(
+                "https://bbs.yamibo.com/static/image/smiley/comcom/1.gif",
+                "https://bbs.yamibo.com/static/image/smiley/comcom/3.gif"
+            ),
+            comment.contentImages.map { it.url }
+        )
+        assertEquals(
+            listOf(comment.content.indexOf("<smile>"), comment.content.indexOf("wave")),
+            comment.contentImages.map { it.offset }
+        )
+        assertEquals("Writer", comment.quotedAuthor)
+        assertEquals("[表情] quoted text", comment.quotedContent)
+        val quotedImage = comment.quotedContentImages.single()
+        assertEquals("https://bbs.yamibo.com/static/image/smiley/comcom/2.gif", quotedImage.url)
+        assertEquals(0, quotedImage.offset)
+    }
+    @Test
     fun desktopReplyUsesCorrectColumnsAndExactPostLink() {
         val html = """
             <html><body>
