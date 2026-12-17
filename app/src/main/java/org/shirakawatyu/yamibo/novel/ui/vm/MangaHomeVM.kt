@@ -23,6 +23,7 @@ import org.shirakawatyu.yamibo.novel.util.AccountSyncManager
 import org.shirakawatyu.yamibo.novel.util.AppErrorLog
 import org.shirakawatyu.yamibo.novel.util.manga.MangaCoverSelector
 import org.shirakawatyu.yamibo.novel.util.manga.MangaTitleCleaner
+import retrofit2.HttpException
 
 internal fun shouldRefreshMangaAfterSignIn(previous: Int?, current: Int?, hasItems: Boolean): Boolean =
     previous == null && current != null && !hasItems
@@ -149,9 +150,12 @@ class MangaHomeVM : ViewModel() {
                 .onFailure { error ->
                     if (error is CancellationException) throw error
                     if (version != refreshVersion) return@onFailure
+                    val serviceUnavailable = error is HttpException && error.code() in setOf(502, 503, 504)
+                    // Preserve an already loaded list during a brief upstream outage, not search results.
+                    val keepLoadedList = serviceUnavailable && !searching
                     _uiState.update {
                         it.copy(
-                            items = emptyList(),
+                            items = if (keepLoadedList) requestState.items else emptyList(),
                             hasMore = false,
                             isLoading = false,
                             error = friendlyError(error, "漫画列表加载失败")
@@ -210,6 +214,9 @@ class MangaHomeVM : ViewModel() {
             return e.message?.takeIf(String::isNotBlank) ?: fallback
         }
         AppErrorLog.record("漫画首页错误：${e.message}")
+        if (e is HttpException && e.code() in setOf(502, 503, 504)) {
+            return "论坛服务暂时不可用，请稍后重试"
+        }
         val msg = e.message.orEmpty()
         val isNetwork = e is java.io.IOException ||
                 msg.contains("stream was reset", ignoreCase = true) ||
