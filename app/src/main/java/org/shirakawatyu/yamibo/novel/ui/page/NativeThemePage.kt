@@ -3,35 +3,39 @@ package org.shirakawatyu.yamibo.novel.ui.page
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AutoMode
+import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Palette
-
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,9 +48,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.shirakawatyu.yamibo.novel.global.GlobalData
@@ -122,17 +132,17 @@ fun NativeThemePage(
                 .padding(horizontal = 16.dp, vertical = 20.dp)
         ) {
             ThemeSectionTitle(
-                icon = Icons.Default.AutoMode,
+                icon = Icons.Default.BrightnessAuto,
                 title = "主题模式"
             )
             Spacer(Modifier.height(14.dp))
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min).selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 ThemeModeCard(
                     modifier = Modifier.weight(1f),
-                    icon = Icons.Default.AutoMode,
+                    icon = Icons.Default.BrightnessAuto,
                     label = "自动",
                     selected = mode == YamiboThemeMode.SYSTEM && !pureBlack && !isWhiteFixed && !isBlackFixed,
                     enabled = !isWhiteFixed && !isBlackFixed,
@@ -179,26 +189,30 @@ fun NativeThemePage(
                 title = "主题色彩"
             )
             Spacer(Modifier.height(14.dp))
-            paletteRows.forEach { rowPalettes ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    rowPalettes.forEach { candidate ->
-                        ThemePaletteCard(
-                            modifier = Modifier.weight(1f),
-                            palette = candidate,
-                            selected = candidate == palette,
-                            onClick = {
-                                updateTheme(YamiboThemePreference(candidate, mode, pureBlack))
-                            }
-                        )
-                    }
-                    repeat(4 - rowPalettes.size) {
-                        Spacer(Modifier.weight(1f))
+            Column(
+                modifier = Modifier.selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                paletteRows.forEach { rowPalettes ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        rowPalettes.forEach { candidate ->
+                            ThemePaletteCard(
+                                modifier = Modifier.weight(1f),
+                                palette = candidate,
+                                selected = candidate == palette,
+                                onClick = {
+                                    updateTheme(YamiboThemePreference(candidate, mode, pureBlack))
+                                }
+                            )
+                        }
+                        repeat(4 - rowPalettes.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
             }
             Spacer(Modifier.height(24.dp))
         }
@@ -235,46 +249,39 @@ private fun ThemeModeCard(
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
-    val container = when {
-        !enabled && selected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-        !enabled -> MaterialTheme.colorScheme.surfaceContainerLowest
-        selected -> MaterialTheme.colorScheme.primaryContainer
-        else -> MaterialTheme.colorScheme.surfaceContainer
-    }
+    val colors = MaterialTheme.colorScheme
+    val container = if (selected) colors.primaryContainer else Color.Transparent
     val content = when {
-        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-        selected -> MaterialTheme.colorScheme.onPrimaryContainer
-        else -> MaterialTheme.colorScheme.onSurface
+        selected -> colors.onPrimaryContainer
+        !enabled -> colors.onSurfaceVariant.copy(alpha = 0.45f)
+        else -> colors.onSurfaceVariant
     }
     Surface(
         modifier = modifier
-            .aspectRatio(1.42f)
-            .clickable(enabled = enabled, onClick = onClick),
-        shape = RoundedCornerShape(22.dp),
+            .fillMaxHeight()
+            .heightIn(min = 64.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
+        shape = RoundedCornerShape(14.dp),
         color = container,
         contentColor = content,
-        border = BorderStroke(
-            width = if (selected && enabled) 2.dp else 1.dp,
-            color = when {
-                !enabled -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                selected -> MaterialTheme.colorScheme.primary
-                else -> MaterialTheme.colorScheme.outlineVariant
-            }
-        )
+        border = if (selected) BorderStroke(1.dp, colors.primary) else null
     ) {
         Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 9.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (selected && enabled) MaterialTheme.colorScheme.primary else content
+                modifier = Modifier.size(20.dp)
             )
-            Spacer(Modifier.height(8.dp))
             Text(
                 text = LanguageModeUtil.uiText(label),
-                fontWeight = FontWeight.Medium
+                style = MaterialTheme.typography.labelLarge,
+                textAlign = TextAlign.Center,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
             )
         }
     }
@@ -287,71 +294,58 @@ private fun ThemePaletteCard(
     selected: Boolean,
     onClick: () -> Unit
 ) {
+    val colors = MaterialTheme.colorScheme
+    val label = LanguageModeUtil.uiText(palette.label)
+
     Surface(
         modifier = modifier
-            .aspectRatio(0.86f)
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(
-            width = if (selected) 2.dp else 1.dp,
-            color = if (selected) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.outlineVariant
-        )
+            .height(56.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .semantics { contentDescription = label },
+        shape = RoundedCornerShape(16.dp),
+        color = Color.Transparent,
+        border = if (selected) BorderStroke(2.dp, colors.primary) else null
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Box(contentAlignment = Alignment.Center) {
+        Box(contentAlignment = Alignment.Center) {
+            Box(Modifier.size(42.dp)) {
                 Canvas(
                     modifier = Modifier
-                        .size(54.dp)
+                        .matchParentSize()
                         .clip(CircleShape)
+                        .border(1.dp, colors.onSurface.copy(alpha = 0.45f), CircleShape)
                 ) {
                     val halfWidth = size.width / 2f
                     val halfHeight = size.height / 2f
-                    drawRect(palette.swatches[0], size = androidx.compose.ui.geometry.Size(halfWidth, halfHeight))
-                    drawRect(
-                        palette.swatches[1],
-                        topLeft = androidx.compose.ui.geometry.Offset(halfWidth, 0f),
-                        size = androidx.compose.ui.geometry.Size(halfWidth, halfHeight)
-                    )
-                    drawRect(
-                        palette.swatches[2],
-                        topLeft = androidx.compose.ui.geometry.Offset(0f, halfHeight),
-                        size = androidx.compose.ui.geometry.Size(halfWidth, halfHeight)
-                    )
-                    drawRect(
-                        palette.swatches[3],
-                        topLeft = androidx.compose.ui.geometry.Offset(halfWidth, halfHeight),
-                        size = androidx.compose.ui.geometry.Size(halfWidth, halfHeight)
-                    )
+                    val quadrant = Size(halfWidth, halfHeight)
+                    for (index in 0..3) {
+                        drawRect(
+                            color = palette.swatches[index],
+                            topLeft = Offset((index % 2) * halfWidth, (index / 2) * halfHeight),
+                            size = quadrant
+                        )
+                    }
                 }
                 if (selected) {
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
+                            .align(Alignment.BottomEnd)
+                            .offset(x = 4.dp, y = 3.dp)
+                            .size(17.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary),
+                            .background(colors.primary)
+                            .border(1.dp, colors.surfaceContainer, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.Check,
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.onPrimary
+                            modifier = Modifier.size(11.dp),
+                            tint = colors.onPrimary
                         )
                     }
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = LanguageModeUtil.uiText(palette.label),
-                color = MaterialTheme.colorScheme.onSurface,
-                fontSize = 12.sp,
-                maxLines = 1
-            )
         }
     }
 }

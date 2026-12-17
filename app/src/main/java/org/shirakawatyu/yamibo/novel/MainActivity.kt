@@ -48,7 +48,14 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import org.shirakawatyu.yamibo.novel.ui.page.NativeUsageGuidePage
+import org.shirakawatyu.yamibo.novel.ui.theme.InterfaceFontSize
+import org.shirakawatyu.yamibo.novel.ui.theme.LocalSystemInterfaceDensity
+import org.shirakawatyu.yamibo.novel.ui.theme.WithReaderFontDensity
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,6 +94,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.shirakawatyu.yamibo.novel.global.GlobalData
 import org.shirakawatyu.yamibo.novel.repository.ForumRepository
+import org.shirakawatyu.yamibo.novel.repository.SignRepository
 import org.shirakawatyu.yamibo.novel.ui.page.FavoritePage
 import org.shirakawatyu.yamibo.novel.ui.page.MangaWebPage
 import org.shirakawatyu.yamibo.novel.ui.page.MangaHomePage
@@ -250,7 +258,18 @@ class MainActivity : ComponentActivity() {
         handleDeepLink(intent)
 
         setContent {
-            App(webChromeClient = customWebChromeClient)
+            val systemDensity = LocalDensity.current
+            val size by GlobalData.interfaceFontSize.collectAsState()
+            val interfaceDensity = remember(systemDensity, size) {
+                if (size == InterfaceFontSize.DEFAULT) systemDensity
+                else Density(systemDensity.density, size.applyTo(systemDensity.fontScale))
+            }
+            CompositionLocalProvider(
+                LocalDensity provides interfaceDensity,
+                LocalSystemInterfaceDensity provides systemDensity
+            ) {
+                App(webChromeClient = customWebChromeClient)
+            }
         }
     }
 
@@ -481,6 +500,7 @@ fun App(webChromeClient: WebChromeClient) {
                 }
                 SettingsUtil.getDnsOptimizationMode { GlobalData.dnsOptimizationMode.value = it }
                 SettingsUtil.getCustomDnsUrl { GlobalData.customDnsUrl.value = it }
+                GlobalData.interfaceFontSize.value = SettingsUtil.getInterfaceFontSize()
                 val savedThemePreference = SettingsUtil.getThemePreference()
                 val systemDark = context.resources.configuration.uiMode and
                     Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
@@ -1129,10 +1149,18 @@ fun App(webChromeClient: WebChromeClient) {
                                     NativeSettingsPage(
                                         onBack = { navController.popBackStack() },
                                         onOpenTheme = { navController.navigate("NativeThemePage") },
+                                        onOpenUsageGuide = { navController.navigate("NativeUsageGuidePage") },
                                         onOpenBackup = { navController.navigate("NativeBackupPage") },
                                         onOpenUpdate = { navController.navigate("NativeUpdatePage") },
                                         onOpenFeedback = { navController.navigate("NativeFeedbackPage") }
                                     )
+                                }
+                                composable(
+                                    "NativeUsageGuidePage",
+                                    enterTransition = { fadeIn(tween(150)) },
+                                    popExitTransition = { fadeOut(tween(150)) }
+                                ) {
+                                    NativeUsageGuidePage(onBack = { navController.popBackStack() })
                                 }
                                 composable(
                                     "NativeUpdatePage",
@@ -1669,10 +1697,12 @@ fun App(webChromeClient: WebChromeClient) {
                                 ) {
                                     it.arguments?.getString("passageUrl")?.let { url ->
                                         Box(modifier = Modifier.fillMaxSize()) {
-                                            ReaderPage(
-                                                url = URLDecoder.decode(url, "utf-8"),
-                                                navController = navController
-                                            )
+                                            WithReaderFontDensity {
+                                                ReaderPage(
+                                                    url = URLDecoder.decode(url, "utf-8"),
+                                                    navController = navController
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1737,6 +1767,14 @@ fun App(webChromeClient: WebChromeClient) {
                                     "ForumLoginPage"
                                 ) {
                                     NativeLoginPage(navController)
+                                }
+                                composable("ManualSignWebPage") {
+                                    OtherWebPage(
+                                        url = SignRepository.MANUAL_SIGN_URL,
+                                        navController = navController,
+                                        webChromeClient = webChromeClient,
+                                        returnAfterManualSign = true
+                                    )
                                 }
                                 composable(
                                     "OtherWebPage/{url}",
@@ -1912,11 +1950,13 @@ fun App(webChromeClient: WebChromeClient) {
                                     val originalUrl = backStackEntry.arguments?.getString("originalUrl")
                                         ?.takeIf { it.isNotBlank() } ?: url
 
-                                    NativeMangaPage(
-                                        url = url,
-                                        originalUrl = originalUrl,
-                                        navController = navController
-                                    )
+                                    WithReaderFontDensity {
+                                        NativeMangaPage(
+                                            url = url,
+                                            originalUrl = originalUrl,
+                                            navController = navController
+                                        )
+                                    }
                                 }
                             }
 

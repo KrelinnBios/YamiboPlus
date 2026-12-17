@@ -1,12 +1,14 @@
 package org.shirakawatyu.yamibo.novel.util
 
 import android.webkit.CookieManager
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.shirakawatyu.yamibo.novel.constant.RequestConfig
 import org.shirakawatyu.yamibo.novel.global.GlobalData
 
 object YamiboSession {
     private const val FORUM_ROOT = "https://bbs.yamibo.com/"
     const val AUTHENTICATION_COOKIE_NAME = "EeqY_2132_auth"
+    private const val SALT_COOKIE_NAME = "EeqY_2132_saltkey"
     private val INVALID_AUTHENTICATION_COOKIE_VALUES =
         setOf("delete", "deleted", "expired", "nil", "none", "null")
 
@@ -75,6 +77,50 @@ object YamiboSession {
     /** WAF 挑战后重放请求时，刷新 Cookie 的同时保留原请求的电脑版模板模式。 */
     internal fun cookieForRequestUserAgent(cookie: String, userAgent: String): String =
         if (isDesktopUserAgent(userAgent)) desktopCookie(cookie) else cookie
+
+    fun syncManualSignWebView(url: String) {
+        if (!isManualSignWebViewUrl(url)) return
+        runCatching {
+            CookieManager.getInstance().apply {
+                val headers = manualSignWebViewCookies(url, getCookie(url).orEmpty(), GlobalData.currentCookie)
+                if (headers.isNotEmpty()) {
+                    headers.forEach { setCookie(url, it) }
+                    flush()
+                }
+            }
+        }
+    }
+
+    private fun isManualSignWebViewUrl(url: String): Boolean {
+        val target = url.toHttpUrlOrNull() ?: return false
+        return target.isHttps && target.host == "bbs.yamibo.com" && target.port == 443 &&
+            target.username.isEmpty() && target.password.isEmpty() && target.encodedPath == "/plugin.php" &&
+            target.queryParameterValues("id") == listOf("zqlj_sign")
+    }
+
+    internal fun manualSignWebViewCookies(
+        url: String,
+        existingWebCookie: String,
+        nativeCookie: String
+    ): List<String> {
+        if (!isManualSignWebViewUrl(url) || hasAuthenticationCookie(existingWebCookie)) return emptyList()
+        val auth = authenticationCookieValue(nativeCookie)?.takeIf(::isCookieOctets) ?: return emptyList()
+        val salt = nativeCookie.split(';').firstNotNullOfOrNull { raw ->
+            val entry = raw.trim()
+            if (entry.substringBefore('=') != SALT_COOKIE_NAME) return@firstNotNullOfOrNull null
+            entry.substringAfter('=', "").trim().removeSurrounding("\"").takeIf(::isCookieOctets)
+        }
+        // WebView expects each first-party Set-Cookie value separately.
+        return buildList {
+            if (salt != null) add("$SALT_COOKIE_NAME=$salt; Path=/; Secure; HttpOnly")
+            add("$AUTHENTICATION_COOKIE_NAME=$auth; Path=/; Secure; HttpOnly")
+        }
+    }
+
+    private fun isCookieOctets(value: String): Boolean =
+        value.isNotEmpty() && value.none {
+            it.code !in 0x21..0x7e || it == '"' || it == ',' || it == ';' || it == '\\'
+        }
 
     fun syncToWebView(url: String, cookie: String = cookieFor(url)) {
         if (cookie.isBlank()) return

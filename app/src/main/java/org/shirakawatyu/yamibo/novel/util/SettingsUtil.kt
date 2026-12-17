@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.shirakawatyu.yamibo.novel.bean.ReaderSettings
 import org.shirakawatyu.yamibo.novel.global.GlobalData
+import org.shirakawatyu.yamibo.novel.ui.theme.InterfaceFontSize
 import org.shirakawatyu.yamibo.novel.ui.theme.YamiboAppTheme
 import org.shirakawatyu.yamibo.novel.ui.theme.YamiboThemePreference
 
@@ -36,6 +37,7 @@ class SettingsUtil {
         private val pureBlackKey = stringPreferencesKey("pure_black")
         private val customDnsUrlKey = stringPreferencesKey("custom_dns_url")
         private val languageModeKey = stringPreferencesKey("language_mode")
+        private val interfaceFontSizeKey = stringPreferencesKey("interface_font_size")
         private val themePersistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val pendingThemeWrites = Channel<Pair<YamiboThemePreference, YamiboAppTheme>>(Channel.CONFLATED)
 
@@ -65,6 +67,13 @@ class SettingsUtil {
                 prefs[darkModeKey] = resolvedTheme.isDark.toString()
             }
         }
+        internal suspend fun getInterfaceFontSize(): InterfaceFontSize =
+            InterfaceFontSize.parse(GlobalData.dataStore?.data?.first()?.get(interfaceFontSizeKey))
+
+        internal fun saveInterfaceFontSize(size: InterfaceFontSize) {
+            DataStoreUtil.addData(size.name, interfaceFontSizeKey)
+        }
+
         fun saveSettings(settings: ReaderSettings) {
             DataStoreUtil.addData(JSON.toJSONString(settings), key)
         }

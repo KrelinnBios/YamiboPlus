@@ -36,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -56,6 +57,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.shirakawatyu.yamibo.novel.global.GlobalData
+import org.shirakawatyu.yamibo.novel.ui.theme.InterfaceFontSize
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboComponentColors
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboDangerColor
 import org.shirakawatyu.yamibo.novel.ui.theme.YamiboThemePreference
@@ -72,11 +74,13 @@ import org.shirakawatyu.yamibo.novel.util.reader.LocalCacheUtil
 fun NativeSettingsPage(
     onBack: () -> Unit,
     onOpenTheme: () -> Unit,
+    onOpenUsageGuide: () -> Unit,
     onOpenBackup: () -> Unit,
     onOpenUpdate: () -> Unit,
     onOpenFeedback: () -> Unit
 ) {
     val themePreference by GlobalData.themePreference.collectAsState()
+    val interfaceFontSize by GlobalData.interfaceFontSize.collectAsState()
     val themePalette = themePreference.palette
     val themeMode = themePreference.mode
     val pureBlack = themePreference.pureBlack
@@ -93,6 +97,7 @@ fun NativeSettingsPage(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var cacheSizeBytes by remember { mutableStateOf(0L) }
+    var showInterfaceFontDialog by remember { mutableStateOf(false) }
     var showClearCacheDialog by remember { mutableStateOf(false) }
     var showCustomDnsDialog by remember { mutableStateOf(false) }
     var showResetSettingsDialog by remember { mutableStateOf(false) }
@@ -115,7 +120,13 @@ fun NativeSettingsPage(
         }
     }
 
+    fun setInterfaceFontSize(size: InterfaceFontSize) {
+        GlobalData.interfaceFontSize.value = size
+        SettingsUtil.saveInterfaceFontSize(size)
+    }
+
     fun restoreDefaultSettings() {
+        setInterfaceFontSize(InterfaceFontSize.DEFAULT)
         val preference = YamiboThemePreference()
         val resolvedTheme = GlobalData.applyThemePreference(preference, systemDark)
         SettingsUtil.saveThemePreference(preference, resolvedTheme)
@@ -201,6 +212,17 @@ fun NativeSettingsPage(
                 subtitle = "${themeMode.displayLabel(pureBlack)} · ${themePalette.label}",
                 enabled = true,
                 onClick = onOpenTheme
+            )
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+
+            SettingActionItem(
+                title = "界面字号",
+                subtitle = interfaceFontSize.label,
+                enabled = true,
+                onClick = { showInterfaceFontDialog = true }
             )
             HorizontalDivider(
                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -324,6 +346,16 @@ fun NativeSettingsPage(
                 color = MaterialTheme.colorScheme.outlineVariant
             )
             SettingActionItem(
+                title = "使用说明",
+                subtitle = "查看常用功能和手势",
+                enabled = true,
+                onClick = onOpenUsageGuide
+            )
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+            SettingActionItem(
                 title = "反馈建议",
                 subtitle = "错误日志与提交 GitHub issue",
                 enabled = true,
@@ -332,6 +364,38 @@ fun NativeSettingsPage(
 
             Spacer(modifier = Modifier.height(24.dp))
         }
+    }
+
+    if (showInterfaceFontDialog) {
+        AlertDialog(
+            onDismissRequest = { showInterfaceFontDialog = false },
+            title = { Text(LanguageModeUtil.uiText("界面字号")) },
+            text = {
+                Column {
+                    Text(LanguageModeUtil.uiText("在系统字号基础上调整，不改变阅读器设置。"))
+                    InterfaceFontSize.entries.forEach { size ->
+                        TextButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                setInterfaceFontSize(size)
+                                showInterfaceFontDialog = false
+                            }
+                        ) {
+                            RadioButton(selected = size == interfaceFontSize, onClick = null)
+                            Text(
+                                LanguageModeUtil.uiText(size.label),
+                                modifier = Modifier.padding(start = 12.dp).weight(1f)
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showInterfaceFontDialog = false }) {
+                    Text(LanguageModeUtil.uiText("关闭"))
+                }
+            }
+        )
     }
 
     if (showResetSettingsDialog) {

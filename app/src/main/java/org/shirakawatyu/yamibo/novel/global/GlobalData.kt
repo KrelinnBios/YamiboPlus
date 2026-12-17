@@ -10,6 +10,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.shirakawatyu.yamibo.novel.ui.theme.InterfaceFontSize
 import org.shirakawatyu.yamibo.novel.module.YamiboWebViewClient
 import org.shirakawatyu.yamibo.novel.ui.theme.YamiboAppTheme
 import org.shirakawatyu.yamibo.novel.ui.theme.YamiboThemePreference
@@ -46,6 +47,7 @@ class GlobalData {
 
         val webProgress = MutableStateFlow(0)
         val homePageRoute = MutableStateFlow("BBSPage")
+        internal val interfaceFontSize = MutableStateFlow(InterfaceFontSize.DEFAULT)
         val isDarkMode = YamiboThemeStateHolder.isDarkMode
         val appTheme = YamiboThemeStateHolder.appTheme
         val themePreference = YamiboThemeStateHolder.themePreference

@@ -1,5 +1,7 @@
 package org.shirakawatyu.yamibo.novel.ui.component
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -14,6 +16,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.window.DialogProperties
 
 val YamiboDialogShape: Shape = RoundedCornerShape(28.dp)
+
+@Composable
+private fun pureBlackDialogBorder(): BorderStroke? {
+    val scheme = MaterialTheme.colorScheme
+    return if (scheme.background == Color.Black && scheme.surfaceContainerHigh == Color.Black) {
+        BorderStroke(1.dp, scheme.outlineVariant)
+    } else {
+        null
+    }
+}
 
 @Composable
 fun yamiboDialogContainerColor(): Color {
@@ -37,6 +49,7 @@ fun YamiboDialogSurface(
         color = yamiboDialogContainerColor(),
         contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 6.dp,
+        border = pureBlackDialogBorder(),
         content = content
     )
 }
@@ -65,9 +78,11 @@ fun YamiboAlertDialog(
 ) {
     val scheme = MaterialTheme.colorScheme
 
+    val border = pureBlackDialogBorder()
+
     AlertDialog(
         onDismissRequest = onDismissRequest,
-        modifier = modifier,
+        modifier = if (border != null) modifier.border(border, YamiboDialogShape) else modifier,
         properties = properties,
         shape = YamiboDialogShape,
         containerColor = yamiboDialogContainerColor(),

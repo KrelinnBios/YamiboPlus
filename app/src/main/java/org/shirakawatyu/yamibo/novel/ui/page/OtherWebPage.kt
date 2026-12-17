@@ -135,7 +135,8 @@ fun OtherWebPage(
     url: String,
     navController: NavController,
     webChromeClient: WebChromeClient,
-    returnToNativeMineAfterLogin: Boolean = false
+    returnToNativeMineAfterLogin: Boolean = false,
+    returnAfterManualSign: Boolean = false
 ) {
     val appTheme by GlobalData.appTheme.collectAsState()
     val isDarkMode = appTheme.isDark
@@ -162,6 +163,7 @@ fun OtherWebPage(
     var pageTitle by remember { mutableStateOf("") }
     var autoOpenMangaMode by remember { mutableStateOf(false) }
     var nativeLoginCompleted by rememberSaveable { mutableStateOf(false) }
+    val webEntry = remember { navController.currentBackStackEntry }
 
     val mangaDirVM: MangaDirectoryVM = viewModel(
         factory = ViewModelFactory(LocalContext.current.applicationContext)
@@ -190,7 +192,11 @@ fun OtherWebPage(
             controller.show(WindowInsetsCompat.Type.systemBars())
         }
         bottomNavBarVM.updateBottomBarSuppressed(false)
-        view.post { navController.navigateUp() }
+        view.post {
+            if (!returnAfterManualSign || navController.currentBackStackEntry == webEntry) {
+                navController.navigateUp()
+            }
+        }
     }
 
     fun runTimeout(webView: WebView, onTimeout: () -> Unit) {
@@ -226,8 +232,12 @@ fun OtherWebPage(
             context,
             webView.settings.userAgentString
         )
-        CookieManager.getInstance().setCookie(loadUrl, GlobalData.currentCookie)
-        CookieManager.getInstance().flush()
+        if (returnAfterManualSign) {
+            YamiboSession.syncManualSignWebView(loadUrl)
+        } else {
+            CookieManager.getInstance().setCookie(loadUrl, GlobalData.currentCookie)
+            CookieManager.getInstance().flush()
+        }
 
         runTimeout(webView) {
             Log.w("OtherWebPage", "WebView loading timed out. Retrying...")
@@ -363,6 +373,7 @@ fun OtherWebPage(
 
     val pendingOriginalPostRequest = ReaderReturnBridge.originalPostRequest
     LaunchedEffect(pendingOriginalPostRequest?.id, otherWebView) {
+        if (returnAfterManualSign) return@LaunchedEffect
         val request = pendingOriginalPostRequest ?: return@LaunchedEffect
         val currentTid = ReaderReturnBridge.extractTid(otherWebView.url ?: currentUrl ?: finalUrl)
         if (request.tid == null || currentTid == null || request.tid == currentTid) {
@@ -442,6 +453,8 @@ fun OtherWebPage(
     LaunchedEffect(otherWebView) {
         otherWebView.webViewClient = object : YamiboWebViewClient() {
             val contentImageCount = AtomicInteger(0)
+            private var navigationGeneration = 0
+            private var manualSignCompleted = false
 
             override fun shouldOverrideUrlLoading(
                 view: WebView?,
@@ -462,7 +475,11 @@ fun OtherWebPage(
                 dontResend: android.os.Message?,
                 resend: android.os.Message?
             ) {
-                resend?.sendToTarget()
+                if (returnAfterManualSign) {
+                    dontResend?.sendToTarget()
+                } else {
+                    resend?.sendToTarget()
+                }
             }
 
             override fun onRenderProcessGone(
@@ -538,6 +555,7 @@ fun OtherWebPage(
 
             override fun onPageStarted(view: WebView?, pageUrl: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, pageUrl, favicon)
+                navigationGeneration++
                 if (url == "about:blank" || url.contains("warmup=true")) return
                 GlobalData.webProgress.value = 0
                 contentImageCount.set(0)
@@ -612,6 +630,32 @@ fun OtherWebPage(
 
             override fun onPageFinished(view: WebView?, finishedUrl: String?) {
                 super.onPageFinished(view, finishedUrl)
+                if (returnAfterManualSign && !finishedUrl.isNullOrBlank() && view?.url == finishedUrl) {
+                    timeoutJob?.cancel()
+                }
+                if (returnAfterManualSign && !manualSignCompleted && view != null &&
+                    isManualSignPluginUrl(finishedUrl) && finishedUrl == view.url
+                ) {
+                    val generation = navigationGeneration
+                    view.evaluateJavascript(
+                        "(function(){return [location.href, document.documentElement.outerHTML];})();"
+                    ) result@{ raw ->
+                        if (manualSignCompleted || navigationGeneration != generation ||
+                            finishedUrl != view.url || navController.currentBackStackEntry != webEntry
+                        ) return@result
+                        val response = runCatching { JSON.parseArray(raw) }.getOrNull()
+                            ?: return@result
+                        if (response.getString(0) != finishedUrl) return@result
+                        val terminal = manualSignTerminal(finishedUrl, response.getString(1).orEmpty())
+                            ?: return@result
+                        manualSignCompleted = true
+                        YamiboToast.show(message = when (terminal) {
+                            ManualSignTerminal.SIGNED -> "打卡成功"
+                            ManualSignTerminal.ALREADY_SIGNED -> "今日已打卡"
+                        })
+                        performExit()
+                    }
+                }
                 if (returnToNativeMineAfterLogin && !nativeLoginCompleted) {
                     val cookie = YamiboSession.cookieFor(finishedUrl ?: finalUrl)
                     if (YamiboSession.hasAuthenticationCookie(cookie)) {

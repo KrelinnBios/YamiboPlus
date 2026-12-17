@@ -74,6 +74,9 @@ fun NativeSignPage(
     val bottomNavBarVM: BottomNavBarVM? = activity?.let { viewModel(viewModelStoreOwner = it) }
     val colors = yamiboComponentColors()
     val openManualSignPage = {
+        navController.navigate("ManualSignWebPage")
+    }
+    val openLeaderboardPage = {
         navController.navigate("OtherWebPage/" + Uri.encode(SignRepository.MANUAL_SIGN_URL))
     }
     val returnToMine = {
@@ -196,7 +199,7 @@ fun NativeSignPage(
                                 lineHeight = 20.sp
                             )
                             TextButton(
-                                onClick = openManualSignPage,
+                                onClick = openLeaderboardPage,
                                 contentPadding = PaddingValues(0.dp)
                             ) {
                                 Text(localizedUiText("查看全站打卡"))

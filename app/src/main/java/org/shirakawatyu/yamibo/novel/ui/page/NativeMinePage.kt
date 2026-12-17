@@ -51,6 +51,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
@@ -471,50 +474,27 @@ private fun UserProfileCard(
                 }
             }
             Spacer(Modifier.height(20.dp))
-            Row(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier
-                        .width(avatarSize)
-                        .alignBy(LastBaseline),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    ProfileTextLink(
-                        text = profile.username.ifEmpty { "未登录" },
-                        color = MaterialTheme.colorScheme.primary,
-                        fontSize = 18.sp,
-                        bold = true,
-                        onClick = onOpenProfile
+            val username = profile.username.ifEmpty { "未登录" }
+            val usernameWidth = rememberTextMeasurer().measure(
+                text = LanguageModeUtil.displayText(username),
+                style = LocalTextStyle.current.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold),
+                softWrap = false,
+                maxLines = 1
+            ).size.width
+            val useFullWidth = with(LocalDensity.current) { usernameWidth >= avatarSize.roundToPx() }
+            if (useFullWidth) {
+                ProfileIdentity(username, profile, onOpenProfile, onOpenUserGroup, Modifier.fillMaxWidth())
+                Spacer(Modifier.height(12.dp))
+                ProfileStats(totalCredits, profile, onOpenCredits, Modifier.fillMaxWidth())
+            } else {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    ProfileIdentity(
+                        username, profile, onOpenProfile, onOpenUserGroup,
+                        Modifier.width(avatarSize).alignBy(LastBaseline)
                     )
-                    Spacer(Modifier.height(4.dp))
-                    ProfileTextLink(
-                        text = profile.groupTitle?.ifEmpty { "未设置" } ?: "未设置",
-                        color = MaterialTheme.colorScheme.secondary,
-                        bold = true,
-                        onClick = onOpenUserGroup
-                    )
-                }
-                Spacer(Modifier.width(14.dp))
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .alignBy(LastBaseline)
-                ) {
-                    ProfileStatText(
-                        totalCredits.toString(),
-                        "总积分",
-                        onOpenCredits,
-                        Modifier.weight(1f).alignBy(LastBaseline)
-                    )
-                    ProfileStatText(
-                        profile.credits.toString(),
-                        "积分",
-                        onOpenCredits,
-                        Modifier.weight(1f).alignBy(LastBaseline)
-                    )
-                    ProfileStatText(
-                        profile.partner.toString(),
-                        "对象",
-                        onOpenCredits,
+                    Spacer(Modifier.width(14.dp))
+                    ProfileStats(
+                        totalCredits, profile, onOpenCredits,
                         Modifier.weight(1f).alignBy(LastBaseline)
                     )
                 }
@@ -524,12 +504,74 @@ private fun UserProfileCard(
 }
 
 @Composable
+private fun ProfileIdentity(
+    username: String,
+    profile: UserProfile,
+    onOpenProfile: () -> Unit,
+    onOpenUserGroup: () -> Unit,
+    modifier: Modifier
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        ProfileTextLink(
+            text = username,
+            color = MaterialTheme.colorScheme.primary,
+            fontSize = 18.sp,
+            bold = true,
+            maxLines = Int.MAX_VALUE,
+            onClick = onOpenProfile
+        )
+        Spacer(Modifier.height(4.dp))
+        ProfileTextLink(
+            text = profile.groupTitle?.ifEmpty { "未设置" } ?: "未设置",
+            color = MaterialTheme.colorScheme.secondary,
+            bold = true,
+            onClick = onOpenUserGroup
+        )
+    }
+}
+
+@Composable
+private fun ProfileStats(
+    totalCredits: Int,
+    profile: UserProfile,
+    onOpenCredits: () -> Unit,
+    modifier: Modifier
+) {
+    Row(
+        modifier = modifier
+    ) {
+        ProfileStatText(
+            totalCredits.toString(),
+            "总积分",
+            onOpenCredits,
+            Modifier.weight(1f).alignBy(LastBaseline)
+        )
+        ProfileStatText(
+            profile.credits.toString(),
+            "积分",
+            onOpenCredits,
+            Modifier.weight(1f).alignBy(LastBaseline)
+        )
+        ProfileStatText(
+            profile.partner.toString(),
+            "对象",
+            onOpenCredits,
+            Modifier.weight(1f).alignBy(LastBaseline)
+        )
+    }
+}
+
+@Composable
 private fun ProfileTextLink(
     text: String,
     onClick: () -> Unit,
     color: androidx.compose.ui.graphics.Color,
     fontSize: TextUnit = 14.sp,
-    bold: Boolean = false
+    bold: Boolean = false,
+    maxLines: Int = 1
 ) {
     Text(
         text = LanguageModeUtil.displayText(text),
@@ -540,7 +582,7 @@ private fun ProfileTextLink(
         fontSize = fontSize,
         fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
         textAlign = TextAlign.Center,
-        maxLines = 1
+        maxLines = maxLines
     )
 }
 

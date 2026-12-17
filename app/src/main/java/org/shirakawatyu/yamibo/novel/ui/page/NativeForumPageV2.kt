@@ -20,6 +20,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -418,76 +420,81 @@ private fun ForumTopBarV2(
     actions: @Composable RowScope.() -> Unit
 ) {
     val configuration = LocalConfiguration.current
+    val compactStats = configuration.screenWidthDp < 460 || LocalDensity.current.fontScale >= 1.15f
     val logoStartPadding = when {
         configuration.screenWidthDp >= 840 -> 24.dp
         configuration.screenWidthDp >= 600 -> 20.dp
         else -> 16.dp
     }
     Surface(color = headerColor, contentColor = contentColor) {
-        Row(
-            Modifier.fillMaxWidth().statusBarsPadding()
-                .height(56.dp)
-                .padding(start = if (showLogo) logoStartPadding else 6.dp, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (onBack == null && forum != null) Spacer(Modifier.width(48.dp)) else if (onBack != null) IconButton(onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, forumText(36820, 22238))
-            }
-            if (showLogo) {
-                val context = LocalContext.current
-                val logoRequest = remember(context) {
-                    ImageRequest.Builder(context)
-                        .data("https://bbs.yamibo.com/template/oyeeh_com_baihe_f_x35/img/300-logo-m.png")
-                        .addHeader("User-Agent", RequestConfig.UA)
-                        .addHeader("Referer", "https://bbs.yamibo.com/")
-                        .build()
+        Column(Modifier.fillMaxWidth().statusBarsPadding()) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .padding(start = if (showLogo) logoStartPadding else 6.dp, end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (onBack == null && forum != null) Spacer(Modifier.width(48.dp)) else if (onBack != null) IconButton(onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, forumText(36820, 22238))
                 }
-                AsyncImage(
-                    model = logoRequest,
-                    contentDescription = "百合会论坛",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .padding(top = 7.dp, bottom = 7.dp)
-                )
-                Spacer(Modifier.weight(1f))
-            } else {
-                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                if (showLogo) {
+                    val context = LocalContext.current
+                    val logoRequest = remember(context) {
+                        ImageRequest.Builder(context)
+                            .data("https://bbs.yamibo.com/template/oyeeh_com_baihe_f_x35/img/300-logo-m.png")
+                            .addHeader("User-Agent", RequestConfig.UA)
+                            .addHeader("Referer", "https://bbs.yamibo.com/")
+                            .build()
+                    }
+                    AsyncImage(
+                        model = logoRequest,
+                        contentDescription = "百合会论坛",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .padding(top = 7.dp, bottom = 7.dp)
+                    )
+                    Spacer(Modifier.weight(1f))
+                } else {
                     Text(
                         title,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).padding(vertical = 4.dp),
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Medium,
                         lineHeight = 22.sp,
                         maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    forum?.let { f ->
-                        Column(
-                            modifier = Modifier.width(76.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(forumText(20027, 39064) + f.threadCount, color = contentColor, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1)
-                            Text(forumText(20170, 26085) + f.todayPostCount, color = contentColor, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1)
-                        }
-                        // 相邻搜索/发布图标的可见间距为 24dp；排名两侧保持同样留白。
-                        Spacer(Modifier.width(24.dp))
-                        Column(
-                            modifier = Modifier.width(28.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(forumText(25490, 21517), color = contentColor, fontSize = 12.sp)
-                            Text(f.rank?.toString() ?: "--", color = contentColor, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        }
-                        // 搜索 IconButton 自带 12dp 左内边距，这里再补 12dp，合计同为 24dp。
-                        Spacer(Modifier.width(12.dp))
+                    if (forum != null && !compactStats) {
+                        ForumBoardStats(
+                            forum = forum,
+                            modifier = Modifier.padding(start = 12.dp, end = 12.dp)
+                        )
                     }
                 }
+                Row(content = actions)
             }
-            Row(content = actions)
+            if (forum != null && compactStats) {
+                ForumBoardStats(
+                    forum = forum,
+                    modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 8.dp)
+                )
+            }
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ForumBoardStats(forum: ForumBoard, modifier: Modifier = Modifier) {
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text("${forumText(20027, 39064)} ${forum.threadCount}", fontSize = 12.sp)
+        Text("${forumText(20170, 26085)} ${forum.todayPostCount}", fontSize = 12.sp)
+        Text("${forumText(25490, 21517)} ${forum.rank ?: "--"}", fontSize = 12.sp)
     }
 }
 
