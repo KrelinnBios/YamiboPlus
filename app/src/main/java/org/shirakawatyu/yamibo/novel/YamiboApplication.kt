@@ -17,6 +17,7 @@ import org.shirakawatyu.yamibo.novel.constant.RequestConfig
 import org.shirakawatyu.yamibo.novel.global.GlobalData
 import org.shirakawatyu.yamibo.novel.global.YamiboRetrofit
 import org.shirakawatyu.yamibo.novel.ui.vm.ReplyDraftStore
+import org.shirakawatyu.yamibo.novel.util.network.ForumAvatarStaticUrlMapper
 import org.shirakawatyu.yamibo.novel.util.network.ForumProtectedImageCacheScopeInterceptor
 import org.shirakawatyu.yamibo.novel.util.network.NetworkPreWarmer
 import org.shirakawatyu.yamibo.novel.util.PageJsScripts
@@ -126,6 +127,7 @@ class YamiboApplication : Application(), ImageLoaderFactory {
 
         return ImageLoader.Builder(this)
             .components {
+                add(ForumAvatarStaticUrlMapper())
                 add(ForumProtectedImageCacheScopeInterceptor())
             }
             .memoryCache {

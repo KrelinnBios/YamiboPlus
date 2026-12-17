@@ -352,4 +352,24 @@ class ForumImageSessionPolicyTest {
         assertTrue(configured.interceptors.first() is ForumImageSessionAppInterceptor)
         assertTrue(configured.networkInterceptors.last() is ForumImageRedirectSessionGuardInterceptor)
     }
+
+    @Test
+    fun directStaticAvatarUrlMapsTrustedNumericAvatarPhpAndRejectsOthers() {
+        assertEquals(
+            "https://bbs.yamibo.com/uc_server/data/avatar/000/66/53/62_avatar_small.jpg",
+            ForumImageSessionPolicy.directStaticAvatarUrl("https://bbs.yamibo.com/uc_server/avatar.php?uid=665362&size=small")
+        )
+        assertEquals(
+            "https://bbs.yamibo.com/uc_server/data/avatar/000/00/00/07_avatar_middle.jpg",
+            ForumImageSessionPolicy.directStaticAvatarUrl("https://bbs.yamibo.com/uc_server/avatar.php?uid=7")
+        )
+        assertEquals(
+            "https://bbs.yamibo.com/uc_server/data/avatar/001/23/45/67_avatar_big.jpg",
+            ForumImageSessionPolicy.directStaticAvatarUrl("https://bbs.yamibo.com/uc_server/avatar.php?uid=1234567&size=big")
+        )
+        assertNull(ForumImageSessionPolicy.directStaticAvatarUrl("http://bbs.yamibo.com/uc_server/avatar.php?uid=7&size=small"))
+        assertNull(ForumImageSessionPolicy.directStaticAvatarUrl("https://m.yamibo.com/uc_server/avatar.php?uid=7&size=small"))
+        assertNull(ForumImageSessionPolicy.directStaticAvatarUrl("https://bbs.yamibo.com/uc_server/avatar.php?uid=abc&size=small"))
+        assertNull(ForumImageSessionPolicy.directStaticAvatarUrl("https://bbs.yamibo.com/data/attachment/album/a.jpg"))
+    }
 }

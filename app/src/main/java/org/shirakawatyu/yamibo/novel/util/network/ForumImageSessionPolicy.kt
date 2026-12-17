@@ -1,10 +1,12 @@
 package org.shirakawatyu.yamibo.novel.util.network
 
 import coil.intercept.Interceptor as CoilInterceptor
+import coil.map.Mapper as CoilMapper
 import coil.memory.MemoryCache
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.request.ImageResult
+import coil.request.Options
 import java.security.MessageDigest
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -56,6 +58,24 @@ object ForumImageSessionPolicy {
         val cleaned = url?.trim().orEmpty()
         if (cleaned.isEmpty()) return false
         return cleaned.toHttpUrlOrNull()?.let(::isPublicForumStaticImage) == true
+    }
+
+    internal fun directStaticAvatarUrl(url: String?): String? {
+        val cleaned = url?.trim().orEmpty()
+        if (cleaned.isEmpty()) return null
+        val parsed = cleaned.toHttpUrlOrNull() ?: return null
+        if (!isTrustedForumOrigin(parsed)) return null
+        if (!parsed.encodedPath.contains("/uc_server/avatar.php", ignoreCase = true)) return null
+        val uid = parsed.queryParameter("uid")?.trim()
+            ?.takeIf { it.isNotEmpty() && it.length <= 9 && it.all(Char::isDigit) }
+            ?: return null
+        val size = parsed.queryParameter("size")?.trim()?.lowercase()
+            ?.takeIf { it in setOf("small", "middle", "big") }
+            ?: "middle"
+        val padded = uid.padStart(9, '0')
+        return "https://$FORUM_TRUSTED_HOST/uc_server/data/avatar/" +
+            "${padded.substring(0, 3)}/${padded.substring(3, 5)}/${padded.substring(5, 7)}/" +
+            "${padded.substring(7, 9)}_avatar_${size}.jpg"
     }
 
     internal fun shouldAttachForumSession(url: HttpUrl): Boolean =
@@ -258,4 +278,12 @@ internal class ForumProtectedImageCacheScopeInterceptor(
         }
         return chain.proceed(builder?.build() ?: request)
     }
+}
+
+/**
+ * 把动态 `uc_server/avatar.php?uid=...` 映射为 nginx 静态头像 `.jpg`，绕过 PHP-FPM 与 302 排队。
+ */
+internal class ForumAvatarStaticUrlMapper : CoilMapper<String, String> {
+    override fun map(data: String, options: Options): String? =
+        ForumImageSessionPolicy.directStaticAvatarUrl(data)
 }

@@ -1907,7 +1907,7 @@ private fun ForumPollV2(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = poll.typeText,
+                    text = localizedUiText(poll.typeText),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.labelSmall
                 )
@@ -2518,6 +2518,7 @@ private fun BlockActionRowV2(
 private fun AuthorAvatarV2(name: String, avatarUrl: String?, size: Int) {
     val context = LocalContext.current
     val sizePx = with(LocalDensity.current) { size.dp.roundToPx() }
+    var loadFailed by remember(avatarUrl) { mutableStateOf(false) }
     val request = remember(context, avatarUrl, sizePx) {
         avatarUrl?.takeIf(String::isNotBlank)?.let { url ->
             ImageRequest.Builder(context)
@@ -2529,13 +2530,15 @@ private fun AuthorAvatarV2(name: String, avatarUrl: String?, size: Int) {
         }
     }
     Surface(Modifier.size(size.dp), CircleShape, MaterialTheme.colorScheme.surfaceVariant) {
-        if (request != null) AsyncImage(
+        if (request != null && !loadFailed) AsyncImage(
             model = request,
             contentDescription = name,
             contentScale = ContentScale.Crop,
+            onError = { loadFailed = true },
+            onSuccess = { loadFailed = false },
             modifier = Modifier.clip(CircleShape)
         ) else Box(contentAlignment = Alignment.Center) {
-            Text(name.take(1).ifBlank { "?" }, fontWeight = FontWeight.Bold)
+            Text(name.take(1).ifBlank { "?" }, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
