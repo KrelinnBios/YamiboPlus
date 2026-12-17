@@ -28,7 +28,14 @@ updates:
       - dependency-name: com.squareup.okhttp3:*
         update-types:
           - version-update:semver-major
-      # 以下版本要求 compileSdk 37 与 AGP 9。
+      # PR #27：以下 AndroidX 版本要求 compileSdk 37 与 AGP 9.1。
+      # Compose BOM 2026.08.00 起引入 Compose UI 1.12.0，需在 BOM 入口限制。
+      - dependency-name: 'androidx.compose:compose-bom'
+        versions:
+          - '>= 2026.08.00'
+      - dependency-name: 'androidx.navigation:navigation-compose'
+        versions:
+          - '>= 2.10.0'
       - dependency-name: 'androidx.core:core-ktx'
         versions:
           - '>= 1.19.0'
