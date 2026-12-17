@@ -30,7 +30,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Edit
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog as AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -61,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.shirakawatyu.yamibo.novel.bean.MangaSettings
+import org.shirakawatyu.yamibo.novel.util.localizedUiText
 import org.shirakawatyu.yamibo.novel.util.manga.MangaTitleCleaner
 
 data class MangaChapter(
@@ -246,7 +246,7 @@ fun MangaChapterPanel(
                                 MangaSettings.saveIsAscending(context, ascending)
                             }
                         ) {
-                            Text(if (ascending) "正序" else "倒序")
+                            Text(localizedUiText(if (ascending) "正序" else "倒序"))
                         }
                         TextButton(
                             onClick = {
@@ -254,13 +254,7 @@ fun MangaChapterPanel(
                                 showEditDialog = true
                             }
                         ) {
-                            Icon(
-                                Icons.Default.Edit,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text("更新")
+                            Text(localizedUiText("更新"))
                         }
                     }
 
@@ -320,6 +314,7 @@ private fun MangaChapterDrawerItem(
         onClick = {
             if (!chapter.isCurrent) onClick()
         },
+        shape = RoundedCornerShape(10.dp),
         label = {
             Row(
                 modifier = Modifier.fillMaxWidth(),

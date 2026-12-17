@@ -1,7 +1,6 @@
 package org.shirakawatyu.yamibo.novel.util
 
 import android.content.Context
-import kotlinx.coroutines.delay
 import org.shirakawatyu.yamibo.novel.global.GlobalData
 import org.shirakawatyu.yamibo.novel.util.forum.ForumBlocklistManager
 
@@ -24,18 +23,12 @@ object AccountSyncManager {
         if (isFirstCheck) {
             isFirstCheck = false
             previousAuthHash = currentHash
-            authStateFlow.value = currentHash
             if (currentHash != null) {
                 GlobalData.currentCookie = currentCookie
+                authStateFlow.value = currentHash
                 ForumBlocklistManager.syncRemote(force = true)
-                if (GlobalData.isAutoSignInEnabled.value) {
-                    val needsSign = AutoSignManager.needsSignIn()
-                    if (needsSign) {
-                        delay(1000L)
-                        AutoSignManager.checkAndSignIfNeeded(context, force = false)
-                    }
-                }
             } else {
+                authStateFlow.value = null
                 ForumBlocklistManager.clearSyncedUsers()
             }
             return
@@ -43,18 +36,14 @@ object AccountSyncManager {
 
         if (currentHash != previousAuthHash) {
             previousAuthHash = currentHash
-            authStateFlow.value = currentHash
             if (currentHash != null) {
                 GlobalData.currentCookie = currentCookie
+                authStateFlow.value = currentHash
                 CookieUtil.saveCookie(currentCookie)
                 ForumBlocklistManager.syncRemote(force = true)
-                AutoSignManager.resetQuota()
-                if (GlobalData.isAutoSignInEnabled.value) {
-                    delay(3000L)
-                    AutoSignManager.checkAndSignIfNeeded(context, force = false)
-                }
             } else {
                 GlobalData.currentCookie = ""
+                authStateFlow.value = null
                 CookieUtil.saveCookie("")
                 ForumBlocklistManager.clearSyncedUsers()
             }

@@ -32,23 +32,35 @@ internal class BlogDetailVM(
         viewModelScope.launch {
             isLoading.value = true
             error.value = null
+            var hasInlineReactions = false
             try {
-                detail.value = withContext(Dispatchers.IO) { repository.getBlogDetail(url) }
-                loadReactions()
+                val (loaded, inlineReactions) = withContext(Dispatchers.IO) {
+                    repository.getBlogDetailWithReactions(url)
+                }
+                detail.value = loaded
+                if (inlineReactions != null) {
+                    reactionSnapshot.value = inlineReactions
+                    hasInlineReactions = true
+                }
             } catch (e: Exception) {
                 error.value = e.message ?: "日志加载失败"
             } finally {
                 isLoading.value = false
             }
+            if (!hasInlineReactions && detail.value != null && error.value == null) {
+                loadReactionsAsync()
+            }
         }
     }
 
-    private suspend fun loadReactions() {
+    private fun loadReactionsAsync() {
         val current = detail.value ?: return
-        reactionSnapshot.value = withContext(Dispatchers.IO) {
-            runCatching {
-                BlogReactionRemoteClient.fetchSnapshot(current.ownerUid, current.blogId)
-            }.getOrNull()
+        viewModelScope.launch {
+            reactionSnapshot.value = withContext(Dispatchers.IO) {
+                runCatching {
+                    BlogReactionRemoteClient.fetchSnapshot(current.ownerUid, current.blogId)
+                }.getOrNull()
+            }
         }
     }
 

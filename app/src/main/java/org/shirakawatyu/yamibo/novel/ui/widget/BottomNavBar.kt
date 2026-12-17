@@ -1,11 +1,5 @@
 package org.shirakawatyu.yamibo.novel.ui.widget
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -19,22 +13,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import org.shirakawatyu.yamibo.novel.global.GlobalData
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboComponentColors
 import org.shirakawatyu.yamibo.novel.ui.vm.BottomNavBarVM
 
@@ -55,23 +44,9 @@ fun BottomNavBar(
     if (!navBarVM.showBottomNavBar) return
 
     val uiState by navBarVM.uiState.collectAsState()
-    val webProgress by GlobalData.webProgress.collectAsState()
-    val animatedProgress = remember { Animatable(0f) }
     val pageList = listOf("MangaHomePage", "FavoritePage", "BBSPage", "MinePage")
     val baseRoute =
         if (selectedRoute?.startsWith("MineHistoryPostPage") == true) "MinePage" else selectedRoute
-
-    LaunchedEffect(webProgress) {
-        val target = webProgress.toFloat() / 100f
-        if (target < animatedProgress.value || target == 0f) {
-            animatedProgress.snapTo(target)
-        } else {
-            animatedProgress.animateTo(
-                target,
-                tween(durationMillis = 250, easing = LinearEasing)
-            )
-        }
-    }
 
     val componentColors = yamiboComponentColors()
     val containerColor = componentColors.bottomBarContainer
@@ -104,26 +79,24 @@ fun BottomNavBar(
                         .combinedClickable(
                             interactionSource = interactionSource,
                             indication = null,
-                            // 单击：仅切换板块；已在本板块内时不做任何事，避免误触重载。
-                             onClick = {
-                                 val handled = onGesture?.invoke(index, BottomNavGesture.SingleClick) == true
-                                 if (!handled && selected) {
-                                     navBarVM.requestScrollToTop(index)
-                                 } else if (!handled) {
-                                     navBarVM.returnToHome(
-                                         index,
-                                         currentRoute,
-                                         navController,
-                                         notifyHome = false
-                                     )
-                                 }
-                             },
-                            // 长按：回到该板块主页（论坛首页 / 个人资料 / 漫画首页 / 收藏首页）。
-                             onLongClick = {
-                                 if (onGesture?.invoke(index, BottomNavGesture.LongPress) != true) {
-                                     navBarVM.requestCategoryHome(index, currentRoute, navController)
-                                 }
-                             }
+                            // 单击：直接回到该板块首页并滚到顶部。
+                            onClick = {
+                                val handled = onGesture?.invoke(index, BottomNavGesture.SingleClick) == true
+                                if (!handled) {
+                                    navBarVM.requestCategoryHome(index, currentRoute, navController)
+                                }
+                            },
+                            // 长按：刷新当前页面（在其它板块长按时切到目标页并刷新）。
+                            onLongClick = {
+                                if (onGesture?.invoke(index, BottomNavGesture.LongPress) != true) {
+                                    navBarVM.requestRefresh(
+                                        index = index,
+                                        currentRoute = currentRoute,
+                                        navController = navController,
+                                        isSelectedTab = selected
+                                    )
+                                }
+                            }
                         ),
                     contentAlignment = Alignment.Center
                 ) {
@@ -143,26 +116,6 @@ fun BottomNavBar(
                     )
                 }
             }
-        }
-
-        androidx.compose.animation.AnimatedVisibility(
-            visible = webProgress in 1..99 &&
-                    (baseRoute == "BBSPage" || baseRoute == "MinePage"),
-            enter = fadeIn(tween(150)),
-            exit = fadeOut(tween(250)),
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-        ) {
-            LinearProgressIndicator(
-                progress = { animatedProgress.value },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
-                strokeCap = StrokeCap.Round
-            )
         }
     }
 }

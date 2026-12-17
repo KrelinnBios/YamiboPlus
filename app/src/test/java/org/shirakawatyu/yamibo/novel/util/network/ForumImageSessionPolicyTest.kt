@@ -108,6 +108,14 @@ class ForumImageSessionPolicyTest {
     }
 
     @Test
+    fun changedSessionGetsANewCacheScopeBeforeProfileChanges() {
+        val first = ForumImageSessionPolicy.accountCacheScope(uid = "1001", sessionGeneration = 1L, cookie = fakeAuthA)
+        val next = ForumImageSessionPolicy.accountCacheScope(uid = "1001", sessionGeneration = 1L, cookie = fakeAuthB)
+        assertNotEquals(first, next)
+        assertFalse(next.contains("mockB"))
+    }
+
+    @Test
     fun requestPolicyAndCacheIsolationHandleThumbOriginalFallbackPublicAndAccounts() {
         val scopeA = ForumImageSessionPolicy.accountCacheScope(uid = "1001", sessionGeneration = 1L, cookie = fakeAuthA)
         val scopeB = ForumImageSessionPolicy.accountCacheScope(uid = "1002", sessionGeneration = 1L, cookie = fakeAuthB)

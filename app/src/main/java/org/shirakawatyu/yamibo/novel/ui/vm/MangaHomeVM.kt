@@ -19,9 +19,13 @@ import org.shirakawatyu.yamibo.novel.global.YamiboRetrofit
 import org.shirakawatyu.yamibo.novel.network.MangaApi
 import org.shirakawatyu.yamibo.novel.parser.MangaHtmlParser
 import org.shirakawatyu.yamibo.novel.ui.state.MangaHomeState
+import org.shirakawatyu.yamibo.novel.util.AccountSyncManager
 import org.shirakawatyu.yamibo.novel.util.AppErrorLog
 import org.shirakawatyu.yamibo.novel.util.manga.MangaCoverSelector
 import org.shirakawatyu.yamibo.novel.util.manga.MangaTitleCleaner
+
+internal fun shouldRefreshMangaAfterSignIn(previous: Int?, current: Int?, hasItems: Boolean): Boolean =
+    previous == null && current != null && !hasItems
 
 class MangaHomeVM : ViewModel() {
     companion object {
@@ -50,6 +54,16 @@ class MangaHomeVM : ViewModel() {
 
     init {
         refresh()
+        viewModelScope.launch {
+            val auth = AccountSyncManager.authStateFlow
+            var previous = auth.value
+            auth.collect { current ->
+                if (shouldRefreshMangaAfterSignIn(previous, current, _uiState.value.items.isNotEmpty())) {
+                    refresh()
+                }
+                previous = current
+            }
+        }
     }
 
     fun setSection(fid: String) {

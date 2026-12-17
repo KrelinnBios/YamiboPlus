@@ -1,5 +1,7 @@
 package org.shirakawatyu.yamibo.novel.ui.vm
 
+import android.content.Context
+import android.net.Uri
 import android.util.AtomicFile
 import java.io.File
 import org.json.JSONObject
@@ -25,6 +27,31 @@ import org.shirakawatyu.yamibo.novel.repository.SpaceAccountRepository
 import org.shirakawatyu.yamibo.novel.util.forum.BlogText
 import org.shirakawatyu.yamibo.novel.util.forum.DiscuzForm
 import org.shirakawatyu.yamibo.novel.util.forum.EditorTarget
+import org.shirakawatyu.yamibo.novel.util.forum.ForumImageUploader
+import org.shirakawatyu.yamibo.novel.util.forum.UploadedImage
+
+internal fun appendUploadedImageCode(body: String, code: String): String {
+    val clean = code.trim()
+    if (clean.isBlank()) return body
+    if (body.contains(clean)) return body
+    return if (body.isBlank()) clean else "${body.trimEnd()}\n$clean"
+}
+
+internal fun removeUploadedImageCode(body: String, code: String): String {
+    val clean = code.trim()
+    if (clean.isBlank() || !body.contains(clean)) return body
+    return body.lines()
+        .filterNot { it.trim() == clean }
+        .joinToString("\n") { it.replace(clean, "").trimEnd() }
+        .trimEnd('\n')
+}
+
+internal fun mergeAttachmentFormFields(images: List<UploadedImage>): Map<String, String> =
+    buildMap {
+        images.forEach { image ->
+            putAll(image.formFields)
+        }
+    }
 
 internal data class EditorDraft(
     val title: String, val body: String, val category: String, val visibility: String, val source: Boolean,
@@ -59,9 +86,16 @@ internal class NativeEditorVM : ViewModel() {
         private set
     var saved by mutableStateOf<String?>(null)
         private set
+    var attachments by mutableStateOf<List<UploadedImage>>(emptyList())
+        private set
+    var uploadingImage by mutableStateOf(false)
+        private set
+    var uploadError by mutableStateOf<String?>(null)
+        private set
     val hasPending get() = pending != null
     val dirty get() = draft != null && original != draft
     val hasTitle get() = form?.get("subject") != null
+    val canAttachImages get() = blog == null && form?.uploadTicket != null
     val categories get() = form?.choices?.get(if (blog != null) "classid" else "typeid")
         .orEmpty().filter { it.first != "addoption" }
     val visibilityOptions get() = form?.choices?.get("friend").orEmpty().filter { it.first in EditorTarget.blogVisibilities }
@@ -75,6 +109,9 @@ internal class NativeEditorVM : ViewModel() {
             original = null
             form = null
             blog = null
+            attachments = emptyList()
+            uploadingImage = false
+            uploadError = null
         }
         if (busy || draft != null) return
         uid = GlobalData.currentUid
@@ -190,10 +227,57 @@ internal class NativeEditorVM : ViewModel() {
         }
     }
 
+    fun attachImage(context: Context, uri: Uri) {
+        val ticket = form?.uploadTicket
+        val value = draft
+        if (!canAttachImages || ticket == null || value == null ||
+            busy || uploadingImage || hasPending || saved != null
+        ) return
+        uploadingImage = true
+        uploadError = null
+        val appContext = context.applicationContext
+        val expectedUid = uid
+        val expectedSession = session
+        viewModelScope.launch {
+            try {
+                val uploaded = withContext(Dispatchers.IO) {
+                    val prepared = ForumImageUploader.prepareImage(appContext, uri)
+                    ForumImageUploader.uploadThreadAttachment(ticket, prepared)
+                }
+                check(expectedUid == GlobalData.currentUid && expectedSession == GlobalData.sessionGeneration) {
+                    "账号已变化，请重新打开编辑器"
+                }
+                attachments = (attachments + uploaded).distinctBy { it.id }
+                val latest = draft ?: value
+                draft = latest.copy(body = appendUploadedImageCode(latest.body, uploaded.code))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                uploadError = e.message ?: "图片上传失败，请重试"
+            } finally {
+                uploadingImage = false
+            }
+        }
+    }
+
+    fun insertAttachmentCode(image: UploadedImage) {
+        val latest = draft ?: return
+        if (busy || uploadingImage || hasPending || saved != null) return
+        draft = latest.copy(body = appendUploadedImageCode(latest.body, image.code))
+        uploadError = null
+    }
+
+    fun removeAttachment(image: UploadedImage) {
+        val latest = draft ?: return
+        if (busy || uploadingImage || hasPending || saved != null) return
+        attachments = attachments.filterNot { it.id == image.id }
+        draft = latest.copy(body = removeUploadedImageCode(latest.body, image.code))
+    }
+
     fun submit(target: EditorTarget) {
         val value = draft ?: return
         val fields = form ?: return
-        if (busy || hasPending || saved != null) return
+        if (busy || uploadingImage || hasPending || saved != null) return
         error = when {
             uid != GlobalData.currentUid || session != GlobalData.sessionGeneration -> "账号已变化，请重新打开编辑器"
             hasTitle && value.title.isBlank() -> "请输入标题"
@@ -201,6 +285,7 @@ internal class NativeEditorVM : ViewModel() {
             else -> null
         }
         if (error != null) return
+        val attachmentFields = mergeAttachmentFormFields(attachments)
         persist(target)
         busy = true
         viewModelScope.launch {
@@ -214,11 +299,26 @@ internal class NativeEditorVM : ViewModel() {
                                 value.category, value.visibility, blogOptions = value.blogOptions)
                             if (target.editing) "日志修改已提交" else "日志已提交"
                         }
-                        target.editing -> forum.editPost(target.fid, target.tid, target.pid,
-                            value.title.takeIf { hasTitle }, value.body, loadedForm = fields)
-                        else -> forum.createThread(target.fid, value.title, value.body, value.category, loadedForm = fields)
+                        target.editing -> forum.editPost(
+                            target.fid,
+                            target.tid,
+                            target.pid,
+                            value.title.takeIf { hasTitle },
+                            value.body,
+                            attachmentFields = attachmentFields,
+                            loadedForm = fields
+                        )
+                        else -> forum.createThread(
+                            target.fid,
+                            value.title,
+                            value.body,
+                            value.category,
+                            attachmentFields = attachmentFields,
+                            loadedForm = fields
+                        )
                     }
                 }
+                attachments = emptyList()
                 persist(target)
             } catch (e: CancellationException) {
                 throw e

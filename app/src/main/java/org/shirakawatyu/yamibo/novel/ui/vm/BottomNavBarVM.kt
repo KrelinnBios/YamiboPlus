@@ -49,6 +49,8 @@ class BottomNavBarVM : ViewModel() {
     val goHomeEvent = _goHomeEvent.asSharedFlow()
     private val _categoryHomeEvent = MutableSharedFlow<Int>(extraBufferCapacity = 4)
     val categoryHomeEvent = _categoryHomeEvent.asSharedFlow()
+    private val _refreshEvent = MutableSharedFlow<Int>(extraBufferCapacity = 4)
+    val refreshEvent = _refreshEvent.asSharedFlow()
     private val _scrollToTopEvent = MutableSharedFlow<Int>(extraBufferCapacity = 4)
     val scrollToTopEvent = _scrollToTopEvent.asSharedFlow()
 
@@ -107,11 +109,28 @@ class BottomNavBarVM : ViewModel() {
         navController: NavController
     ) {
         if (index !in pageList.indices) return
-        val targetRoute = pageList[index]
         returnToHome(index, currentRoute, navController, notifyHome = false)
         viewModelScope.launch {
             kotlinx.coroutines.delay(64L)
             _categoryHomeEvent.emit(index)
+        }
+    }
+
+    fun requestRefresh(
+        index: Int,
+        currentRoute: String?,
+        navController: NavController,
+        isSelectedTab: Boolean
+    ) {
+        if (index !in pageList.indices) return
+        if (isSelectedTab) {
+            _refreshEvent.tryEmit(index)
+            return
+        }
+        returnToHome(index, currentRoute, navController, notifyHome = false)
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(64L)
+            _refreshEvent.emit(index)
         }
     }
 

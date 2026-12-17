@@ -12,9 +12,14 @@ object ProfileApiParser {
     fun parseProfile(rawJson: String): UserProfile {
         val variables = variables(rawJson)
         val uid = variables.stringValue("member_uid").orEmpty()
-        val username = cleanText(variables.getString("member_username")).orEmpty()
+        val fields = linkedSetOf<String>()
+        fun collect(raw: String?): String = stripHtml(raw).also { if (it.isNotBlank()) fields += it }
+        val rawUsername = collect(variables.getString("member_username"))
         val formhash = variables.getString("formhash").orEmpty()
-        val groupTitle = cleanText(variables.getString("group_title"))
+        val rawGroupTitle = collect(variables.getString("group_title"))
+        val translations = LanguageModeUtil.displayLabels(fields)
+        val username = translations[rawUsername] ?: rawUsername
+        val groupTitle = translations[rawGroupTitle] ?: rawGroupTitle
         // Discuz 的 credits 是按积分公式计算后的总积分；extcredits2 是单项“积分”。
         val totalCredits = variables.intValue("credits")
         val credits = variables.intValue("extcredits2").takeIf { it > 0 }
@@ -53,19 +58,24 @@ object ProfileApiParser {
      */
     fun parseProfileHtml(html: String): UserProfile {
         val document = Jsoup.parse(html, FORUM_ORIGIN)
-        val username = cleanText(document.selectFirst(".avatar_bg .name")?.text())
-        if (username.isNullOrBlank()) {
+        val rawUsername = stripHtml(document.selectFirst(".avatar_bg .name")?.text())
+        if (rawUsername.isNullOrBlank()) {
             val desktop = runCatching { SpaceAccountParser.parseUserSpaceProfile(html) }.getOrNull()
                 ?: throw IllegalStateException("未读取到个人资料")
             val creditVal = { key: String ->
                 desktop.stats.firstOrNull { it.first.contains(key) }?.second
                     ?.let { Regex("\\d+").find(it)?.value?.toIntOrNull() } ?: 0
             }
+            val rawDesktopName = stripHtml(desktop.username)
+            val rawDesktopGroup = stripHtml(desktop.groupTitle)
+            val translations = LanguageModeUtil.displayLabels(
+                setOf(rawDesktopName, rawDesktopGroup).filterTo(linkedSetOf(), String::isNotBlank)
+            )
             return UserProfile(
                 uid = desktop.uid,
-                username = cleanText(desktop.username),
+                username = translations[rawDesktopName] ?: rawDesktopName,
                 avatarUrl = desktop.avatarUrl,
-                groupTitle = cleanText(desktop.groupTitle).takeIf(String::isNotBlank),
+                groupTitle = (translations[rawDesktopGroup] ?: rawDesktopGroup).takeIf(String::isNotBlank),
                 credits = creditVal("积分"),
                 totalCredits = creditVal("总积分").takeIf { it > 0 } ?: creditVal("积分"),
                 partner = creditVal("对象"),
@@ -74,17 +84,22 @@ object ProfileApiParser {
         }
 
         var uid = ""
-        var groupTitle: String? = null
+        var rawGroupTitle: String? = null
         document.select(".myinfo_list li").forEach { item ->
             val label = item.ownText().trim()
-            val value = cleanText(item.selectFirst("span")?.text())
+            val value = stripHtml(item.selectFirst("span")?.text())
             when {
-                label == "UID" -> uid = value.orEmpty()
+                label == "UID" -> uid = value
                 label.contains("用户组") || label.contains("用戶組") -> {
-                    groupTitle = cleanText(item.selectFirst("span font")?.text()).ifBlank { value.orEmpty() }
+                    rawGroupTitle = stripHtml(item.selectFirst("span font")?.text()).ifBlank { value }
                 }
             }
         }
+        val translations = LanguageModeUtil.displayLabels(
+            listOfNotNull(rawUsername, rawGroupTitle).filterTo(linkedSetOf(), String::isNotBlank)
+        )
+        val username = translations[rawUsername] ?: rawUsername
+        val groupTitle = rawGroupTitle?.let { translations[it] ?: it }
 
         var credits = 0
         var totalCredits = 0
@@ -159,8 +174,11 @@ object ProfileApiParser {
             ?: throw IllegalStateException("用户数据不完整")
     }
 
+    private fun stripHtml(text: String?): String =
+        text?.replace(Regex("<[^>]*>"), "")?.trim().orEmpty()
+
     private fun cleanText(text: String?): String {
-        return LanguageModeUtil.displayText(text?.replace(Regex("<[^>]*>"), "")?.trim().orEmpty())
+        return LanguageModeUtil.displayText(stripHtml(text))
     }
 
     private fun JSONObject.stringValue(key: String): String? =

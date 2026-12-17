@@ -1,5 +1,6 @@
 package org.shirakawatyu.yamibo.novel.repository
 
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
@@ -27,6 +28,19 @@ class SignRepository internal constructor(
         private const val SIGN_URL = "https://bbs.yamibo.com/plugin.php?id=zqlj_sign"
         const val MANUAL_SIGN_URL = "$SIGN_URL&mobile=2"
         private const val CREDIT_LOG = "https://bbs.yamibo.com/home.php?mod=spacecp&ac=credit&op=log&mobile=2"
+        private val capturedDetailsByAccount = ConcurrentHashMap<Int, SignPageData>()
+
+        internal fun rememberCapturedDetails(accountHash: Int?, data: SignPageData) {
+            if (accountHash == null) return
+            capturedDetailsByAccount[accountHash] = data
+        }
+
+        internal fun getCapturedDetails(accountHash: Int?): SignPageData? =
+            accountHash?.let { capturedDetailsByAccount[it] }
+
+        internal fun clearCapturedDetails() {
+            capturedDetailsByAccount.clear()
+        }
     }
 
     // 积分流水按时间倒序。逐页交付，后续页失败时仍能显示已经确认的日期。
@@ -51,8 +65,9 @@ class SignRepository internal constructor(
         val url = if (year * 100 + month == current) SIGN_URL else "$SIGN_URL&y=$year&m=$month"
         val html = api.fetch(url).string()
         val details = SignPageParser.parse(html)
-        if (account == AutoSignManager.getCurrentAccountHash()) {
-            AutoSignManager.captureSignPageHtml(html, autoSignIfNeeded = false)
+        if (account != null && account == AutoSignManager.getCurrentAccountHash()) {
+            rememberCapturedDetails(account, details)
+            AutoSignManager.captureSignPageHtml(html)
         }
         details
     }

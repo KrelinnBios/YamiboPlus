@@ -1,12 +1,15 @@
 package org.shirakawatyu.yamibo.novel.ui.page
 
+import android.net.Uri
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,7 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -31,8 +33,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog as AlertDialog
 import androidx.compose.material3.Button
@@ -53,18 +53,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
@@ -72,18 +73,17 @@ import coil.request.ImageRequest
 import org.shirakawatyu.yamibo.novel.bean.space.BlogContentBlock
 import org.shirakawatyu.yamibo.novel.global.GlobalData
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboLoadError
-import org.shirakawatyu.yamibo.novel.ui.component.YamiboDialogSurface
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboTextEditorDialog
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboComponentColors
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboDangerColor
 import org.shirakawatyu.yamibo.novel.ui.vm.BlogDetailVM
 import org.shirakawatyu.yamibo.novel.ui.vm.BottomNavBarVM
 import org.shirakawatyu.yamibo.novel.util.blog.BlogReactionSnapshot
+import org.shirakawatyu.yamibo.novel.util.localizedUiText
 import org.shirakawatyu.yamibo.novel.ui.widget.YamiboToast
 import org.shirakawatyu.yamibo.novel.ui.widget.ObserveBottomBarLazyListScroll
 
 @Composable
-@OptIn(ExperimentalFoundationApi::class)
 fun NativeBlogDetailPage(
     navController: NavController,
     url: String,
@@ -109,8 +109,6 @@ fun NativeBlogDetailPage(
     ObserveBottomBarLazyListScroll(listState, bottomNavBarVM)
     var editorRequest by remember { mutableStateOf<BlogCommentEditorRequest?>(null) }
     var deleteTarget by remember { mutableStateOf<org.shirakawatyu.yamibo.novel.bean.space.BlogComment?>(null) }
-    var deleteBlogConfirm by remember { mutableStateOf(false) }
-    var actionMenuVisible by remember { mutableStateOf(false) }
     val entry = remember(navController) { navController.currentBackStackEntry }
     fun openEditor(editUrl: String) {
         navController.openEditor(editUrl)
@@ -143,14 +141,15 @@ fun NativeBlogDetailPage(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
+                    .padding(horizontal = 4.dp)
                     .height(56.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = { navController.popBackStack() }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = colors.topBarContent)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, localizedUiText("返回"), tint = colors.topBarContent)
                 }
                 Text(
-                    text = detail?.title ?: "日志",
+                    text = detail?.title ?: localizedUiText("日志"),
                     color = colors.topBarContent,
                     fontSize = 17.sp,
                     maxLines = 1,
@@ -225,7 +224,11 @@ fun NativeBlogDetailPage(
                     item {
                         BlogDetailHeader(
                             detail = current,
-                            onLongClick = { actionMenuVisible = true }
+                            onOpenAuthor = {
+                                if (current.ownerUid.isNotBlank()) {
+                                    navController.navigate("NativeUserProfilePage/${Uri.encode(current.ownerUid)}")
+                                }
+                            }
                         )
                     }
                     items(current.blocks) { block ->
@@ -237,12 +240,15 @@ fun NativeBlogDetailPage(
                             busy = reactionBusy,
                             message = reactionMessage,
                             disabled = current.ownerUid == GlobalData.currentUid,
-                            onReact = vm::react
+                            onReact = vm::react,
+                            onOpenProfile = { targetUid ->
+                                navController.navigate("NativeUserProfilePage/${Uri.encode(targetUid)}")
+                            }
                         )
                     }
                     item {
                         Text(
-                            text = "日志评论 (${current.comments.size})",
+                            text = "${localizedUiText("日志评论")} (${current.comments.size})",
                             color = MaterialTheme.colorScheme.primary,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -336,63 +342,14 @@ fun NativeBlogDetailPage(
             }
         )
     }
-
-    val loadedDetail = detail
-    if (actionMenuVisible && loadedDetail != null) {
-        BlogDetailActionMenu(
-            detail = loadedDetail,
-            onDismiss = { actionMenuVisible = false },
-            onAction = { actionUrl ->
-                actionMenuVisible = false
-                when (actionUrl) {
-                    loadedDetail.stickUrl -> vm.stickBlog { msg, _ -> YamiboToast.show(message = msg) }
-                    loadedDetail.deleteUrl -> deleteBlogConfirm = true
-                    loadedDetail.editUrl -> openEditor(actionUrl)
-                    else -> onOpenWeb(actionUrl)
-                }
-            }
-        )
-    }
-    if (deleteBlogConfirm) {
-        AlertDialog(
-            onDismissRequest = { if (!commentBusy) deleteBlogConfirm = false },
-            title = { Text("删除日志") },
-            text = { Text("确定删除这篇日志吗？删除后无法恢复。") },
-            confirmButton = {
-                TextButton(
-                    enabled = !commentBusy,
-                    onClick = {
-                        vm.deleteBlog { msg, success ->
-                            YamiboToast.show(message = msg)
-                            if (success) {
-                                deleteBlogConfirm = false
-                                navController.previousBackStackEntry?.savedStateHandle?.set(BLOG_REFRESH_ON_RETURN, true)
-                                navController.popBackStack()
-                            }
-                        }
-                    }
-                ) { Text("删除", color = yamiboDangerColor()) }
-            },
-            dismissButton = {
-                TextButton(enabled = !commentBusy, onClick = { deleteBlogConfirm = false }) {
-                    Text("取消")
-                }
-            }
-        )
-    }
 }
 
 @Composable
 private fun BlogDetailHeader(
     detail: org.shirakawatyu.yamibo.novel.bean.space.BlogDetail,
-    onLongClick: () -> Unit
+    onOpenAuthor: () -> Unit
 ) {
-    Column(
-        modifier = Modifier.combinedClickable(
-            onClick = {},
-            onLongClick = onLongClick
-        )
-    ) {
+    Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (detail.visibilityText.isNotBlank()) {
                 Surface(
@@ -441,7 +398,14 @@ private fun BlogDetailHeader(
             )
         }
         Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .let { base ->
+                    if (detail.ownerUid.isNotBlank()) base.clickable(onClick = onOpenAuthor) else base
+                },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             SpaceAvatar(detail.authorAvatarUrl, 42)
             Spacer(Modifier.width(10.dp))
             Column(
@@ -458,98 +422,16 @@ private fun BlogDetailHeader(
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    "浏览 ${detail.viewCount.ifBlank { "0" }}",
+                    "${localizedUiText("浏览")} ${detail.viewCount.ifBlank { "0" }}",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp
                 )
                 Text(
-                    "评论 ${detail.comments.size}",
+                    "${localizedUiText("评论")} ${detail.comments.size}",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun BlogDetailActionMenu(
-    detail: org.shirakawatyu.yamibo.novel.bean.space.BlogDetail,
-    onDismiss: () -> Unit,
-    onAction: (String) -> Unit
-) {
-    Dialog(onDismissRequest = onDismiss) {
-        YamiboDialogSurface(
-            modifier = Modifier
-                .widthIn(max = 320.dp)
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    detail.title,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                )
-                if (detail.category.isNotBlank()) {
-                    Text(
-                        "分类：${detail.category}",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 12.dp)
-                    )
-                }
-                if (detail.visibilityText.isNotBlank()) {
-                    Text(
-                        "权限：" + detail.visibilityText,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 12.dp)
-                    )
-                }
-                if (detail.tags.isNotEmpty()) {
-                    Text(
-                        "标签：${detail.tags.joinToString("、")}",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 12.dp)
-                    )
-                }
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
-                BlogDetailMenuAction("置顶", Icons.Filled.PushPin, detail.stickUrl, onAction, iconRotation = 35f)
-                BlogDetailMenuAction("编辑", Icons.Filled.EditNote, detail.editUrl, onAction)
-                BlogDetailMenuAction("删除", Icons.Filled.Delete, detail.deleteUrl, onAction, danger = true)
-            }
-        }
-    }
-}
-
-@Composable
-private fun BlogDetailMenuAction(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    url: String,
-    onAction: (String) -> Unit,
-    danger: Boolean = false,
-    iconRotation: Float = 0f
-) {
-    val color = if (danger) yamiboDangerColor() else MaterialTheme.colorScheme.primary
-    TextButton(
-        enabled = url.isNotBlank(),
-        onClick = { onAction(url) },
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = color)
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp).rotate(iconRotation), tint = color)
-            Spacer(Modifier.width(12.dp))
-            Text(label, color = color)
         }
     }
 }
@@ -587,13 +469,15 @@ private fun BlogContentBlockView(block: BlogContentBlock) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BlogReactionPanel(
     snapshot: BlogReactionSnapshot?,
     busy: Boolean,
     message: String?,
     disabled: Boolean,
-    onReact: (String) -> Unit
+    onReact: (String) -> Unit,
+    onOpenProfile: (String) -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -602,7 +486,7 @@ private fun BlogReactionPanel(
         Column(Modifier.padding(12.dp)) {
             if (snapshot == null) {
                 Text(
-                    if (busy) "正在提交表态…" else "正在加载票数…",
+                    localizedUiText(if (busy) "正在提交表态…" else "正在加载票数…"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp
                 )
@@ -659,7 +543,7 @@ private fun BlogReactionPanel(
             }
             when {
                 busy -> Text(
-                    "正在提交表态…",
+                    localizedUiText("正在提交表态…"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp,
                     modifier = Modifier.fillMaxWidth(),
@@ -673,14 +557,14 @@ private fun BlogReactionPanel(
                     textAlign = TextAlign.Center
                 )
                 disabled -> Text(
-                    "自己的日志仅可查看表态",
+                    localizedUiText("自己的日志仅可查看表态"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp,
                     modifier = Modifier.fillMaxWidth(),
                     textAlign = TextAlign.Center
                 )
                 else -> Text(
-                    "点击选项即可给帖主表态",
+                    localizedUiText("点击选项即可给帖主表态"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp,
                     modifier = Modifier.fillMaxWidth(),
@@ -689,17 +573,65 @@ private fun BlogReactionPanel(
             }
             val reactors = snapshot?.reactors.orEmpty()
             if (reactors.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "表态过的人：" + reactors.joinToString("、") { reactor ->
-                        if (reactor.reaction.isBlank()) reactor.name else "${reactor.name}(${reactor.reaction})"
-                    },
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp
-                )
+                Spacer(Modifier.height(10.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    reactors.forEach { reactor ->
+                        val canOpenProfile = reactor.uid.isNotBlank()
+                        Surface(
+                            modifier = Modifier.let { base ->
+                                if (canOpenProfile) {
+                                    base.clickable { onOpenProfile(reactor.uid) }
+                                } else base
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                val badgeTextStyle = TextStyle(
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                    lineHeightStyle = LineHeightStyle(
+                                        alignment = LineHeightStyle.Alignment.Center,
+                                        trim = LineHeightStyle.Trim.Both
+                                    )
+                                )
+                                Text(
+                                    text = reactor.name,
+                                    color = if (canOpenProfile) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    fontSize = 14.sp,
+                                    lineHeight = 16.sp,
+                                    maxLines = 1,
+                                    fontWeight = FontWeight.Medium,
+                                    style = badgeTextStyle
+                                )
+                                if (reactor.reaction.isNotBlank()) {
+                                    Text(
+                                        text = localizedUiText(reactor.reaction),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 12.sp,
+                                        lineHeight = 14.sp,
+                                        maxLines = 1,
+                                        style = badgeTextStyle
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -725,7 +657,7 @@ private fun BlogReplyBar(enabled: Boolean, onClick: () -> Unit) {
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             shape = RoundedCornerShape(12.dp)
         ) {
-            Text("回复日志")
+            Text(localizedUiText("回复日志"))
         }
     }
 }

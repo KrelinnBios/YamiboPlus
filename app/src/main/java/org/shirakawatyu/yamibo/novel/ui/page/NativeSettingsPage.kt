@@ -61,7 +61,6 @@ import org.shirakawatyu.yamibo.novel.ui.theme.yamiboDangerColor
 import org.shirakawatyu.yamibo.novel.ui.theme.YamiboThemePreference
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboSwitchColors
 import org.shirakawatyu.yamibo.novel.ui.widget.YamiboToast
-import org.shirakawatyu.yamibo.novel.util.AutoSignManager
 import org.shirakawatyu.yamibo.novel.util.CacheMaintenance
 import org.shirakawatyu.yamibo.novel.util.LanguageModeUtil
 import org.shirakawatyu.yamibo.novel.util.SettingsUtil
@@ -86,7 +85,6 @@ fun NativeSettingsPage(
     val isAutoClearCacheEnabled by GlobalData.isAutoClearCacheEnabled.collectAsState()
     val isCustomDnsEnabled by GlobalData.isCustomDnsEnabled.collectAsState()
     val customDnsUrl by GlobalData.customDnsUrl.collectAsState()
-    val isAutoSignInEnabled = GlobalData.isAutoSignInEnabled.value
     val isForumBlocklistEnabled by ForumBlocklistManager.enabled.collectAsState()
     val componentColors = yamiboComponentColors()
     val systemDark = isSystemInDarkTheme()
@@ -131,8 +129,6 @@ fun NativeSettingsPage(
         GlobalData.customDnsUrl.value = ""
         SettingsUtil.saveCustomDnsUrl("")
         customDnsDraft = ""
-        GlobalData.isAutoSignInEnabled.value = true
-        SettingsUtil.saveAutoSignInMode(true)
         GlobalData.isAutoVersionUpdateEnabled.value = true
         SettingsUtil.saveAutoVersionUpdateMode(true)
         GlobalData.isAutoClearCacheEnabled.value = true
@@ -284,30 +280,6 @@ fun NativeSettingsPage(
                 subtitle = "启用帖子屏蔽功能",
                 checked = isForumBlocklistEnabled,
                 onCheckedChange = ForumBlocklistManager::setEnabled
-            )
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                color = MaterialTheme.colorScheme.outlineVariant
-            )
-
-            // Auto Sign-In
-            SettingSwitchItem(
-                title = "自动签到",
-                subtitle = "每日自动签到获取积分",
-                checked = isAutoSignInEnabled,
-                onCheckedChange = { enabled ->
-                    GlobalData.isAutoSignInEnabled.value = enabled
-                    SettingsUtil.saveAutoSignInMode(enabled)
-                    if (enabled) {
-                        scope.launch(Dispatchers.IO) {
-                            AutoSignManager.resetQuota()
-                            AutoSignManager.checkAndSignIfNeeded(
-                                context,
-                                force = true,
-                            )
-                        }
-                    }
-                }
             )
             HorizontalDivider(
                 modifier = Modifier.padding(horizontal = 16.dp),

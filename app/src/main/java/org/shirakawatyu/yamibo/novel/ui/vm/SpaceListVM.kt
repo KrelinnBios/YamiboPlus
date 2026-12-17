@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.shirakawatyu.yamibo.novel.bean.space.ReplyCursor
@@ -48,15 +49,33 @@ class SpaceListVM(
     private val jobs = HashMap<SpaceListRequest, Job>()
     private val loadMoreJobs = HashMap<SpaceListRequest, Job>()
     private val blogCategoryJobs = HashMap<SpaceListRequest, Job>()
+    private val userThreadTimeJobs = HashMap<SpaceListRequest, Job>()
 
     fun stateFor(request: SpaceListRequest): TabState {
-        return states[requestWithUid(request)] ?: TabState(isLoading = true)
+        val resolved = requestWithUid(request)
+        states[resolved]?.let { return it }
+        val cached = repository.getCachedList(resolved, 1)
+        if (cached != null) {
+            return TabState(
+                items = cached.items,
+                page = 1,
+                isLoading = false,
+                hasMore = cached.hasMore,
+                replyCursor = cached.replyCursor,
+                previousUrl = cached.previousUrl,
+                nextUrl = cached.nextUrl,
+                categories = cached.categories,
+                friendFilters = cached.friendFilters
+            )
+        }
+        return TabState(isLoading = true)
     }
 
     private fun requestWithUid(request: SpaceListRequest): SpaceListRequest =
         request.copy(uid = request.uid.ifBlank { uid })
 
     fun refreshAfterBlogEditor(request: SpaceListRequest) {
+        repository.invalidateListCache(SpacePageKind.BLOG)
         // 编辑器退出不代表发布成功。保留其它筛选的旧列表，切回时再向论坛确认。
         states.keys.filter { it.kind == SpacePageKind.BLOG }.forEach { key ->
             states[key] = states.getValue(key).copy(needsRefresh = true)
@@ -68,6 +87,30 @@ class SpaceListVM(
         val baseRequest = requestWithUid(request)
         val current = states[baseRequest] ?: TabState()
         if (!refresh && !current.needsRefresh && (current.isLoading || current.items.isNotEmpty())) return
+        if (!refresh) {
+            repository.getCachedList(baseRequest, 1)?.let { cached ->
+                jobs[baseRequest]?.cancel()
+                loadMoreJobs.remove(baseRequest)?.cancel()
+                states[baseRequest] = current.copy(
+                    items = cached.items,
+                    page = 1,
+                    isLoading = false,
+                    isLoadingMore = false,
+                    needsRefresh = false,
+                    appendFailed = false,
+                    error = null,
+                    hasMore = cached.hasMore,
+                    replyCursor = cached.replyCursor,
+                    previousUrl = cached.previousUrl,
+                    nextUrl = cached.nextUrl,
+                    categories = cached.categories,
+                    friendFilters = cached.friendFilters
+                )
+                enrichFriendBlogCategories(baseRequest, cached.items)
+                enrichUserThreadTimes(baseRequest, cached.items)
+                return
+            }
+        }
         jobs[baseRequest]?.cancel()
         loadMoreJobs.remove(baseRequest)?.cancel()
         jobs[baseRequest] = viewModelScope.launch {
@@ -80,7 +123,7 @@ class SpaceListVM(
             )
             try {
                 val result = withContext(Dispatchers.IO) {
-                    repository.getList(baseRequest, 1)
+                    repository.getList(baseRequest, 1, forceRefresh = refresh)
                 }
                 val previous = states[baseRequest] ?: current
                 states[baseRequest] = previous.copy(
@@ -95,6 +138,7 @@ class SpaceListVM(
                     friendFilters = result.friendFilters
                 )
                 enrichFriendBlogCategories(baseRequest, result.items)
+                enrichUserThreadTimes(baseRequest, result.items)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -136,6 +180,7 @@ class SpaceListVM(
                     friendFilters = result.friendFilters
                 )
                 enrichFriendBlogCategories(baseRequest, result.items)
+                enrichUserThreadTimes(baseRequest, result.items)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -174,6 +219,7 @@ class SpaceListVM(
                     friendFilters = result.friendFilters
                 )
                 enrichFriendBlogCategories(baseRequest, result.items)
+                enrichUserThreadTimes(baseRequest, result.items)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -364,6 +410,39 @@ class SpaceListVM(
                             ?.takeIf(String::isNotBlank)
                             ?.let { item.copy(category = it) }
                             ?: item
+                    } else {
+                        item
+                    }
+                }
+            )
+        }
+    }
+
+    private fun enrichUserThreadTimes(
+        request: SpaceListRequest,
+        items: List<SpaceListItem>
+    ) {
+        if (request.kind != SpacePageKind.USER_THREAD || request.type != "postcomment") return
+        val unresolved = items.filterIsInstance<SpaceListItem.UserThread>()
+            .filter { it.time.isBlank() && it.postId.isNotBlank() && it.url.isNotBlank() }
+        if (unresolved.isEmpty()) return
+
+        userThreadTimeJobs[request]?.cancel()
+        userThreadTimeJobs[request] = viewModelScope.launch {
+            delay(500L)
+            val resolvedTimes = withContext(Dispatchers.IO) {
+                repository.enrichMissingUserThreadTimes(unresolved)
+            }.filterIsInstance<SpaceListItem.UserThread>()
+                .filter { it.time.isNotBlank() }
+                .associate { "${it.postId}:${it.replyExcerpt}" to it.time }
+            if (resolvedTimes.isEmpty()) return@launch
+            val current = states[request] ?: return@launch
+            states[request] = current.copy(
+                items = current.items.map { item ->
+                    if (item is SpaceListItem.UserThread && item.time.isBlank()) {
+                        resolvedTimes["${item.postId}:${item.replyExcerpt}"]?.let { time ->
+                            item.copy(time = time)
+                        } ?: item
                     } else {
                         item
                     }

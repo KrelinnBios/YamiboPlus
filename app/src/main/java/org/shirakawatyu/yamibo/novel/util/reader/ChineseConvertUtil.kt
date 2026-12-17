@@ -1,9 +1,9 @@
 package org.shirakawatyu.yamibo.novel.util.reader
 
 import android.content.Context
-import android.util.LruCache
 import com.zqc.opencc.android.lib.ChineseConverter
 import com.zqc.opencc.android.lib.ConversionType
+import java.util.Collections
 
 /**
  * 中文简繁转换工具。
@@ -18,13 +18,21 @@ object ChineseConvertUtil {
 
     // 单次 OpenCC 调用上限。超过此长度分块转换，避免超大拼接文本导致 native 库内部失败。
     private const val CHUNK_CHAR_LIMIT = 80_000
+    // 记录分隔符几乎不会出现在网页/帖子正文中，可把多行文本也合并进同一批 OpenCC 调用。
+    private const val BATCH_DELIMITER = '\u001E'
 
     private data class ConvertKey(
         val mode: Int,
         val text: String
     )
 
-    private val convertCache = LruCache<ConvertKey, String>(4096)
+    private const val MAX_CACHE_ENTRIES = 4096
+    private val convertCache: MutableMap<ConvertKey, String> = Collections.synchronizedMap(
+        object : LinkedHashMap<ConvertKey, String>(256, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<ConvertKey, String>): Boolean =
+                size > MAX_CACHE_ENTRIES
+        }
+    )
 
     private fun needsConversion(text: String): Boolean =
         text.isNotBlank() && text.any { it.code > 0x7F }
@@ -33,7 +41,7 @@ object ChineseConvertUtil {
         if (!needsConversion(text)) return text
 
         val key = ConvertKey(mode = mode, text = text)
-        convertCache.get(key)?.let { return it }
+        convertCache[key]?.let { return it }
 
         val result = if (text.length <= CHUNK_CHAR_LIMIT) {
             convertOnce(text, mode, context)
@@ -41,19 +49,32 @@ object ChineseConvertUtil {
             convertChunked(text, mode, context)
         }
 
-        convertCache.put(key, result)
+        convertCache[key] = result
         return result
     }
 
     /**
-     * 批量简繁转换：对缓存未命中的单行条目按行合并后只调用一次 OpenCC native，
-     * 并将每条转换结果写入 LruCache，避免反复创建/销毁 C++ 词典实例造成卡顿。
+     * 批量简繁转换：对缓存未命中、且不含分隔符的文本（含多行正文）合并分块后一次调用 OpenCC，
+     * 并将每条结果写入 LRU 缓存，避免单页反复加载/销毁 C++ 词典实例造成数秒卡顿。
      */
-    fun convertBatch(texts: Collection<String>, mode: Int, context: Context): Map<String, String> {
+    fun convertBatch(
+        texts: Collection<String>,
+        mode: Int,
+        context: Context,
+        converter: (String, Int, Context) -> String = ::convertOnce
+    ): Map<String, String> = convertBatchPure(texts, mode) { joined, m ->
+        converter(joined, m, context)
+    }
+
+    internal fun convertBatchPure(
+        texts: Collection<String>,
+        mode: Int,
+        converter: (String, Int) -> String
+    ): Map<String, String> {
         if (texts.isEmpty()) return emptyMap()
         val result = LinkedHashMap<String, String>(texts.size)
-        val pendingSingleLine = ArrayList<String>()
-        val pendingMultiLine = ArrayList<String>()
+        val pendingBatch = ArrayList<String>()
+        val pendingIndividual = ArrayList<String>()
 
         for (raw in texts) {
             if (result.containsKey(raw)) continue
@@ -62,53 +83,67 @@ object ChineseConvertUtil {
                 continue
             }
             val key = ConvertKey(mode = mode, text = raw)
-            val cached = convertCache.get(key)
+            val cached = convertCache[key]
             if (cached != null) {
                 result[raw] = cached
-            } else if ('\n' in raw) {
-                pendingMultiLine += raw
+            } else if (BATCH_DELIMITER in raw || raw.length > CHUNK_CHAR_LIMIT) {
+                pendingIndividual += raw
             } else {
-                pendingSingleLine += raw
+                pendingBatch += raw
             }
         }
 
-        if (pendingSingleLine.isNotEmpty()) {
+        if (pendingBatch.isNotEmpty()) {
             var start = 0
-            while (start < pendingSingleLine.size) {
+            while (start < pendingBatch.size) {
                 var end = start
                 var charCount = 0
-                while (end < pendingSingleLine.size) {
-                    val itemLen = pendingSingleLine[end].length + 1
+                while (end < pendingBatch.size) {
+                    val itemLen = pendingBatch[end].length + 1
                     if (end > start && charCount + itemLen > CHUNK_CHAR_LIMIT) break
                     charCount += itemLen
                     end++
                 }
-                val chunk = pendingSingleLine.subList(start, end)
-                val joined = chunk.joinToString("\n")
-                val converted = if (joined.length <= CHUNK_CHAR_LIMIT) {
-                    convertOnce(joined, mode, context)
-                } else {
-                    convert(joined, mode, context)
-                }
-                val lines = converted.split('\n')
+                val chunk = pendingBatch.subList(start, end)
+                val joined = chunk.joinToString(BATCH_DELIMITER.toString())
+                val converted = converter(joined, mode)
+                val lines = converted.split(BATCH_DELIMITER)
                 if (lines.size == chunk.size) {
                     for (i in chunk.indices) {
                         val raw = chunk[i]
                         val mapped = lines[i]
-                        convertCache.put(ConvertKey(mode = mode, text = raw), mapped)
+                        convertCache[ConvertKey(mode = mode, text = raw)] = mapped
                         result[raw] = mapped
                     }
                 } else {
                     for (raw in chunk) {
-                        result[raw] = convert(raw, mode, context)
+                        val mapped = converter(raw, mode)
+                        convertCache[ConvertKey(mode = mode, text = raw)] = mapped
+                        result[raw] = mapped
                     }
                 }
                 start = end
             }
         }
 
-        for (raw in pendingMultiLine) {
-            result[raw] = convert(raw, mode, context)
+        for (raw in pendingIndividual) {
+            val mapped = if (raw.length <= CHUNK_CHAR_LIMIT) {
+                converter(raw, mode).also {
+                    convertCache[ConvertKey(mode = mode, text = raw)] = it
+                }
+            } else {
+                val sb = StringBuilder(raw.length)
+                var offset = 0
+                while (offset < raw.length) {
+                    val end = minOf(offset + CHUNK_CHAR_LIMIT, raw.length)
+                    sb.append(converter(raw.substring(offset, end), mode))
+                    offset = end
+                }
+                sb.toString().also {
+                    convertCache[ConvertKey(mode = mode, text = raw)] = it
+                }
+            }
+            result[raw] = mapped
         }
         return result
     }
@@ -163,6 +198,6 @@ object ChineseConvertUtil {
     }
 
     fun clearCache() {
-        convertCache.evictAll()
+        convertCache.clear()
     }
 }

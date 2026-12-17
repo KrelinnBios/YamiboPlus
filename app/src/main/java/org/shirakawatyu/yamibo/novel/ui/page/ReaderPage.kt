@@ -1270,6 +1270,7 @@ fun ChapterDrawerContent(
                 val chapter = pair.second
                 val isSelected = originalIndex == currentChapterIndex
                 NavigationDrawerItem(
+                    shape = RoundedCornerShape(10.dp),
                     label = {
                         Row(
                             modifier = Modifier.fillMaxWidth(),

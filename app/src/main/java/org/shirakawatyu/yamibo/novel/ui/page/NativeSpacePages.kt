@@ -183,18 +183,30 @@ fun NativeUserThreadsPage(
     onOpenThread: (SpaceListItem.UserThread) -> Unit
 ) {
     NativeSpaceListPage(
-        title = if (initialTab == "reply") "回复" else "主题",
+        title = when (initialTab) {
+            "reply" -> "回复"
+            "postcomment" -> "点评"
+            else -> "主题"
+        },
         tabs = listOf(
             SpaceTabSpec("主题", SpaceListRequest(SpacePageKind.USER_THREAD)),
             SpaceTabSpec(
                 "回复",
                 SpaceListRequest(SpacePageKind.USER_THREAD, type = "reply")
+            ),
+            SpaceTabSpec(
+                "点评",
+                SpaceListRequest(SpacePageKind.USER_THREAD, type = "postcomment")
             )
         ),
         navController = navController,
         uid = uid,
         showBottomNavBar = true,
-        initialTabIndex = if (initialTab == "reply") 1 else 0,
+        initialTabIndex = when (initialTab) {
+            "reply" -> 1
+            "postcomment" -> 2
+            else -> 0
+        },
         useSelectedTabAsTitle = true,
         onItemClick = { item ->
             when (item) {

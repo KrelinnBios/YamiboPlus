@@ -440,9 +440,7 @@ fun OtherWebPage(
     var isHistoryCleared by remember { mutableStateOf(false) }
 
     LaunchedEffect(otherWebView) {
-        otherWebView.webViewClient = object : YamiboWebViewClient(
-            autoSignOnCapture = !returnsToNativeMineSignStatus
-        ) {
+        otherWebView.webViewClient = object : YamiboWebViewClient() {
             val contentImageCount = AtomicInteger(0)
 
             override fun shouldOverrideUrlLoading(

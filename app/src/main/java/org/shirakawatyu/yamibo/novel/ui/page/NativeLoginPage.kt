@@ -30,6 +30,7 @@ import org.shirakawatyu.yamibo.novel.MainActivity
 import org.shirakawatyu.yamibo.novel.repository.SpaceAccountRepository
 import org.shirakawatyu.yamibo.novel.ui.widget.YamiboToast
 import org.shirakawatyu.yamibo.novel.util.AccountSyncManager
+import org.shirakawatyu.yamibo.novel.util.localizedUiText
 
 internal fun openForumBrowser(context: Context, url: String): Boolean {
     val uri = Uri.parse(url)
@@ -85,19 +86,19 @@ internal fun NativeLoginPage(nav: NavController) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (!ready && error == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-            OutlinedTextField(username, { username = it }, Modifier.fillMaxWidth(), label = { Text("用户名") },
+            OutlinedTextField(username, { username = it }, Modifier.fillMaxWidth(), label = { Text(localizedUiText("用户名")) },
                 singleLine = true, enabled = !submitting)
-            OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("密码") },
+            OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text(localizedUiText("密码")) },
                 singleLine = true, visualTransformation = PasswordVisualTransformation(), enabled = !submitting,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
             if (choices.isNotEmpty()) {
-                EditorChoice("安全问题", question, choices, !submitting) { question = it; answer = "" }
+                EditorChoice(localizedUiText("安全问题"), question, choices, !submitting) { question = it; answer = "" }
             }
             if (question != "0") {
-                OutlinedTextField(answer, { answer = it }, Modifier.fillMaxWidth(), label = { Text("安全问题答案") },
+                OutlinedTextField(answer, { answer = it }, Modifier.fillMaxWidth(), label = { Text(localizedUiText("安全问题答案")) },
                     singleLine = true, enabled = !submitting, visualTransformation = PasswordVisualTransformation())
             }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            error?.let { Text(localizedUiText(it), color = MaterialTheme.colorScheme.error) }
             Button(
                 modifier = Modifier.fillMaxWidth(),
                 enabled = ready && !submitting && username.isNotBlank() && password.isNotBlank() &&
@@ -132,15 +133,15 @@ internal fun NativeLoginPage(nav: NavController) {
                         }
                     }
                 }
-            ) { Text(if (submitting) "正在登录…" else "登录") }
+            ) { Text(localizedUiText(if (submitting) "正在登录…" else "登录")) }
             if (error != null) {
-                TextButton(onClick = { reload++ }) { Text("重新加载登录表单") }
+                TextButton(onClick = { reload++ }) { Text(localizedUiText("重新加载登录表单")) }
                 OutlinedButton(onClick = { openForumBrowser(context,
                     org.shirakawatyu.yamibo.novel.util.reader.ReaderReturnBridge.forceMobileTemplate(SpaceAccountRepository.LOGIN_URL)
                 ) }) {
-                    Text("在浏览器中完成验证")
+                    Text(localizedUiText("在浏览器中完成验证"))
                 }
-                Text("浏览器和应用的登录状态相互独立。返回后会重新读取表单，仍需在应用内登录。",
+                Text(localizedUiText("浏览器和应用的登录状态相互独立。返回后会重新读取表单，仍需在应用内登录。"),
                     style = MaterialTheme.typography.bodySmall)
             }
         }

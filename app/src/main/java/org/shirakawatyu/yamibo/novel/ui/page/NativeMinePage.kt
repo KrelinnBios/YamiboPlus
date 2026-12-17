@@ -27,11 +27,15 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -73,6 +77,7 @@ internal const val NATIVE_MINE_LOGIN_RESULT_KEY = "native_mine_login_succeeded"
 internal const val NATIVE_MINE_SIGN_RESULT_KEY = "native_mine_sign_returned"
 internal const val NATIVE_MINE_MESSAGE_RESULT_KEY = "native_mine_message_returned"
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NativeMinePage(
     navController: NavController,
@@ -155,6 +160,19 @@ fun NativeMinePage(
         }
     }
     LaunchedEffect(bottomNavBarVM) {
+        bottomNavBarVM.categoryHomeEvent.collect { index ->
+            if (index == 3) scrollState.animateScrollTo(0)
+        }
+    }
+    LaunchedEffect(bottomNavBarVM) {
+        bottomNavBarVM.refreshEvent.collect { index ->
+            if (index == 3) {
+                viewModel.refreshProfile()
+                todaySignStatus = AutoSignManager.getTodaySignStatus(forceRefresh = true)
+            }
+        }
+    }
+    LaunchedEffect(bottomNavBarVM) {
         bottomNavBarVM.goHomeEvent.collect { route ->
             if (route == "MinePage") scrollState.animateScrollTo(0)
         }
@@ -188,12 +206,29 @@ fun NativeMinePage(
         }
 
         // Content
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(if (isBlockingContent) Modifier else Modifier.verticalScroll(scrollState))
-                .padding(bottom = 80.dp)
+        val pullState = rememberPullToRefreshState()
+        val refreshingWithContent = state.isLoading && state.profile != null
+        PullToRefreshBox(
+            isRefreshing = refreshingWithContent,
+            onRefresh = { viewModel.refreshProfile() },
+            state = pullState,
+            modifier = Modifier.fillMaxSize(),
+            indicator = {
+                PullToRefreshDefaults.Indicator(
+                    state = pullState,
+                    isRefreshing = refreshingWithContent,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (isBlockingContent) Modifier else Modifier.verticalScroll(scrollState))
+                    .padding(bottom = 80.dp)
+            ) {
             when {
                 state.isLoading && state.profile == null -> {
                     Box(
@@ -328,6 +363,7 @@ fun NativeMinePage(
 
                     Spacer(modifier = Modifier.height(24.dp))
                 }
+            }
             }
         }
     }

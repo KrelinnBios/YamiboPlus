@@ -1,9 +1,15 @@
 package org.shirakawatyu.yamibo.novel.repository
 
-import kotlinx.coroutines.async
+import com.alibaba.fastjson2.JSON
+import com.alibaba.fastjson2.JSONArray
+import com.alibaba.fastjson2.JSONObject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.shirakawatyu.yamibo.novel.YamiboApplication
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumBanner
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumBoard
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumCategory
@@ -19,6 +25,7 @@ import org.shirakawatyu.yamibo.novel.bean.forum.ForumThreadDetail
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumThreadPage
 import org.shirakawatyu.yamibo.novel.global.YamiboRetrofit
 import org.shirakawatyu.yamibo.novel.global.GlobalData
+import org.shirakawatyu.yamibo.novel.util.network.ForumImageSessionPolicy
 import org.shirakawatyu.yamibo.novel.network.ForumApi
 import org.shirakawatyu.yamibo.novel.network.ProfileApi
 import org.shirakawatyu.yamibo.novel.parser.DesktopThreadChallengeException
@@ -34,15 +41,124 @@ import org.shirakawatyu.yamibo.novel.util.forum.DiscuzForm
 import org.shirakawatyu.yamibo.novel.util.forum.DiscuzFormClient
 import org.shirakawatyu.yamibo.novel.util.forum.confirmPublication
 import retrofit2.HttpException
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import okhttp3.OkHttpClient
 import okhttp3.Request
+
+class ForumPostPageCache internal constructor(
+    private val nowMillis: () -> Long = System::currentTimeMillis
+) {
+    internal constructor() : this(System::currentTimeMillis)
+    private data class CachedPostPageEntry(
+        val accountKey: String,
+        val languageMode: String,
+        val threadId: String,
+        val page: ForumPostPage,
+        val fetchedAtMillis: Long
+    )
+
+    private data class CachedPostPageNumber(
+        val accountKey: String,
+        val threadId: String,
+        val page: Int,
+        val fetchedAtMillis: Long
+    )
+
+    private val resolvedPostPages = LinkedHashMap<String, CachedPostPageNumber>()
+    private val postPages = LinkedHashMap<String, CachedPostPageEntry>()
+
+    @Synchronized
+    fun getPostPageNumber(accountKey: String, threadId: String, postId: String): Int? {
+        if (threadId.isBlank() || postId.isBlank()) return null
+        val key = "$accountKey|$threadId:$postId"
+        val entry = resolvedPostPages[key] ?: return null
+        if (nowMillis() - entry.fetchedAtMillis > POST_PAGE_NUMBER_TTL_MILLIS) {
+            resolvedPostPages.remove(key)
+            return null
+        }
+        return entry.page
+    }
+
+    @Synchronized
+    fun putPostPageNumber(accountKey: String, threadId: String, postId: String, page: Int) {
+        if (threadId.isBlank() || postId.isBlank() || page <= 0) return
+        val key = "$accountKey|$threadId:$postId"
+        resolvedPostPages.remove(key)
+        resolvedPostPages[key] = CachedPostPageNumber(accountKey, threadId, page, nowMillis())
+        while (resolvedPostPages.size > MAX_PAGE_NUMBER_ENTRIES) {
+            val eldest = resolvedPostPages.entries.firstOrNull()?.key ?: break
+            resolvedPostPages.remove(eldest)
+        }
+    }
+
+    @Synchronized
+    fun getPostPage(
+        accountKey: String,
+        languageMode: String,
+        threadId: String,
+        page: Int,
+        authorId: String?,
+        reverseOrder: Boolean
+    ): ForumPostPage? {
+        if (threadId.isBlank() || page <= 0) return null
+        val key = "$accountKey|$languageMode|$threadId:$page:${authorId.orEmpty()}:$reverseOrder"
+        val entry = postPages[key] ?: return null
+        if (nowMillis() - entry.fetchedAtMillis > POST_PAGE_CACHE_TTL_MILLIS) {
+            postPages.remove(key)
+            return null
+        }
+        return entry.page
+    }
+
+    @Synchronized
+    fun putPostPage(
+        accountKey: String,
+        languageMode: String,
+        threadId: String,
+        page: Int,
+        authorId: String?,
+        reverseOrder: Boolean,
+        result: ForumPostPage
+    ) {
+        if (threadId.isBlank() || page <= 0) return
+        val key = "$accountKey|$languageMode|$threadId:$page:${authorId.orEmpty()}:$reverseOrder"
+        postPages.remove(key)
+        postPages[key] = CachedPostPageEntry(accountKey, languageMode, threadId, result, nowMillis())
+        while (postPages.size > MAX_POST_PAGE_ENTRIES) {
+            val eldest = postPages.entries.firstOrNull()?.key ?: break
+            postPages.remove(eldest)
+        }
+    }
+
+    @Synchronized
+    fun invalidateThread(threadId: String) {
+        if (threadId.isBlank()) return
+        resolvedPostPages.entries.removeAll { it.value.threadId == threadId }
+        postPages.entries.removeAll { it.value.threadId == threadId }
+    }
+
+    @Synchronized
+    fun clear() {
+        resolvedPostPages.clear()
+        postPages.clear()
+    }
+
+    companion object {
+        val shared = ForumPostPageCache()
+        private const val POST_PAGE_CACHE_TTL_MILLIS = 120_000L
+        private const val POST_PAGE_NUMBER_TTL_MILLIS = 5L * 60L * 1000L
+        private const val MAX_POST_PAGE_ENTRIES = 24
+        private const val MAX_PAGE_NUMBER_ENTRIES = 200
+    }
+}
 
 class ForumRepository(
     private val api: ForumApi = YamiboRetrofit.getInstance().create(ForumApi::class.java),
     private val profileApi: ProfileApi = YamiboRetrofit.getInstance().create(ProfileApi::class.java),
     private val webPageDataSource: WebForumDataSource? = null,
-    private val accountKeyProvider: () -> String = { "${GlobalData.sessionGeneration}:${GlobalData.currentUid}" },
+    private val accountKeyProvider: () -> String = { ForumImageSessionPolicy.accountCacheScope() },
     private val isLoggedInProvider: () -> Boolean = {
         GlobalData.currentUid.isNotBlank() ||
             YamiboSession.hasAuthenticationCookie(YamiboSession.cookieFor("https://bbs.yamibo.com/"))
@@ -50,7 +166,15 @@ class ForumRepository(
     private val formHashProvider: () -> String = { GlobalData.currentFormHash },
     private val onFormHashUpdated: (String) -> Unit = { GlobalData.currentFormHash = it },
     private val languageModeProvider: () -> String = { LanguageModeUtil.currentDisplayMode() },
-    private val errorLogger: (String) -> Unit = AppErrorLog::record
+    private val errorLogger: (String) -> Unit = AppErrorLog::record,
+    private val postPageCache: ForumPostPageCache = ForumPostPageCache.shared,
+    private val httpClientProvider: () -> OkHttpClient = { YamiboRetrofit.okHttpClient },
+    private val cookieHeaderProvider: (String) -> String = { url ->
+        YamiboSession.desktopCookie(YamiboSession.cookieFor(url))
+    },
+    private val homeCacheDirProvider: () -> File? = {
+        runCatching { YamiboApplication.globalCacheDir }.getOrNull()
+    }
 ) {
     private data class CachedForumIndex(
         val accountKey: String,
@@ -79,19 +203,23 @@ class ForumRepository(
     fun getCachedForumIndex(): ForumIndex? {
         val accountKey = accountKeyProvider()
         val languageMode = languageModeProvider()
-        val cached = cachedForumIndex ?: return null
-        if (cached.accountKey != accountKey || cached.languageMode != languageMode) return null
-        if (System.currentTimeMillis() - cached.fetchedAtMillis > THREAD_LIST_CACHE_MILLIS) {
+        val cached = cachedForumIndex
+        if (cached != null && cached.accountKey == accountKey && cached.languageMode == languageMode) {
+            if (System.currentTimeMillis() - cached.fetchedAtMillis <= THREAD_LIST_CACHE_MILLIS) {
+                return cached.index
+            }
             cachedForumIndex = null
-            return null
         }
-        return cached.index
+        return loadHomeDiskCache(accountKey, languageMode)?.also { disk ->
+            cachedForumIndex = CachedForumIndex(accountKey, languageMode, disk, System.currentTimeMillis())
+        }
     }
 
     suspend fun getForumIndexCore(): ForumIndex {
         val accountKey = accountKeyProvider()
         val languageMode = languageModeProvider()
-        val index = ForumApiParser.parseForumIndex(api.getForumIndex().string())
+        val rawIndex = api.getForumIndex().string()
+        val index = withContext(Dispatchers.Default) { ForumApiParser.parseForumIndex(rawIndex) }
         val existingFavorites = cachedForumIndex
             ?.takeIf {
                 it.accountKey == accountKey &&
@@ -109,22 +237,127 @@ class ForumRepository(
             languageMode == languageModeProvider()
         ) {
             cachedForumIndex = CachedForumIndex(accountKey, languageMode, resolved, System.currentTimeMillis())
+            saveHomeDiskCache(accountKey, languageMode, resolved)
         }
         return resolved
     }
 
     suspend fun getFavoriteForums(): List<ForumBoard> {
         if (!isLoggedInProvider()) return emptyList()
-        return ForumApiParser.parseFavoriteForums(api.getFavoriteForums().string())
+        val raw = api.getFavoriteForums().string()
+        return withContext(Dispatchers.Default) { ForumApiParser.parseFavoriteForums(raw) }
     }
 
     internal fun cacheForumIndex(index: ForumIndex) {
         if (index.categories.isEmpty()) return
+        val accountKey = accountKeyProvider()
+        val languageMode = languageModeProvider()
         cachedForumIndex = CachedForumIndex(
-            accountKey = accountKeyProvider(),
-            languageMode = languageModeProvider(),
+            accountKey = accountKey,
+            languageMode = languageMode,
             index = index,
             fetchedAtMillis = System.currentTimeMillis()
+        )
+        saveHomeDiskCache(accountKey, languageMode, index)
+    }
+
+    private fun homeDiskCacheFile(): File? =
+        homeCacheDirProvider()?.let { File(it, HOME_DISK_CACHE_FILE) }
+
+    private fun loadHomeDiskCache(accountKey: String, languageMode: String): ForumIndex? {
+        val file = homeDiskCacheFile() ?: return null
+        if (!file.isFile) return null
+        return runCatching {
+            val root = JSON.parseObject(file.readText(Charsets.UTF_8)) ?: return null
+            if (root.getString("accountKey") != accountKey) return null
+            if (root.getString("languageMode") != languageMode) return null
+            val fetchedAt = root.getLongValue("fetchedAtMillis")
+            if (fetchedAt <= 0L || System.currentTimeMillis() - fetchedAt > HOME_DISK_CACHE_TTL_MILLIS) {
+                return null
+            }
+            val categoriesArray = root.getJSONArray("categories") ?: return null
+            val categories = (0 until categoriesArray.size).mapNotNull { idx ->
+                decodeCategory(categoriesArray.getJSONObject(idx))
+            }
+            if (categories.isEmpty()) null else ForumIndex(categories)
+        }.getOrNull()
+    }
+
+    private fun saveHomeDiskCache(accountKey: String, languageMode: String, index: ForumIndex) {
+        val file = homeDiskCacheFile() ?: return
+        runCatching {
+            file.parentFile?.mkdirs()
+            val payload = JSONObject().apply {
+                put("accountKey", accountKey)
+                put("languageMode", languageMode)
+                put("fetchedAtMillis", System.currentTimeMillis())
+                put("categories", JSONArray().apply {
+                    index.categories.forEach { add(encodeCategory(it)) }
+                })
+            }
+            val tmp = File(file.parentFile, "${file.name}.tmp")
+            tmp.writeText(payload.toJSONString(), Charsets.UTF_8)
+            if (!tmp.renameTo(file)) {
+                file.writeText(payload.toJSONString(), Charsets.UTF_8)
+                tmp.delete()
+            }
+        }
+    }
+
+    private fun encodeCategory(cat: ForumCategory): JSONObject = JSONObject().apply {
+        put("id", cat.id)
+        put("name", cat.name)
+        put("forums", JSONArray().apply {
+            cat.forums.forEach { add(encodeBoard(it)) }
+        })
+    }
+
+    private fun decodeCategory(obj: JSONObject?): ForumCategory? {
+        obj ?: return null
+        val id = obj.getString("id") ?: return null
+        val name = obj.getString("name").orEmpty()
+        val array = obj.getJSONArray("forums")
+        val forums = if (array == null) emptyList() else (0 until array.size).mapNotNull { i ->
+            decodeBoard(array.getJSONObject(i))
+        }
+        return ForumCategory(id = id, name = name, forums = forums)
+    }
+
+    private fun encodeBoard(board: ForumBoard): JSONObject = JSONObject().apply {
+        put("id", board.id)
+        put("name", board.name)
+        put("description", board.description)
+        board.iconUrl?.let { put("iconUrl", it) }
+        board.headImageUrl?.let { put("headImageUrl", it) }
+        board.parentId?.let { put("parentId", it) }
+        put("threadCount", board.threadCount)
+        put("postCount", board.postCount)
+        put("todayPostCount", board.todayPostCount)
+        board.rank?.let { put("rank", it) }
+        if (board.subforums.isNotEmpty()) {
+            put("subforums", JSONArray().apply { board.subforums.forEach { add(encodeBoard(it)) } })
+        }
+    }
+
+    private fun decodeBoard(obj: JSONObject?): ForumBoard? {
+        obj ?: return null
+        val id = obj.getString("id") ?: return null
+        val subArray = obj.getJSONArray("subforums")
+        val subforums = if (subArray == null) emptyList() else (0 until subArray.size).mapNotNull { i ->
+            decodeBoard(subArray.getJSONObject(i))
+        }
+        return ForumBoard(
+            id = id,
+            name = obj.getString("name").orEmpty(),
+            description = obj.getString("description").orEmpty(),
+            iconUrl = obj.getString("iconUrl"),
+            headImageUrl = obj.getString("headImageUrl"),
+            parentId = obj.getString("parentId"),
+            threadCount = obj.getIntValue("threadCount"),
+            postCount = obj.getIntValue("postCount"),
+            todayPostCount = obj.getIntValue("todayPostCount"),
+            rank = if (obj.containsKey("rank")) obj.getInteger("rank") else null,
+            subforums = subforums
         )
     }
 
@@ -224,7 +457,9 @@ class ForumRepository(
             typeId = typeId,
             digest = digest
         ).string()
-        val threadPage = ForumApiParser.parseDesktopThreadPage(html, forumId, page)
+        val threadPage = withContext(Dispatchers.Default) {
+            ForumApiParser.parseDesktopThreadPage(html, forumId, page)
+        }
         threadPage.forum.headImageUrl?.let { imageUrl ->
             synchronized(cachedHeadImages) { cachedHeadImages[forumId] = imageUrl }
         }
@@ -267,15 +502,49 @@ class ForumRepository(
         return cachedHeadImage?.let { ForumPageMetadata(headImageUrl = it) }
     }
 
-    suspend fun getPosts(
+    fun getCachedPostPageNumber(threadId: String, postId: String): Int? =
+        postPageCache.getPostPageNumber(accountKeyProvider(), threadId, postId)
+
+    fun getCachedPostPage(
         threadId: String,
         page: Int,
         authorId: String? = null,
         reverseOrder: Boolean = false
+    ): ForumPostPage? = postPageCache.getPostPage(
+        accountKey = accountKeyProvider(),
+        languageMode = languageModeProvider(),
+        threadId = threadId,
+        page = page.coerceAtLeast(1),
+        authorId = authorId,
+        reverseOrder = reverseOrder
+    )
+
+    fun invalidateThreadCache(threadId: String) {
+        postPageCache.invalidateThread(threadId)
+    }
+
+    suspend fun getPosts(
+        threadId: String,
+        page: Int,
+        authorId: String? = null,
+        reverseOrder: Boolean = false,
+        forceRefresh: Boolean = false
     ): ForumPostPage {
         val targetPage = page.coerceAtLeast(1)
         if (webPageDataSource != null) {
             return webPageDataSource.getPosts(threadId, targetPage, authorId, reverseOrder)
+        }
+        val accountKey = accountKeyProvider()
+        val languageMode = languageModeProvider()
+        if (!forceRefresh) {
+            postPageCache.getPostPage(
+                accountKey = accountKey,
+                languageMode = languageMode,
+                threadId = threadId,
+                page = targetPage,
+                authorId = authorId,
+                reverseOrder = reverseOrder
+            )?.let { return it }
         }
         try {
             val html = api.getThreadPage(
@@ -285,23 +554,17 @@ class ForumRepository(
                 authorId = authorId,
                 orderType = if (reverseOrder) 1 else null
             ).string()
-            val parsed = ForumApiParser.parseDesktopPostPage(html, threadId, targetPage)
-            ForumApiParser.parseFormHash(html)?.let { GlobalData.currentFormHash = it }
-            val cached = cachedThreads[threadId]
-            val resolvedThread = when {
-                targetPage == 1 || cached == null -> parsed.thread
-                else -> parsed.thread.copy(
-                    subject = cached.subject.ifBlank { parsed.thread.subject },
-                    author = if (cached.author.id != null) cached.author else parsed.thread.author,
-                    forumId = cached.forumId.ifBlank { parsed.thread.forumId },
-                    forumName = cached.forumName.ifBlank { parsed.thread.forumName },
-                    replyCount = parsed.thread.replyCount.takeIf { it > 0 } ?: cached.replyCount,
-                    viewCount = parsed.thread.viewCount.takeIf { it > 0 } ?: cached.viewCount,
-                    lastPoster = parsed.thread.lastPoster.ifBlank { cached.lastPoster }
+            return withContext(Dispatchers.Default) {
+                parseAndCacheDesktopPostPage(
+                    html = html,
+                    threadId = threadId,
+                    targetPage = targetPage,
+                    authorId = authorId,
+                    reverseOrder = reverseOrder,
+                    accountKey = accountKey,
+                    languageMode = languageMode
                 )
             }
-            cachedThreads[threadId] = resolvedThread
-            return parsed.copy(thread = resolvedThread)
         } catch (error: CancellationException) {
             throw error
         } catch (error: DesktopThreadChallengeException) {
@@ -314,6 +577,117 @@ class ForumRepository(
             }
             throw error
         }
+    }
+
+    /** 通过电脑版 findpost 一次请求直接解析目标楼层页 HTML，避免重定向拿到页码后再重复下载整页。 */
+    suspend fun loadPostPageByFindPost(
+        threadId: String,
+        postId: String,
+        reverseOrder: Boolean = false
+    ): ForumPostPage? {
+        if (threadId.isBlank() || postId.isBlank() || reverseOrder || webPageDataSource != null) return null
+        val url = "https://bbs.yamibo.com/forum.php?mod=redirect&goto=findpost" +
+            "&ptid=$threadId&pid=$postId&mobile=no"
+        val accountKey = accountKeyProvider()
+        val languageMode = languageModeProvider()
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", DESKTOP_USER_AGENT)
+            .header("Cookie", cookieHeaderProvider(url))
+            .get()
+            .build()
+        var resolvedPage = 1
+        return try {
+            val (finalPage, html) = httpClientProvider().newCall(request).execute().use { response ->
+                val pageFromUrl = extractPostPage(response.request.url.toString())
+                    ?: response.header("Location")?.let(::extractPostPage)
+                    ?: 1
+                if (response.code == 405 && browserDataSource != null) {
+                    resolvedPage = pageFromUrl
+                    return browserDataSource!!.getPosts(threadId, resolvedPage, null, reverseOrder)
+                }
+                if (response.code !in 200..299) {
+                    if (pageFromUrl > 1) {
+                        postPageCache.putPostPageNumber(accountKey, threadId, postId, pageFromUrl)
+                    }
+                    return null
+                }
+                pageFromUrl to (response.body?.string().orEmpty())
+            }
+            resolvedPage = finalPage
+            postPageCache.putPostPageNumber(accountKey, threadId, postId, resolvedPage)
+            if (html.isBlank()) return null
+            val parsed = withContext(Dispatchers.Default) {
+                parseAndCacheDesktopPostPage(
+                    html = html,
+                    threadId = threadId,
+                    targetPage = resolvedPage,
+                    authorId = null,
+                    reverseOrder = false,
+                    accountKey = accountKey,
+                    languageMode = languageMode
+                )
+            }
+            parsed.takeIf { it.posts.any { post -> post.id == postId } }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: DesktopThreadChallengeException) {
+            val fallback = browserDataSource
+                ?: throw IllegalStateException(error.reason, error)
+            fallback.getPosts(threadId, resolvedPage, null, reverseOrder)
+        } catch (error: HttpException) {
+            if (error.code() == 405 && browserDataSource != null) {
+                browserDataSource!!.getPosts(threadId, resolvedPage, null, reverseOrder)
+            } else {
+                throw error
+            }
+        }
+    }
+
+    private fun parseAndCacheDesktopPostPage(
+        html: String,
+        threadId: String,
+        targetPage: Int,
+        authorId: String?,
+        reverseOrder: Boolean,
+        accountKey: String,
+        languageMode: String
+    ): ForumPostPage {
+        val parsed = ForumApiParser.parseDesktopPostPage(html, threadId, targetPage)
+        ForumApiParser.parseFormHash(html)?.takeIf(String::isNotBlank)?.let(onFormHashUpdated)
+        val cached = cachedThreads[threadId]
+        val resolvedThread = when {
+            targetPage == 1 || cached == null -> parsed.thread
+            else -> parsed.thread.copy(
+                subject = cached.subject.ifBlank { parsed.thread.subject },
+                author = if (cached.author.id != null) cached.author else parsed.thread.author,
+                forumId = cached.forumId.ifBlank { parsed.thread.forumId },
+                forumName = cached.forumName.ifBlank { parsed.thread.forumName },
+                replyCount = parsed.thread.replyCount.takeIf { it > 0 } ?: cached.replyCount,
+                viewCount = parsed.thread.viewCount.takeIf { it > 0 } ?: cached.viewCount,
+                lastPoster = parsed.thread.lastPoster.ifBlank { cached.lastPoster }
+            )
+        }
+        cachedThreads[threadId] = resolvedThread
+        val resolvedPage = parsed.copy(thread = resolvedThread)
+        if (accountKey == accountKeyProvider() && languageMode == languageModeProvider()) {
+            val effectivePage = resolvedPage.page.coerceAtLeast(1)
+            postPageCache.putPostPage(
+                accountKey = accountKey,
+                languageMode = languageMode,
+                threadId = threadId,
+                page = effectivePage,
+                authorId = authorId,
+                reverseOrder = reverseOrder,
+                result = resolvedPage
+            )
+            if (authorId.isNullOrBlank() && !reverseOrder) {
+                resolvedPage.posts.forEach { post ->
+                    postPageCache.putPostPageNumber(accountKey, threadId, post.id, effectivePage)
+                }
+            }
+        }
+        return resolvedPage
     }
 
     /**
@@ -331,11 +705,12 @@ suspend fun votePoll(poll: ForumPoll, optionIds: List<String>) {
         if (optionIds.isEmpty()) throw IllegalArgumentException("请选择投票选项")
 
         val actionUrl = poll.actionUrl ?: throw IllegalStateException("投票链接已失效，请刷新页面")
+        val tid = Regex("(?<=[?&])tid=(\\d+)").find(actionUrl)?.groupValues?.getOrNull(1)
+            ?: throw IllegalStateException("投票链接已失效，请刷新页面")
         val response = api.votePoll(
             forumId = Regex("(?<=[?&])fid=(\\d+)").find(actionUrl)?.groupValues?.getOrNull(1)
                 ?: throw IllegalStateException("投票链接已失效，请刷新页面"),
-            threadId = Regex("(?<=[?&])tid=(\\d+)").find(actionUrl)?.groupValues?.getOrNull(1)
-                ?: throw IllegalStateException("投票链接已失效，请刷新页面"),
+            threadId = tid,
             formHash = formHash,
             optionIds = optionIds
         ).string()
@@ -352,6 +727,7 @@ suspend fun votePoll(poll: ForumPoll, optionIds: List<String>) {
         ) {
             throw IllegalStateException("投票失败，请刷新页面后重试")
         }
+        invalidateThreadCache(tid)
     }
 
     /**
@@ -381,6 +757,7 @@ suspend fun votePoll(poll: ForumPoll, optionIds: List<String>) {
         ) {
             throw IllegalStateException("点评失败，请稍后重试")
         }
+        invalidateThreadCache(threadId)
     }
 
     /**
@@ -433,6 +810,7 @@ suspend fun votePoll(poll: ForumPoll, optionIds: List<String>) {
         if (!response.contains("succeedhandle") && !response.contains("reload=\"1\"")) {
             throw IllegalStateException(message ?: "评分失败，请稍后重试")
         }
+        invalidateThreadCache(threadId)
     }
 
     /** 回复主题；只提交电脑版网页表单，引用回复直接使用 repquote，支持附带图片附件。 */
@@ -462,6 +840,7 @@ suspend fun votePoll(poll: ForumPoll, optionIds: List<String>) {
             val (respBody, finalUrl) = DiscuzFormClient.submitDesktopForm(filled.action, filled.fields, loadedUrl)
             DiscuzFormClient.requireActionSuccess(respBody, filled.action, finalUrl, isAjax = "inajax=1" in filled.action)
             errorLogger("回复电脑版表单结果（带附件）：已发表")
+            invalidateThreadCache(threadId)
             return ForumApiParser.parsePostActionResponse(respBody) ?: "回复已发表"
         }
 
@@ -493,6 +872,7 @@ suspend fun votePoll(poll: ForumPoll, optionIds: List<String>) {
             throw IllegalStateException(detail)
         }
         errorLogger("回复电脑版表单结果：已发表")
+        invalidateThreadCache(threadId)
         return if (result == null) "回复已发表" else result
     }
 
@@ -590,6 +970,7 @@ suspend fun votePoll(poll: ForumPoll, optionIds: List<String>) {
         val referer = "https://bbs.yamibo.com/forum.php?mod=post&action=edit&fid=$forumId&tid=$threadId&pid=$postId&mobile=no"
         val (respBody, finalUrl) = DiscuzFormClient.submitDesktopForm(filled.action, filled.fields, referer)
         confirmPublication(respBody, filled.action, finalUrl, blog = false)
+        invalidateThreadCache(threadId)
         return ForumApiParser.parsePostActionResponse(respBody) ?: "内容已更新"
     }
 
@@ -648,7 +1029,7 @@ suspend fun votePoll(poll: ForumPoll, optionIds: List<String>) {
         val normalized = YamiboPostLinkUtil.normalizePostUrl(url) ?: return null
         YamiboPostLinkUtil.extractThreadId(normalized)?.let { return it }
         val request = Request.Builder().url(normalized).get().build()
-        return YamiboRetrofit.okHttpClient.newCall(request).execute().use { response ->
+        return httpClientProvider().newCall(request).execute().use { response ->
             YamiboPostLinkUtil.extractThreadId(response.request.url.toString())
                 ?: response.header("Location")?.let(YamiboPostLinkUtil::extractThreadId)
         }
@@ -657,18 +1038,22 @@ suspend fun votePoll(poll: ForumPoll, optionIds: List<String>) {
     /** 通过电脑版 findpost 重定向解析目标楼层所在页，不展示任何 WebView。 */
     suspend fun resolvePostPage(threadId: String, postId: String): Int {
         if (threadId.isBlank() || postId.isBlank()) return 1
+        val accountKey = accountKeyProvider()
+        postPageCache.getPostPageNumber(accountKey, threadId, postId)?.let { return it }
         val url = "https://bbs.yamibo.com/forum.php?mod=redirect&goto=findpost" +
             "&ptid=$threadId&pid=$postId&mobile=no"
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", DESKTOP_USER_AGENT)
-            .header("Cookie", YamiboSession.desktopCookie(YamiboSession.cookieFor(url)))
+            .header("Cookie", cookieHeaderProvider(url))
             .get()
             .build()
-        return YamiboRetrofit.okHttpClient.newCall(request).execute().use { response ->
-            extractPostPage(response.request.url.toString())
+        return httpClientProvider().newCall(request).execute().use { response ->
+            val resolved = extractPostPage(response.request.url.toString())
                 ?: response.header("Location")?.let(::extractPostPage)
                 ?: 1
+            postPageCache.putPostPageNumber(accountKey, threadId, postId, resolved)
+            resolved
         }
     }
 
@@ -678,6 +1063,8 @@ suspend fun votePoll(poll: ForumPoll, optionIds: List<String>) {
                 "(KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
         const val BANNER_CACHE_MILLIS = 30L * 60L * 1000L
         const val THREAD_LIST_CACHE_MILLIS = 5L * 60L * 1000L
+        const val HOME_DISK_CACHE_TTL_MILLIS = 12L * 60L * 60L * 1000L
+        const val HOME_DISK_CACHE_FILE = "forum_home_cache.json"
         const val RATE_POPOUT_TIMEOUT_MILLIS = 8_000L
     }
 }
@@ -693,7 +1080,8 @@ internal suspend fun loadThreadStart(
     savedPage = savedPage,
     resolvePage = resolvePage,
     loadPage = loadPage,
-    explicitPage = null
+    explicitPage = null,
+    loadByPostId = null
 )
 
 internal suspend fun loadThreadStart(
@@ -702,11 +1090,32 @@ internal suspend fun loadThreadStart(
     resolvePage: suspend (String) -> Int,
     loadPage: suspend (Int) -> ForumPostPage,
     explicitPage: Int?
+): ForumPostPage = loadThreadStart(
+    postId = postId,
+    savedPage = savedPage,
+    resolvePage = resolvePage,
+    loadPage = loadPage,
+    explicitPage = explicitPage,
+    loadByPostId = null
+)
+
+internal suspend fun loadThreadStart(
+    postId: String,
+    savedPage: Int?,
+    resolvePage: suspend (String) -> Int,
+    loadPage: suspend (Int) -> ForumPostPage,
+    explicitPage: Int?,
+    loadByPostId: (suspend (String) -> ForumPostPage?)?
 ): ForumPostPage {
     val normalizedExplicitPage = explicitPage?.takeIf { it > 0 }
     if (postId.isBlank()) return loadPage(normalizedExplicitPage ?: 1)
-    val hintPage = normalizedExplicitPage ?: savedPage
-    if (hintPage == null) return loadPage(resolvePage(postId))
+    val hintPage = normalizedExplicitPage ?: savedPage?.takeIf { it > 0 }
+    if (hintPage == null) {
+        if (loadByPostId != null) {
+            loadByPostId(postId)?.let { return it }
+        }
+        return loadPage(resolvePage(postId))
+    }
     val saved = try {
         loadPage(hintPage)
     } catch (e: ForumVerificationRequiredException) {
@@ -716,6 +1125,14 @@ internal suspend fun loadThreadStart(
         null
     }
     if (saved != null && saved.posts.any { it.id == postId }) return saved
+    if (loadByPostId != null) {
+        try {
+            loadByPostId(postId)?.let { return it }
+        } catch (e: IOException) {
+            if (saved != null) return saved
+            throw e
+        }
+    }
     val page = try {
         resolvePage(postId)
     } catch (e: IOException) {

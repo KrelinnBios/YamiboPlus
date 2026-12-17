@@ -2,18 +2,25 @@ package org.shirakawatyu.yamibo.novel.ui.page
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
@@ -36,6 +43,7 @@ internal fun NavController.openEditor(url: String) {
     navigate("$route/${Uri.encode(url)}")
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun NativeEditorPage(url: String, nav: NavController, vm: NativeEditorVM = viewModel()) {
     val target = remember(url) { EditorTarget.parse(url) }
@@ -56,8 +64,12 @@ internal fun NativeEditorPage(url: String, nav: NavController, vm: NativeEditorV
         }
     }
     val sending = vm.busy && data != null
+    val context = LocalContext.current
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) vm.attachImage(context, uri)
+    }
     val back = {
-        if (!sending) {
+        if (!sending && !vm.uploadingImage) {
             vm.persist(target)
             nav.popBackStack()
         }
@@ -194,6 +206,103 @@ internal fun NativeEditorPage(url: String, nav: NavController, vm: NativeEditorV
                         },
                         colors = fieldColors
                     )
+                    if (!target.blog && vm.canAttachImages) {
+                        HorizontalDivider(
+                            Modifier.padding(horizontal = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(
+                                enabled = enabled && !vm.uploadingImage,
+                                onClick = { imagePicker.launch("image/*") },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                if (vm.uploadingImage) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(localizedUiText("正在上传图片…"))
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.Image,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(localizedUiText("添加图片"))
+                                }
+                            }
+                            Spacer(Modifier.weight(1f))
+                            if (vm.attachments.isNotEmpty()) {
+                                Text(
+                                    text = "${localizedUiText("已添加")} ${vm.attachments.size}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(end = 6.dp)
+                                )
+                            }
+                        }
+                        if (vm.attachments.isNotEmpty()) {
+                            FlowRow(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                vm.attachments.forEach { image ->
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainer,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .clickable(enabled = enabled && !vm.uploadingImage) {
+                                                    vm.insertAttachmentCode(image)
+                                                }
+                                                .padding(start = 10.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = "${localizedUiText("图片")} #${image.id}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            IconButton(
+                                                onClick = { vm.removeAttachment(image) },
+                                                enabled = enabled && !vm.uploadingImage,
+                                                modifier = Modifier.size(22.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Close,
+                                                    contentDescription = localizedUiText("移除图片"),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        vm.uploadError?.let { err ->
+                            Text(
+                                text = localizedUiText(err),
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
+                            )
+                        }
+                    }
                 }
             }
             val showCategory = vm.categories.isNotEmpty() && (target.blog || !target.editing)
@@ -243,7 +352,7 @@ internal fun NativeEditorPage(url: String, nav: NavController, vm: NativeEditorV
         if (vm.error?.contains("登录") == true) {
             TextButton(onClick = login) { Text(localizedUiText("保存草稿并重新登录")) }
         }
-        Button(onClick = { vm.submit(target) }, enabled = enabled,
+        Button(onClick = { vm.submit(target) }, enabled = enabled && !vm.uploadingImage,
             modifier = Modifier.fillMaxWidth().padding(16.dp)) {
             Text(localizedUiText(if (sending) "正在提交…" else if (target.editing) "保存修改" else "发表"))
         }
@@ -254,11 +363,12 @@ internal fun NativeEditorPage(url: String, nav: NavController, vm: NativeEditorV
 internal fun EditorChoice(label: String, value: String, choices: List<Pair<String, String>>, enabled: Boolean,
                          settingsRow: Boolean = false, onSelect: (String) -> Unit) {
     val unselectedText = localizedUiText("未选择")
-    fun displayChoice(raw: String): String =
-        raw.takeUnless { it.all { c -> c == '-' || c.isWhitespace() } } ?: unselectedText
+    val optionLabels = choices.map { (_, raw) ->
+        val text = raw.takeUnless { it.all { c -> c == '-' || c.isWhitespace() } }
+        if (text == null) unselectedText else localizedUiText(text)
+    }
     val selectedIndex = choices.indexOfFirst { it.first == value }
-    val selected = choices.getOrNull(selectedIndex)?.second?.let(::displayChoice) ?: localizedUiText("请选择")
-    val optionLabels = choices.map { displayChoice(it.second) }
+    val selected = optionLabels.getOrNull(selectedIndex) ?: localizedUiText("请选择")
 
     if (settingsRow) {
         YamiboChoiceRow(

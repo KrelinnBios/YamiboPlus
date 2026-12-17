@@ -156,6 +156,22 @@ fun MangaHomePage(
         }
     }
     LaunchedEffect(bottomNavBarVM) {
+        bottomNavBarVM.categoryHomeEvent.collect { index ->
+            if (index == 0) {
+                mangaHomeVM.clearSearch()
+                listState.animateScrollToItem(0)
+            }
+        }
+    }
+    LaunchedEffect(bottomNavBarVM) {
+        bottomNavBarVM.refreshEvent.collect { index ->
+            if (index == 0) {
+                isRefreshing = true
+                mangaHomeVM.refresh()
+            }
+        }
+    }
+    LaunchedEffect(bottomNavBarVM) {
         bottomNavBarVM.goHomeEvent.collect { route ->
             if (route == "MangaHomePage") {
                 mangaHomeVM.clearSearch()

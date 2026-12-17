@@ -1,8 +1,12 @@
 package org.shirakawatyu.yamibo.novel.util.forum
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.shirakawatyu.yamibo.novel.ui.vm.appendUploadedImageCode
+import org.shirakawatyu.yamibo.novel.ui.vm.mergeAttachmentFormFields
+import org.shirakawatyu.yamibo.novel.ui.vm.removeUploadedImageCode
 
 class DiscuzFormAndUploadTest {
     @Test
@@ -84,5 +88,32 @@ class DiscuzFormAndUploadTest {
         assertEquals("https://bbs.yamibo.com/data/attachment/album/a_big.jpg", album.url)
         assertEquals("""<img src="https://bbs.yamibo.com/data/attachment/album/a_big.jpg">""", album.code)
         assertEquals("7788", album.formFields["picids[7788]"])
+    }
+
+    @Test
+    fun parseForm_extractsUploadTicketAndEditorHelpersManageAttachmentCodes() {
+        val html = """
+            <form action="forum.php?mod=post&amp;action=newthread&amp;fid=33" method="post">
+              <input type="hidden" name="formhash" value="hash1">
+              <textarea name="message"></textarea>
+            </form>
+            <script>var upload = new SWFUpload({ post_params: {"uid":"9988", "hash":"ticket77"} });</script>
+        """.trimIndent()
+        val form = DiscuzFormClient.parseForm(html, "https://bbs.yamibo.com/forum.php", "textarea[name=message]")
+        assertNotNull(form.uploadTicket)
+        assertEquals("9988", form.uploadTicket?.uid)
+        assertEquals("ticket77", form.uploadTicket?.hash)
+
+        val img1 = ForumImageUploader.parseAttachmentUploadResponse("DISCUZUPLOAD|1|0|101|1|a.jpg|a.jpg|0")
+        val img2 = ForumImageUploader.parseAttachmentUploadResponse("DISCUZUPLOAD|1|0|202|1|b.jpg|b.jpg|0")
+        val body1 = appendUploadedImageCode("正文内容", img1.code)
+        assertEquals("正文内容\n[attachimg]101[/attachimg]", body1)
+        assertEquals(body1, appendUploadedImageCode(body1, img1.code))
+        val body2 = appendUploadedImageCode(body1, img2.code)
+        assertEquals("正文内容\n[attachimg]202[/attachimg]", removeUploadedImageCode(body2, img1.code))
+
+        val fields = mergeAttachmentFormFields(listOf(img1, img2))
+        assertEquals("", fields["attachnew[101][description]"])
+        assertEquals("", fields["attachnew[202][description]"])
     }
 }

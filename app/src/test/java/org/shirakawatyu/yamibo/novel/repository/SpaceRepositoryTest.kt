@@ -10,6 +10,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.shirakawatyu.yamibo.novel.bean.space.PrivateMessageConversation
+import org.shirakawatyu.yamibo.novel.bean.space.ReplyCursor
 import org.shirakawatyu.yamibo.novel.bean.space.SpaceListItem
 import org.shirakawatyu.yamibo.novel.bean.space.SpaceListRequest
 import org.shirakawatyu.yamibo.novel.bean.space.SpacePageKind
@@ -30,7 +31,7 @@ class SpaceRepositoryTest {
         }.build()
         val api = Retrofit.Builder().baseUrl("https://bbs.yamibo.com/").client(client)
             .build().create(SpaceApi::class.java)
-        val repository = SpaceRepository(api)
+        val repository = SpaceRepository(api, listCache = SpaceListPageCache(), accountKeyProvider = { "acc" })
         val conversation = PrivateMessageConversation("42", "测试", "1", "test", emptyList())
         val failure = runCatching { repository.sendPrivateMessage(conversation, "本地模拟") }.exceptionOrNull()
         assertTrue(failure?.message?.contains("避免重复发送") == true)
@@ -59,9 +60,9 @@ class SpaceRepositoryTest {
         }.build()
         val api = Retrofit.Builder().baseUrl("https://bbs.yamibo.com/").client(client)
             .build().create(SpaceApi::class.java)
-        val repository = SpaceRepository(api)
+        val repository = SpaceRepository(api, listCache = SpaceListPageCache(), accountKeyProvider = { "acc42" })
         val request = SpaceListRequest(SpacePageKind.BLOG, uid = "42", view = "me")
-        suspend fun ids() = repository.getList(request, 1).items.map { (it as SpaceListItem.Blog).blogId }
+        suspend fun ids() = repository.getList(request, 1, forceRefresh = true).items.map { (it as SpaceListItem.Blog).blogId }
         assertEquals(listOf("1"), ids())
         assertEquals(listOf("1"), ids())
         assertEquals(listOf("2", "1"), ids())
@@ -70,12 +71,22 @@ class SpaceRepositoryTest {
     }
 
     @Test
-    fun repeatedCommentsShareTargetPageAndReuseRecoveredTimes() = runBlocking {
+    fun replyAndPostcommentTabsAreSeparateAndPostcommentDoesNotBlockInitialLoad() = runBlocking {
+        val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
         val detailRequests = java.util.concurrent.atomic.AtomicInteger()
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
-            val html = when (request.url.queryParameter("type")) {
-                "reply" -> "<div class='tl'></div>"
+            val type = request.url.queryParameter("type")
+            requests += (type ?: request.url.encodedPath)
+            val html = when (type) {
+                "reply" -> """
+                    <a class="a" href="home.php?type=reply">回复</a>
+                    <div class="tl"><table><tbody>
+                        <tr><th><a href="forum.php?mod=redirect&amp;goto=findpost&amp;ptid=11&amp;pid=101">我的回复贴</a></th>
+                            <td class="by"><em>2026-8-22 10:00</em></td></tr>
+                        <tr><td colspan="2" class="xg1">纯回复摘要</td></tr>
+                    </tbody></table></div>
+                """.trimIndent()
                 "postcomment" -> {
                     val rows = listOf("一条点评", "另一条内容").joinToString("") { message ->
                         """<tr><th><a href="forum.php?mod=redirect&amp;goto=findpost&amp;ptid=55&amp;pid=42">标题</a></th></tr>
@@ -98,14 +109,96 @@ class SpaceRepositoryTest {
         }.build()
         val api = Retrofit.Builder().baseUrl("https://bbs.yamibo.com/").client(client)
             .build().create(SpaceApi::class.java)
-        val repository = SpaceRepository(api)
-        val request = SpaceListRequest(SpacePageKind.USER_THREAD, type = "reply")
-        repeat(2) {
-            val items = repository.getList(request, 1).items.filterIsInstance<SpaceListItem.UserThread>()
-            assertEquals(listOf("另一条内容", "一条点评"), items.map { it.replyExcerpt })
-            assertEquals(listOf("2026-8-21 09:00", "2026-8-21 08:00"), items.map { it.time })
-        }
+        val repository = SpaceRepository(api, listCache = SpaceListPageCache(), accountKeyProvider = { "accA" })
+
+        val replyPage = repository.getList(SpaceListRequest(SpacePageKind.USER_THREAD, type = "reply"), 1)
+        val replies = replyPage.items.filterIsInstance<SpaceListItem.UserThread>()
+        assertEquals(listOf("reply"), requests.toList())
+        assertEquals(listOf("回复"), replies.map { it.entryType })
+        assertEquals(listOf("2026-8-22 10:00"), replies.map { it.time })
+
+        val commentRequest = SpaceListRequest(SpacePageKind.USER_THREAD, type = "postcomment")
+        val initialComments = repository.getList(commentRequest, 1).items.filterIsInstance<SpaceListItem.UserThread>()
+        assertEquals(listOf("点评", "点评"), initialComments.map { it.entryType })
+        assertEquals(listOf("", ""), initialComments.map { it.time })
+        assertEquals(0, detailRequests.get())
+
+        val enriched = repository.enrichMissingUserThreadTimes(initialComments).filterIsInstance<SpaceListItem.UserThread>()
+        assertEquals(listOf("2026-8-21 08:00", "2026-8-21 09:00"), enriched.map { it.time })
         assertEquals(1, detailRequests.get())
+
+        val refreshed = repository.getList(commentRequest, 1, forceRefresh = true).items.filterIsInstance<SpaceListItem.UserThread>()
+        assertEquals(listOf("2026-8-21 08:00", "2026-8-21 09:00"), refreshed.map { it.time })
+        assertEquals(1, detailRequests.get())
+    }
+
+    @Test
+    fun spaceListCacheHitsWithinAccountAndInvalidatesOnWrite() = runBlocking {
+        var account = "accA"
+        var networkCalls = 0
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            networkCalls++
+            val html = """<div class="xld xlda"><dl id="dl100"><dd class="ptm xs2"><a href="home.php?mod=space&amp;uid=1">用户</a>：<span>第${networkCalls}次</span></dd></dl></div>"""
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body(html.toResponseBody()).build()
+        }.build()
+        val api = Retrofit.Builder().baseUrl("https://bbs.yamibo.com/").client(client).build().create(SpaceApi::class.java)
+        val repository = SpaceRepository(api, listCache = SpaceListPageCache(), accountKeyProvider = { account })
+        val req = SpaceListRequest(SpacePageKind.DOING, view = "me")
+
+        assertEquals("第1次", (repository.getList(req, 1).items.single() as SpaceListItem.Doing).content)
+        assertEquals("第1次", (repository.getCachedList(req, 1)?.items?.single() as SpaceListItem.Doing).content)
+        assertEquals("第1次", (repository.getList(req, 1).items.single() as SpaceListItem.Doing).content)
+        assertEquals(1, networkCalls)
+
+        account = "accB"
+        org.junit.Assert.assertNull(repository.getCachedList(req, 1))
+        assertEquals("第2次", (repository.getList(req, 1).items.single() as SpaceListItem.Doing).content)
+        assertEquals(2, networkCalls)
+
+        repository.invalidateListCache(SpacePageKind.DOING)
+        assertEquals("第3次", (repository.getList(req, 1).items.single() as SpaceListItem.Doing).content)
+        assertEquals(3, networkCalls)
+    }
+
+    @Test
+    fun blogDetailParsesInlineReactionsWithoutExtraRequest() = runBlocking {
+        var requests = 0
+        val html = """
+            <div id="pcd"><div class="hm"><a href="home.php?mod=space&uid=1">作者</a></div></div>
+            <div class="vw">
+              <div class="h"><h1 class="ph">测试日志</h1><p class="xg2">2026-12-18 01:00 | 已有 5 次阅读</p></div>
+              <div id="blog_article" class="d">正文</div>
+              <div id="click_div">
+                <div class="atd">
+                  <a id="click_4" href="home.php?mod=spacecp&ac=click&op=add&clickid=4&idtype=blogid&id=88"><em>3</em>鲜花</a>
+                </div>
+                <ul id="trace_ul">
+                  <li><div class="avt"><a title="鲜花"></a></div><p><a href="home.php?mod=space&uid=9">坛友甲</a></p></li>
+                </ul>
+              </div>
+            </div>
+        """.trimIndent()
+        val rawClient = OkHttpClient.Builder().addInterceptor { chain ->
+            requests++
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body(html.toResponseBody()).build()
+        }.build()
+        val api = Retrofit.Builder().baseUrl("https://bbs.yamibo.com/").client(rawClient).build().create(SpaceApi::class.java)
+        val repository = SpaceRepository(
+            api = api,
+            listCache = SpaceListPageCache(),
+            accountKeyProvider = { "accA" },
+            rawHttpClientProvider = { rawClient },
+            desktopCookieProvider = { "" },
+            setCookieRecorder = { _, _ -> }
+        )
+
+        val (detail, snapshot) = repository.getBlogDetailWithReactions("https://bbs.yamibo.com/blog-1-88.html")
+        assertEquals(1, requests)
+        assertEquals("测试日志", detail.title)
+        assertEquals(3, snapshot?.options?.single()?.count)
+        assertEquals("9" to "坛友甲", snapshot?.reactors?.single()?.let { it.uid to it.name })
     }
 
     @Test
@@ -134,9 +227,9 @@ class SpaceRepositoryTest {
         }.build()
         val api = Retrofit.Builder().baseUrl("https://bbs.yamibo.com/").client(client)
             .build().create(SpaceApi::class.java)
-        val repository = SpaceRepository(api)
+        val repository = SpaceRepository(api, listCache = SpaceListPageCache(), accountKeyProvider = { "acc" })
         val request = SpaceListRequest(SpacePageKind.USER_THREAD, type = "reply")
-        val first = repository.getList(request, 1)
+        val first = repository.getRepliesWithPostComments(request, ReplyCursor())
         val second = repository.getRepliesWithPostComments(request, requireNotNull(first.replyCursor))
         val third = repository.getRepliesWithPostComments(request, requireNotNull(second.replyCursor))
         assertEquals(listOf("postcomment/1", "reply/1", "reply/2"), requests.sorted())
@@ -181,7 +274,7 @@ class SpaceRepositoryTest {
         }.build()
         val api = Retrofit.Builder().baseUrl("https://bbs.yamibo.com/").client(client)
             .build().create(SpaceApi::class.java)
-        val repository = SpaceRepository(api)
+        val repository = SpaceRepository(api, listCache = SpaceListPageCache(), accountKeyProvider = { "acc" })
         repository.getList(SpaceListRequest(SpacePageKind.DOING, uid = "665362", view = "me"), 1)
         repository.getList(SpaceListRequest(SpacePageKind.DOING, uid = "", view = "we"), 1)
         assertEquals(listOf("665362" to "me", null to "we"), requests)

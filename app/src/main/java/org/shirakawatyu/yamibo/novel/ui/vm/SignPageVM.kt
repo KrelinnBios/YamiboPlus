@@ -11,10 +11,30 @@ import org.shirakawatyu.yamibo.novel.bean.SignCalendarDay
 import org.shirakawatyu.yamibo.novel.bean.SignPageData
 import org.shirakawatyu.yamibo.novel.repository.SignRepository
 import org.shirakawatyu.yamibo.novel.util.AutoSignManager
-import org.shirakawatyu.yamibo.novel.util.ManualSignResult
 import org.shirakawatyu.yamibo.novel.util.TodaySignStatus
 import java.util.Calendar
 import java.util.TimeZone
+
+internal fun computeSignStreak(signedDates: Set<Int>, today: Int): Int {
+    if (signedDates.isEmpty() || today <= 0) return 0
+    val cal = Calendar.getInstance(TimeZone.getTimeZone("GMT+08:00")).apply {
+        isLenient = false
+        clear()
+        set(today / 10000, (today / 100 % 100) - 1, today % 100)
+    }
+    fun currentIntDate(): Int =
+        cal.get(Calendar.YEAR) * 10000 + (cal.get(Calendar.MONTH) + 1) * 100 + cal.get(Calendar.DAY_OF_MONTH)
+    // 与 Kuri 一致：今天还没打卡时从昨天算起；今天已打卡从今天算起。
+    if (currentIntDate() !in signedDates) {
+        cal.add(Calendar.DAY_OF_YEAR, -1)
+    }
+    var streak = 0
+    while (currentIntDate() in signedDates) {
+        streak++
+        cal.add(Calendar.DAY_OF_YEAR, -1)
+    }
+    return streak
+}
 
 data class SignPageState(
     val today: Int = AutoSignManager.getServerTodayPublic().replace("-", "").toInt(),
@@ -26,6 +46,11 @@ data class SignPageState(
     val error: String? = null
 ) {
     val signedToday get() = today in signedDates || details?.signedToday == true
+    val streakDays: Int
+        get() = computeSignStreak(
+            signedDates = if (signedToday) signedDates + today else signedDates,
+            today = today
+        )
 
     fun calendar(): List<SignCalendarDay?> {
         val first = Calendar.getInstance(TimeZone.getTimeZone("GMT+08:00")).apply {
@@ -56,47 +81,31 @@ class SignPageVM(
 ) : ViewModel() {
     private val _state = MutableStateFlow(SignPageState())
     val state = _state.asStateFlow()
-    private val _signing = MutableStateFlow(false)
-    val signing = _signing.asStateFlow()
-    private val _manualResult = MutableStateFlow<ManualSignResult?>(null)
-    val manualResult = _manualResult.asStateFlow()
     private var request: Job? = null
     private var account: Int? = null
-
-    fun sign(context: android.content.Context) {
-        if (_signing.value || state.value.signedToday) return
-        _signing.value = true
-        val app = context.applicationContext
-        viewModelScope.launch {
-            try {
-                _manualResult.value = AutoSignManager.checkAndSignIfNeeded(app, force = true)
-                load()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                _manualResult.value = ManualSignResult.FAILED
-            } finally {
-                _signing.value = false
-            }
-        }
-    }
 
     fun load(year: Int = state.value.year, month: Int = state.value.month) {
         request?.cancel()
         val hash = AutoSignManager.getCurrentAccountHash()
         val date = AutoSignManager.getServerTodayPublic()
         val today = date.replace("-", "").toInt()
+        val capturedDetails = SignRepository.getCapturedDetails(hash)
         val previous = state.value
         _state.value = if (account != hash || previous.today != today) {
-            _manualResult.value = null
-            SignPageState(today = today, loading = true)
+            SignPageState(today = today, details = capturedDetails, loading = true)
         } else {
-            previous.copy(year = year, month = month, loading = true, error = null)
+            previous.copy(
+                year = year,
+                month = month,
+                details = previous.details ?: capturedDetails,
+                loading = true,
+                error = null
+            )
         }
         account = hash
         val target = state.value
         request = viewModelScope.launch {
-            // 公告、排行和节日仅作补充，插件验证或超时不影响月历和手动入口。
+            // 公告、全站记录与打卡动态仅作补充，验证或超时不影响月历与直接打卡入口。
             launch {
                 try {
                     val details = repository.getDetails(target.year, target.month)
@@ -106,8 +115,11 @@ class SignPageVM(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    // 不展示无法确认的插件内容。
-                    _state.value = state.value.copy(details = null)
+                    // 保留当前账号已捕获的可见网页快照，不清空已有全站记录。
+                    if (hash == AutoSignManager.getCurrentAccountHash()) {
+                        val fallback = state.value.details ?: SignRepository.getCapturedDetails(hash)
+                        _state.value = state.value.copy(details = fallback)
+                    }
                 }
             }
             try {

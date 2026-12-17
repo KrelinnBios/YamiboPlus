@@ -15,7 +15,8 @@ data class DiscuzForm(
     val action: String,
     val fields: List<Pair<String, String>>,
     val choices: Map<String, List<Pair<String, String>>> = emptyMap(),
-    val checkboxes: Map<String, String> = emptyMap()
+    val checkboxes: Map<String, String> = emptyMap(),
+    val uploadTicket: UploadTicket? = null
 ) {
     operator fun get(name: String): String? =
         fields.firstOrNull { it.first == name }?.second
@@ -84,7 +85,14 @@ object DiscuzFormClient {
             .groupBy { it.attr("name") }
             .mapNotNull { (name, inputs) -> inputs.singleOrNull()?.let { name to it.attr("value") } }
             .toMap()
-        return DiscuzForm(action = action, fields = fields, choices = choices, checkboxes = checkboxes)
+        val uploadTicket = runCatching { ForumImageUploader.parseUploadTicket(unwrapped) }.getOrNull()
+        return DiscuzForm(
+            action = action,
+            fields = fields,
+            choices = choices,
+            checkboxes = checkboxes,
+            uploadTicket = uploadTicket
+        )
     }
 
     fun requireActionSuccess(

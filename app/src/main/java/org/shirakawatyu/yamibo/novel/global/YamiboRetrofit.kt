@@ -248,6 +248,8 @@ class YamiboRetrofit {
         ): OkHttpClient {
             val builder = base.newBuilder()
                 .dispatcher(okhttp3.Dispatcher().apply { this.maxRequestsPerHost = maxRequestsPerHost })
+                // 头像/图片使用独立连接池，避免与论坛/空间 HTML 接口共用 HTTP/2 连接队列造成队头阻塞。
+                .connectionPool(ConnectionPool(maxIdleConnections = 8, keepAliveDuration = 50, timeUnit = TimeUnit.SECONDS))
                 .cache(null)
             builder.interceptors().add(0, ForumImageSessionAppInterceptor())
             extraInterceptors.forEach { builder.addInterceptor(it) }
@@ -375,7 +377,7 @@ class YamiboRetrofit {
                                 .removeHeader("Expires")
                                 .build()
                         } else if (isForumImage) {
-                            val maxAge = 60 * 60 * 2
+                            val maxAge = 60 * 60 * 24 * 7
                             return@addNetworkInterceptor checkedResponse.newBuilder()
                                 .header("Cache-Control", "public, max-age=$maxAge")
                                 .removeHeader("Pragma")

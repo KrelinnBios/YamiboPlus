@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
@@ -122,7 +123,7 @@ class ForumVM(
 
     fun openForum(forum: ForumBoard) {
         if (_uiState.value.selectedForum?.id == forum.id) return
-        val q = _uiState.value.sortBy.resolveQuery(null)
+        val q = ForumSort.LAST_REPLY.resolveQuery(null)
         val cached = repository.getCachedThreads(forum.id, 1, q.orderBy, q.filter, q.typeId, q.digest)
         _uiState.update { state ->
             val reset = state.forBoard(forum)
@@ -143,7 +144,9 @@ class ForumVM(
                 )
             }
         }
-        refreshPage(1, showLoading = cached == null)
+        if (cached == null) {
+            refreshPage(1, showLoading = true)
+        }
     }
 
     fun showForumIndex() {
@@ -178,7 +181,9 @@ class ForumVM(
                 it.copy(sortBy = sort, threads = emptyList(), page = 1, error = null)
             }
         }
-        refreshPage(1, showLoading = cached == null)
+        if (cached == null) {
+            refreshPage(1, showLoading = true)
+        }
     }
 
     fun setFilterType(typeId: String?) {
@@ -204,7 +209,9 @@ class ForumVM(
                 it.copy(filterType = typeId, threads = emptyList(), page = 1, error = null)
             }
         }
-        refreshPage(1, showLoading = cached == null)
+        if (cached == null) {
+            refreshPage(1, showLoading = true)
+        }
     }
 
     /**
@@ -295,7 +302,14 @@ class ForumVM(
         refreshPage(page)
     }
 
-    fun refresh() = refreshPage(_uiState.value.let { if (it.error != null && it.threads.isEmpty()) it.page else 1 })
+    fun refresh() {
+        val current = _uiState.value
+        if (current.selectedForum != null && current.error == null && current.sortBy != ForumSort.LAST_REPLY) {
+            _uiState.update { it.copy(sortBy = ForumSort.LAST_REPLY, page = 1) }
+        }
+        val targetPage = if (current.error != null && current.threads.isEmpty()) current.page else 1
+        refreshPage(targetPage)
+    }
 
     private fun refreshPage(page: Int, showLoading: Boolean = true) {
         val state = _uiState.value
@@ -405,6 +419,8 @@ class ForumVM(
 
     private fun refreshBanners(version: Long) {
         viewModelScope.launch {
+            delay(350L)
+            if (version != requestVersion) return@launch
             runCatching { withContext(Dispatchers.IO) { repository.getForumBanners() } }.onSuccess { banners ->
                 if (version == requestVersion) {
                     _uiState.update { it.copy(banners = banners) }
@@ -421,10 +437,33 @@ class ForumVM(
         val forum = state.selectedForum ?: return
         val page = targetPage.coerceIn(1, state.totalPages.coerceAtLeast(1))
         if (state.isLoading || (page == state.page && state.threads.isNotEmpty())) return
+        val query = state.sortBy.resolveQuery(state.filterType)
+        val cached = repository.getCachedThreads(
+            forum.id, page, query.orderBy, query.filter, query.typeId, query.digest
+        )
+        if (cached != null) {
+            listJob?.cancel()
+            _uiState.update {
+                it.copy(
+                    selectedForum = cached.forum.copy(
+                        headImageUrl = cached.forum.headImageUrl ?: forum.headImageUrl,
+                        todayPostCount = cached.forum.todayPostCount.takeIf { count -> count > 0 }
+                            ?: forum.todayPostCount,
+                        rank = cached.forum.rank ?: forum.rank
+                    ),
+                    threads = cached.threads.distinctBy { thread -> thread.id },
+                    page = cached.page,
+                    totalPages = cached.totalPages,
+                    hasMore = cached.hasMore,
+                    isLoading = false,
+                    error = null
+                )
+            }
+            return
+        }
         val version = ++requestVersion
         _uiState.update { it.copy(isLoading = true, isLoadingMore = false, error = null) }
         listJob?.cancel()
-        val query = state.sortBy.resolveQuery(state.filterType)
         listJob = viewModelScope.launch {
             runCatching {
                 withContext(Dispatchers.IO) {
@@ -533,12 +572,45 @@ class ForumThreadVM(
     }
 
     init {
-        refresh()
+        if (!tryRestoreInitialFromCache()) {
+            loadInitialPage(forceRefresh = false)
+        }
         viewModelScope.launch {
             GlobalData.languageMode.drop(1).collect { mode ->
                 retranslateThreadState(mode)
             }
         }
+    }
+
+    private fun tryRestoreInitialFromCache(): Boolean {
+        val explicitPage = initialPage.takeIf { it > 0 }
+        if (explicitPage == null && initialPostId.isBlank()) return false
+        val targetPage = explicitPage
+            ?: repository.getCachedPostPageNumber(threadId, initialPostId)
+            ?: return false
+        val cached = repository.getCachedPostPage(
+            threadId = threadId,
+            page = targetPage,
+            authorId = null,
+            reverseOrder = _uiState.value.reverseOrder
+        ) ?: return false
+        if (initialPostId.isNotBlank() && cached.posts.none { it.id == initialPostId }) {
+            return false
+        }
+        _uiState.update {
+            it.copy(
+                thread = cached.thread,
+                initialPostId = initialPostId,
+                posts = cached.posts.distinctBy { post -> post.id },
+                page = cached.page,
+                totalPages = cached.totalPages,
+                hasMore = cached.hasMore,
+                isLoading = false,
+                verificationUrl = null,
+                threadHtml = cached.html
+            )
+        }
+        return true
     }
 
     private suspend fun retranslateThreadState(mode: String) {
@@ -659,7 +731,7 @@ class ForumThreadVM(
         }
     }
 
-    private fun loadInitialPage() {
+    private fun loadInitialPage(forceRefresh: Boolean = false) {
         val version = ++requestVersion
         _uiState.update {
             it.copy(
@@ -671,23 +743,34 @@ class ForumThreadVM(
         }
         viewModelScope.launch(Dispatchers.IO) {
             val explicitPage = initialPage.takeIf { it > 0 }
-            val saved = if (initialPostId.isBlank() && explicitPage == null) {
+            val reverseOrder = _uiState.value.reverseOrder
+            val saved = if (explicitPage == null) {
                 HistoryUtil.getEntry(repository.threadReferer(threadId))
             } else null
             val postId = initialPostId.ifBlank { saved?.lastPostId.orEmpty() }
+            val savedPage = when {
+                forceRefresh || reverseOrder || explicitPage != null -> null
+                initialPostId.isBlank() -> saved?.lastPage
+                else -> repository.getCachedPostPageNumber(threadId, postId)
+                    ?: saved?.takeIf { it.lastPostId == postId && it.lastPage > 0 }?.lastPage
+            }
             runCatching {
                 loadThreadStart(
                     postId = postId,
-                    savedPage = saved?.lastPage,
+                    savedPage = savedPage,
                     resolvePage = { repository.resolvePostPage(threadId, it) },
                     loadPage = {
                         repository.getPosts(
                             threadId = threadId,
                             page = it,
-                            reverseOrder = _uiState.value.reverseOrder
+                            reverseOrder = reverseOrder,
+                            forceRefresh = forceRefresh
                         )
                     },
-                    explicitPage = explicitPage
+                    explicitPage = explicitPage,
+                    loadByPostId = if (!reverseOrder && !forceRefresh) {
+                        { pid -> repository.loadPostPageByFindPost(threadId, pid, reverseOrder) }
+                    } else null
                 )
             }.onSuccess { result ->
                 if (version != requestVersion) return@onSuccess
@@ -721,8 +804,9 @@ class ForumThreadVM(
     fun refresh() {
         // 首次定位失败或完成网页验证后，重试仍应打开原来的楼层。
         retryRead = ::refresh
+        repository.invalidateThreadCache(threadId)
         if (_uiState.value.thread == null) {
-            loadInitialPage()
+            loadInitialPage(forceRefresh = true)
             return
         }
         val version = ++requestVersion
@@ -737,7 +821,15 @@ class ForumThreadVM(
         viewModelScope.launch(Dispatchers.IO) {
             val current = _uiState.value
             val authorId = current.takeIf { it.onlyOriginalPoster }?.thread?.author?.id
-            runCatching { repository.getPosts(threadId, 1, authorId, current.reverseOrder) }
+            runCatching {
+                repository.getPosts(
+                    threadId = threadId,
+                    page = 1,
+                    authorId = authorId,
+                    reverseOrder = current.reverseOrder,
+                    forceRefresh = true
+                )
+            }
                 .onSuccess { result ->
                     if (version != requestVersion) return@onSuccess
                     _uiState.update {
@@ -798,7 +890,9 @@ class ForumThreadVM(
         }
         viewModelScope.launch(Dispatchers.IO) {
             val authorId = state.takeIf { it.onlyOriginalPoster }?.thread?.author?.id
-            runCatching { repository.getPosts(threadId, page, authorId, state.reverseOrder) }
+            runCatching {
+                repository.getPosts(threadId, page, authorId, state.reverseOrder, forceRefresh = force)
+            }
                 .onSuccess { result ->
                     if (version != requestVersion) return@onSuccess
                     _uiState.update {

@@ -212,6 +212,7 @@ object YamiboPostLinkUtil {
                 when (parsed.queryParameter("type")) {
                     null, "thread" -> "NativeUserThreadsPage?tab=thread&uid=$uid"
                     "reply" -> "NativeUserThreadsPage?tab=reply&uid=$uid"
+                    "postcomment" -> "NativeUserThreadsPage?tab=postcomment&uid=$uid"
                     else -> null
                 }
             } else null

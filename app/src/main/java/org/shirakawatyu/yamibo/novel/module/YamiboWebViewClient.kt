@@ -33,9 +33,7 @@ import org.shirakawatyu.yamibo.novel.util.YamiboPostLinkUtil
 import org.shirakawatyu.yamibo.novel.util.blog.BlogReactionJsBridge
 import org.shirakawatyu.yamibo.novel.util.blog.MobileBlogJsScripts
 
-open class YamiboWebViewClient(
-    private val autoSignOnCapture: Boolean = true
-) : WebViewClient() {
+open class YamiboWebViewClient : WebViewClient() {
 
     companion object {
         private val pendingNames = ConcurrentHashMap<String, String>()
@@ -286,7 +284,7 @@ open class YamiboWebViewClient(
 
     /**
      * 签到页在可见 WebView 里完成验证后会渲染出真实页面：把 HTML 交给
-     * AutoSignManager 解析缓存，供后台签到与状态展示使用。
+     * AutoSignManager 做只读状态与全站打卡快照解析。
      */
     private fun captureSignPageHtml(view: WebView?) {
         view ?: return
@@ -294,7 +292,7 @@ open class YamiboWebViewClient(
             val html = runCatching {
                 (JSON.parse(htmlResult) as? String).orEmpty()
             }.getOrElse { htmlResult.orEmpty() }
-            AutoSignManager.captureSignPageHtml(html, autoSignIfNeeded = autoSignOnCapture)
+            AutoSignManager.captureSignPageHtml(html)
         }
     }
 

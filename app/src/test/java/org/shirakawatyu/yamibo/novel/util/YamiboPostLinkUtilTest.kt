@@ -32,6 +32,7 @@ class YamiboPostLinkUtilTest {
         assertEquals("NativeWall/42", YamiboPostLinkUtil.nativeSpaceRoute("$space&do=wall"))
         assertEquals("NativeUserThreadsPage?tab=thread&uid=42", YamiboPostLinkUtil.nativeSpaceRoute("$space&do=thread&view=me"))
         assertEquals("NativeUserThreadsPage?tab=reply&uid=42", YamiboPostLinkUtil.nativeSpaceRoute("$space&do=thread&view=me&type=reply"))
+        assertEquals("NativeUserThreadsPage?tab=postcomment&uid=42", YamiboPostLinkUtil.nativeSpaceRoute("$space&do=thread&view=me&type=postcomment"))
         assertNull(YamiboPostLinkUtil.nativeSpaceRoute("$space&do=thread&view=me&type=reply&page=7"))
         assertEquals("NativeAlbums/42?albumId=8", YamiboPostLinkUtil.nativeSpaceRoute("$space&do=album&id=8"))
         assertEquals("NativeDoingPage?uid=42&doid=77", YamiboPostLinkUtil.nativeSpaceRoute("$space&do=doing&doid=77"))

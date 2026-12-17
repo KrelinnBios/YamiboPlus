@@ -118,8 +118,9 @@ object ForumImageUploader {
         }
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        val boundsStream = resolver.openInputStream(uri)
             ?: throw IOException("无法读取图片信息")
+        boundsStream.use { BitmapFactory.decodeStream(it, null, bounds) }
         val rawLongest = maxOf(bounds.outWidth, bounds.outHeight)
         if (rawLongest <= 0) throw IOException("无法识别图片尺寸")
 

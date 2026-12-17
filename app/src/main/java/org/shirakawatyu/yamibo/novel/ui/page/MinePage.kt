@@ -134,7 +134,6 @@ import org.shirakawatyu.yamibo.novel.util.AppUpdateInfo
 import org.shirakawatyu.yamibo.novel.util.AppUpdateManager
 import org.shirakawatyu.yamibo.novel.util.AccountSyncManager
 import org.shirakawatyu.yamibo.novel.util.ActivityWebViewLifecycleObserver
-import org.shirakawatyu.yamibo.novel.util.AutoSignManager
 import org.shirakawatyu.yamibo.novel.util.CacheMaintenance
 import org.shirakawatyu.yamibo.novel.util.LanguageModeUtil
 import org.shirakawatyu.yamibo.novel.ui.widget.YamiboToast
@@ -1507,7 +1506,6 @@ fun MinePage(
                     GlobalData.isAutoVersionUpdateEnabled.collectAsState()
                     val isAutoClearCacheEnabled by
                     GlobalData.isAutoClearCacheEnabled.collectAsState()
-                    val isAutoSignInEnabled = GlobalData.isAutoSignInEnabled.value
                     var cacheSizeBytes by remember { mutableStateOf(0L) }
                     var isClearingCache by remember { mutableStateOf(false) }
                     var showClearCacheDialog by remember { mutableStateOf(false) }
@@ -1682,37 +1680,6 @@ fun MinePage(
                                         Switch(
                                             checked = isForumBlocklistEnabled,
                                             onCheckedChange = ForumBlocklistManager::setEnabled,
-                                            colors = yamiboSwitchColors(),
-                                        )
-                                    }
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(strings.autoSignIn, fontSize = 15.sp)
-                                            Text(
-                                                strings.autoSignInDesc,
-                                                fontSize = 12.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                        Switch(
-                                            checked = isAutoSignInEnabled,
-                                            onCheckedChange = { enabled ->
-                                                GlobalData.isAutoSignInEnabled.value = enabled
-                                                SettingsUtil.saveAutoSignInMode(enabled)
-                                                if (enabled) {
-                                                    scope.launch(Dispatchers.IO) {
-                                                        AutoSignManager.resetQuota()
-                                                        AutoSignManager.checkAndSignIfNeeded(
-                                                            context,
-                                                            force = true,
-                                                        )
-                                                    }
-                                                }
-                                            },
                                             colors = yamiboSwitchColors(),
                                         )
                                     }

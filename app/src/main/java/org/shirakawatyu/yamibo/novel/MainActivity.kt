@@ -142,13 +142,11 @@ import org.shirakawatyu.yamibo.novel.util.AccountSyncManager
 import org.shirakawatyu.yamibo.novel.util.AppUpdateInfo
 import org.shirakawatyu.yamibo.novel.util.AppUpdateCheckResult
 import org.shirakawatyu.yamibo.novel.util.AppUpdateManager
-import org.shirakawatyu.yamibo.novel.util.AutoSignManager
 import org.shirakawatyu.yamibo.novel.util.ComposeUtil.Companion.SetStatusBarColor
 import org.shirakawatyu.yamibo.novel.util.CurrentUserUtil
 import org.shirakawatyu.yamibo.novel.util.OnboardingUtil
 import org.shirakawatyu.yamibo.novel.util.SettingsUtil
 import org.shirakawatyu.yamibo.novel.util.LanguageModeUtil
-import org.shirakawatyu.yamibo.novel.util.SignTrigger
 import org.shirakawatyu.yamibo.novel.util.YamiboPostLinkUtil
 import org.shirakawatyu.yamibo.novel.util.Waf405RecoveryManager
 import org.shirakawatyu.yamibo.novel.util.network.NetworkMonitor
@@ -476,7 +474,6 @@ fun App(webChromeClient: WebChromeClient) {
             } finally {
                 GlobalData.homePageRoute.value = "MangaHomePage"
                 SettingsUtil.getCustomDnsMode { GlobalData.isCustomDnsEnabled.value = it }
-                SettingsUtil.getAutoSignInMode { GlobalData.isAutoSignInEnabled.value = it }
                 GlobalData.isAutoVersionUpdateEnabled.value =
                     SettingsUtil.getAutoVersionUpdateMode()
                 SettingsUtil.getDnsOptimizationEnabled {
@@ -531,17 +528,6 @@ fun App(webChromeClient: WebChromeClient) {
             }
         }
     }
-    LaunchedEffect(isAppInitialized, isNetworkAvailable) {
-        if (isAppInitialized && isNetworkAvailable) {
-            launch(Dispatchers.IO) {
-                delay(3000L)
-                if (GlobalData.isAutoSignInEnabled.value && AutoSignManager.needsSignIn(SignTrigger.LAUNCH)) {
-                    AutoSignManager.checkAndSignIfNeeded(context, SignTrigger.LAUNCH)
-                }
-            }
-        }
-    }
-
     val lifecycleOwner = LocalLifecycleOwner.current
     val rootView = LocalView.current
     val coroutineScope = rememberCoroutineScope()
@@ -554,18 +540,6 @@ fun App(webChromeClient: WebChromeClient) {
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                 coroutineScope.launch(Dispatchers.IO) {
                     AccountSyncManager.syncCookieAndCheckSign(context, "APP_RESUME")
-
-                    if (isFirstResume) {
-                        isFirstResume = false
-                    } else {
-                        if (GlobalData.isAutoSignInEnabled.value && AutoSignManager.needsSignIn(
-                                SignTrigger.RESUME
-                            )
-                        ) {
-                            delay(3000L)
-                            AutoSignManager.checkAndSignIfNeeded(context, SignTrigger.RESUME)
-                        }
-                    }
                 }
             }
         }

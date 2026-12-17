@@ -133,7 +133,33 @@ class FavoriteVM(private val applicationContext: Context) : ViewModel() {
     var currentCategory: Int = -1
         private set
     var lastPauseTime = 0L
-    var isFavoritePageVisible = false
+    private var favoritePageVisible = false
+
+    fun setFavoritePageVisible(visible: Boolean) {
+        favoritePageVisible = visible
+        if (visible) {
+            viewModelScope.launch {
+                val snapshot = stateMutex.withLock { allFavorites }
+                startClassificationQueue(snapshot)
+            }
+        } else {
+            classificationQueueJob?.cancel()
+        }
+    }
+
+    private fun startClassificationQueue(fullList: List<Favorite>) {
+        classificationQueueJob?.cancel()
+        if (!favoritePageVisible) return
+        val uncategorized = fullList.filter { getStoredFavoriteType(it) == 0 }
+        if (uncategorized.isEmpty()) return
+        classificationQueueJob = viewModelScope.launch {
+            uncategorized.forEach { favorite ->
+                if (!favoritePageVisible) return@launch
+                probeFavoriteTypeInBackground(favorite)
+                delay(300L)
+            }
+        }
+    }
 
     // 本地缓存工具
     private val localCache by lazy { LocalCacheUtil.getInstance(applicationContext) }
@@ -150,14 +176,10 @@ class FavoriteVM(private val applicationContext: Context) : ViewModel() {
                         allFavorites = fullList
                         updateUiList()
                     }
-                    classificationQueueJob?.cancel()
-                    classificationQueueJob = viewModelScope.launch {
-                        fullList
-                            .filter { getStoredFavoriteType(it) == 0 }
-                            .forEach { favorite ->
-                                probeFavoriteTypeInBackground(favorite)
-                                delay(300L)
-                            }
+                    if (favoritePageVisible) {
+                        startClassificationQueue(fullList)
+                    } else {
+                        classificationQueueJob?.cancel()
                     }
                     refreshCacheInfo(localCache.index.value)
                     val titleMap = fullList.associate {
@@ -650,7 +672,7 @@ class FavoriteVM(private val applicationContext: Context) : ViewModel() {
                         val isLoggedIn = !variables.getString("auth").isNullOrBlank()
 
                         if (!isLoggedIn) {
-                            if (isFavoritePageVisible) {
+                            if (favoritePageVisible) {
                                 withContext(Dispatchers.Main) {
                                     YamiboToast.show(
                                         context = applicationContext,
@@ -666,7 +688,7 @@ class FavoriteVM(private val applicationContext: Context) : ViewModel() {
                         val count = variables.getString("count")?.toIntOrNull() ?: -1
                         if (count == 0) {
                             FavoriteUtil.cleanupDeletedFavoritesSuspend(emptyList())
-                        } else if (isFavoritePageVisible) {
+                        } else if (favoritePageVisible) {
                             withContext(Dispatchers.Main) {
                                 YamiboToast.show(
                                     context = applicationContext,

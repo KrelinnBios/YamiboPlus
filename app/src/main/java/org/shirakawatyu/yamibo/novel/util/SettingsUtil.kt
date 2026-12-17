@@ -25,7 +25,6 @@ class SettingsUtil {
     companion object {
         private val key = stringPreferencesKey("settings")
         private val customDnsKey = stringPreferencesKey("custom_dns_mode")
-        private val autoSignInKey = stringPreferencesKey("auto_sign_in")
         private val autoVersionUpdateKey = stringPreferencesKey("auto_version_update")
         private val autoClearCacheKey = stringPreferencesKey("auto_clear_cache")
         private val dnsEnabledKey = stringPreferencesKey("dns_optimization_enabled")
@@ -91,17 +90,6 @@ class SettingsUtil {
         }
         fun saveCustomDnsMode(isEnabled: Boolean) {
             DataStoreUtil.addData(isEnabled.toString(), customDnsKey)
-        }
-        fun saveAutoSignInMode(isEnabled: Boolean) {
-            DataStoreUtil.addData(isEnabled.toString(), autoSignInKey)
-        }
-
-        fun getAutoSignInMode(callback: (Boolean) -> Unit) {
-            DataStoreUtil.getData(autoSignInKey, callback = {
-                callback(it.toBooleanStrictOrNull() ?: true)
-            }, onNull = {
-                callback(true)
-            })
         }
         fun saveAutoClearCacheMode(isEnabled: Boolean) {
             DataStoreUtil.addData(isEnabled.toString(), autoClearCacheKey)

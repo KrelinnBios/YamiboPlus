@@ -11,9 +11,10 @@ class ForumStateTest {
         val board = ForumBoard("30", "中文百合漫画区")
         val subforum = ForumBoard("37", "百合漫画图源区")
         val categories = listOf(ForumCategory("1", "漫画", listOf(board)))
-        val initial = ForumState(categories = categories, sortBy = ForumSort.NEW)
+        val initial = ForumState(categories = categories, sortBy = ForumSort.LAST_REPLY)
         val filtered = initial.copy(
-            selectedForum = board, filterType = "8", availableTypes = mapOf("8" to "分类"),
+            selectedForum = board, sortBy = ForumSort.精华, filterType = "8",
+            availableTypes = mapOf("8" to "分类"),
             page = 3, totalPages = 8, hasMore = true, isLoading = true, error = "加载失败"
         )
         assertEquals(initial, filtered.forBoard(null))

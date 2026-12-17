@@ -195,9 +195,9 @@ fun FavoritePage(
         }
     }
     DisposableEffect(Unit) {
-        favoriteVM.isFavoritePageVisible = true
+        favoriteVM.setFavoritePageVisible(true)
         onDispose {
-            favoriteVM.isFavoritePageVisible = false
+            favoriteVM.setFavoritePageVisible(false)
             YamiboToast.dismiss(FAVORITE_REFRESH_TOAST_KEY)
         }
     }
@@ -449,6 +449,25 @@ fun FavoritePage(
     var isSearchBarExpanded by rememberSaveable { mutableStateOf(false) }
     val isSearching = searchQuery.isNotBlank()
 
+    LaunchedEffect(bottomNavBarVM, lazyListState) {
+        bottomNavBarVM.categoryHomeEvent.collect { index ->
+            if (index == 1) {
+                searchQuery = ""
+                isSearchBarExpanded = false
+                lazyListState.animateScrollToItem(0)
+            }
+        }
+    }
+    LaunchedEffect(bottomNavBarVM) {
+        bottomNavBarVM.refreshEvent.collect { index ->
+            if (index == 1) {
+                isManualRefreshSession = true
+                pendingNewFavoriteCount = 0
+                favoriteVM.refreshList(showLoading = true, isSmartSync = false)
+                pendingBatchCheck = true
+            }
+        }
+    }
     LaunchedEffect(bottomNavBarVM, lazyListState) {
         bottomNavBarVM.goHomeEvent.collect { route ->
             if (route == "FavoritePage") {
@@ -886,15 +905,13 @@ fun FavoritePage(
             state = pullState,
             modifier = Modifier.weight(1f),
             indicator = {
-                if (!isRefreshing) {
-                    PullToRefreshDefaults.Indicator(
-                        state = pullState,
-                        isRefreshing = false,
-                        modifier = Modifier.align(Alignment.TopCenter),
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
+                PullToRefreshDefaults.Indicator(
+                    state = pullState,
+                    isRefreshing = isRefreshing,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    color = MaterialTheme.colorScheme.primary
+                )
             }
         ) {
 

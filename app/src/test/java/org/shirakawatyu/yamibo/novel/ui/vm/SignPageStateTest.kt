@@ -2,9 +2,11 @@ package org.shirakawatyu.yamibo.novel.ui.vm
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.shirakawatyu.yamibo.novel.parser.SignPageParser
+import org.shirakawatyu.yamibo.novel.repository.SignRepository
 
 class SignPageStateTest {
     @Test
@@ -39,5 +41,28 @@ class SignPageStateTest {
         val refreshed = state.copy(signedDates = state.signedDates + 20261201)
         assertTrue(refreshed.signedToday)
         assertTrue(refreshed.calendar().filterNotNull().single { it.today }.signed)
+    }
+
+    @Test
+    fun streakCountsFromTodayOrYesterdayAcrossMonthBoundary() {
+        val signed = setOf(20260227, 20260228, 20260301)
+        assertEquals(3, computeSignStreak(signed, today = 20260301))
+        assertEquals(3, computeSignStreak(signed, today = 20260302))
+        assertEquals(0, computeSignStreak(signed, today = 20260303))
+        assertEquals(4, SignPageState(today = 20260302, signedDates = signed + 20260302).streakDays)
+    }
+
+    @Test
+    fun capturedSignDetailsAreIsolatedByAccount() {
+        SignRepository.clearCapturedDetails()
+        val dataA = SignPageParser.parse("""
+            <table id="tablehead"><tr><th>2026年12月</th></tr></table>
+            <table id="tablebody"><tr><td><div class="day">18</div></td></tr></table>
+            <div id="tblist"><div class="hui-media-content"><a href="home.php?mod=space&uid=9">坛友A</a></div></div>
+        """)
+        SignRepository.rememberCapturedDetails(1001, dataA)
+        assertEquals("坛友A", SignRepository.getCapturedDetails(1001)?.records?.single()?.username)
+        assertNull(SignRepository.getCapturedDetails(1002))
+        SignRepository.clearCapturedDetails()
     }
 }

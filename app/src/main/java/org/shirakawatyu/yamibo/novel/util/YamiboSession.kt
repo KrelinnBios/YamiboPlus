@@ -98,7 +98,7 @@ object YamiboSession {
         }
     }
 
-    fun storeSetCookies(url: String, setCookieHeaders: List<String>) {
+    fun storeSetCookies(url: String, setCookieHeaders: List<String>, flush: Boolean = true) {
         if (setCookieHeaders.isEmpty()) return
         runCatching {
             CookieManager.getInstance().apply {
@@ -107,7 +107,7 @@ object YamiboSession {
                     setCookie(url, header)
                     setCookie(FORUM_ROOT, header)
                 }
-                flush()
+                if (flush) flush()
             }
         }
     }

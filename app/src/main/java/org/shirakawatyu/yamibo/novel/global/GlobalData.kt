@@ -44,7 +44,6 @@ class GlobalData {
         var tempHtml: String = ""
         var tempTitle: String = ""
 
-        val isAutoSignInEnabled = mutableStateOf(true)
         val webProgress = MutableStateFlow(0)
         val homePageRoute = MutableStateFlow("BBSPage")
         val isDarkMode = YamiboThemeStateHolder.isDarkMode

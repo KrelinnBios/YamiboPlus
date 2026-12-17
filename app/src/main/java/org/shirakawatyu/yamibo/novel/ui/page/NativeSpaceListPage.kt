@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -115,6 +117,7 @@ import org.shirakawatyu.yamibo.novel.ui.vm.SpaceListVM
 import org.shirakawatyu.yamibo.novel.ui.vm.BottomNavBarVM
 import org.shirakawatyu.yamibo.novel.ui.widget.ObserveBottomBarLazyListScroll
 import org.shirakawatyu.yamibo.novel.ui.widget.YamiboToast
+import org.shirakawatyu.yamibo.novel.util.localizedUiText
 
 @Composable
 fun SpaceAvatar(
@@ -231,7 +234,14 @@ fun NativeSpaceListPage(
     } else {
         null
     }
-    bottomNavBarVM?.let { ObserveBottomBarLazyListScroll(listState, it) }
+    bottomNavBarVM?.let { navVM ->
+        ObserveBottomBarLazyListScroll(listState, navVM)
+        LaunchedEffect(navVM, currentRequest) {
+            navVM.refreshEvent.collect { index ->
+                if (index == 3) viewModel.load(currentRequest, refresh = true)
+            }
+        }
+    }
     val refreshing = state.isLoading && state.items.isNotEmpty()
     val systemNavigationPadding = WindowInsets.navigationBars
         .asPaddingValues()
@@ -279,11 +289,11 @@ fun NativeSpaceListPage(
                 }
                 Text(
                     text = if (blogManageMode) {
-                        "管理日志 (" + selectedBlogIds.size + ")"
+                        "${localizedUiText("管理日志")} (${selectedBlogIds.size})"
                     } else if (useSelectedTabAsTitle) {
-                        tabs[selectedTab.coerceIn(tabs.indices)].label
+                        localizedUiText(tabs[selectedTab.coerceIn(tabs.indices)].label)
                     } else {
-                        title
+                        localizedUiText(title)
                     },
                     color = headerContent,
                     fontSize = 18.sp,
@@ -336,39 +346,82 @@ fun NativeSpaceListPage(
                 }
             )
         }
-        if (!blogManageMode && showCategories && baseState.categories.isNotEmpty()) {
-            Row(
+        val hasCategoryRow = !blogManageMode && showCategories && baseState.categories.isNotEmpty()
+        val hasFriendFilterRow = !blogManageMode && showCategories &&
+            baseRequest.kind == SpacePageKind.BLOG && baseRequest.view == "we" &&
+            baseState.friendFilters.isNotEmpty()
+        val hasFilterSection = hasCategoryRow || hasFriendFilterRow
+        if (hasFilterSection) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(top = 10.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                SpaceCategoryChip(
-                    name = "全部",
-                    selected = selectedCategoryId.isBlank(),
-                    onClick = { selectedCategoryId = "" }
-                )
-                baseState.categories.forEach { category ->
-                    SpaceCategoryChip(
-                        name = category.name,
-                        selected = selectedCategoryId == category.id,
-                        onClick = { selectedCategoryId = category.id }
+                if (hasCategoryRow) {
+                    val selectedCategoryIndex = remember(selectedCategoryId, baseState.categories) {
+                        if (selectedCategoryId.isBlank()) 0
+                        else {
+                            val idx = baseState.categories.indexOfFirst { it.id == selectedCategoryId }
+                            if (idx >= 0) idx + 1 else 0
+                        }
+                    }
+                    val categoryRowState = rememberCenteredLazyListState(
+                        selectedIndex = selectedCategoryIndex,
+                        itemCount = baseState.categories.size + 1,
+                        resetKey = selectedTab
                     )
+                    LazyRow(
+                        state = categoryRowState,
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        item("cat-all") {
+                            SpaceCategoryChip(
+                                name = localizedUiText("全部"),
+                                selected = selectedCategoryId.isBlank(),
+                                onClick = { selectedCategoryId = "" }
+                            )
+                        }
+                        items(baseState.categories, key = { "cat-${it.id}" }) { category ->
+                            SpaceCategoryChip(
+                                name = category.name,
+                                selected = selectedCategoryId == category.id,
+                                onClick = { selectedCategoryId = category.id }
+                            )
+                        }
+                    }
                 }
-            }
-        }
-        if (!blogManageMode && showCategories && baseRequest.kind == SpacePageKind.BLOG && baseRequest.view == "we" &&
-            baseState.friendFilters.isNotEmpty()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 10.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                SpaceCategoryChip("全部好友", selectedFriendUid.isBlank()) { selectedFriendUid = "" }
-                baseState.friendFilters.forEach { friend ->
-                    SpaceCategoryChip(friend.name, selectedFriendUid == friend.uid) {
-                        selectedFriendUid = friend.uid
+                if (hasFriendFilterRow) {
+                    val selectedFriendIndex = remember(selectedFriendUid, baseState.friendFilters) {
+                        if (selectedFriendUid.isBlank()) 0
+                        else {
+                            val idx = baseState.friendFilters.indexOfFirst { it.uid == selectedFriendUid }
+                            if (idx >= 0) idx + 1 else 0
+                        }
+                    }
+                    val friendRowState = rememberCenteredLazyListState(
+                        selectedIndex = selectedFriendIndex,
+                        itemCount = baseState.friendFilters.size + 1,
+                        resetKey = selectedTab
+                    )
+                    LazyRow(
+                        state = friendRowState,
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        item("friend-all") {
+                            SpaceCategoryChip(localizedUiText("全部好友"), selectedFriendUid.isBlank()) {
+                                selectedFriendUid = ""
+                            }
+                        }
+                        items(baseState.friendFilters, key = { "friend-${it.uid}" }) { friend ->
+                            SpaceCategoryChip(friend.name, selectedFriendUid == friend.uid) {
+                                selectedFriendUid = friend.uid
+                            }
+                        }
                     }
                 }
             }
@@ -435,7 +488,7 @@ fun NativeSpaceListPage(
                         }
                     ) {
                         val shouldGroupThreads = currentRequest.kind == SpacePageKind.USER_THREAD &&
-                            currentRequest.type == "reply"
+                            (currentRequest.type == "reply" || currentRequest.type == "postcomment")
                         val friendColumns = if (LocalConfiguration.current.screenWidthDp >= 600) 3 else 2
                         val displayItems = remember(state.items, shouldGroupThreads, currentRequest.kind, friendColumns) {
                             when {
@@ -452,11 +505,12 @@ fun NativeSpaceListPage(
                         LazyColumn(
                             state = listState,
                             modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                             contentPadding = PaddingValues(
                                 start = 12.dp,
                                 end = 12.dp,
-                                top = 8.dp,
-                                bottom = if (blogManageMode) 96.dp else 24.dp
+                                top = if (hasFilterSection) 0.dp else 10.dp,
+                                bottom = if (blogManageMode) 96.dp else 20.dp
                             )
                         ) {
                         itemsIndexed(displayItems, key = { index, displayItem ->
@@ -860,7 +914,6 @@ private fun ItemCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp)
             .let { if (onClick != null) it.clickable(onClick = onClick) else it },
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -980,9 +1033,7 @@ private fun FriendGridRow(
     onItemClick: (SpaceListItem.Friend) -> Unit
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items.forEach { item ->
@@ -1046,7 +1097,7 @@ private fun FriendGridCard(
 
 @Composable
 private fun FriendItemRow(item: SpaceListItem.Friend, onClick: () -> Unit) {
-    FriendGridCard(item = item, onClick = onClick, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+    FriendGridCard(item = item, onClick = onClick, modifier = Modifier.fillMaxWidth())
 }
 
 @Composable
@@ -1057,9 +1108,7 @@ private fun DoingItemRow(
     onProfile: (String) -> Unit
 ) {
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),

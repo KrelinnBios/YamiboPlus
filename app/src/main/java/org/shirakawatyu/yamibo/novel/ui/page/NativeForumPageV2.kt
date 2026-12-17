@@ -223,6 +223,7 @@ internal object ForumActionUrls {
         "$ORIGIN/forum.php?mod=topicadmin&action=stick&fid=$fid&tid=$tid&mobile=2"
     fun userSpace(uid: String, section: String) = when (section) {
         "reply" -> "$ORIGIN/home.php?mod=space&uid=$uid&do=thread&view=me&type=reply&mobile=no"
+        "postcomment" -> "$ORIGIN/home.php?mod=space&uid=$uid&do=thread&view=me&type=postcomment&mobile=no"
         "thread" -> "$ORIGIN/home.php?mod=space&uid=$uid&do=thread&view=me&mobile=no"
         else -> "$ORIGIN/home.php?mod=space&uid=$uid&do=$section&view=me&mobile=no"
     }
@@ -300,6 +301,13 @@ fun NativeForumPageV2(
             if (index == 2) {
                 forumVM.showForumIndex()
                 listState.animateScrollToItem(0)
+            }
+        }
+    }
+    LaunchedEffect(bottomNavBarVM) {
+        bottomNavBarVM.refreshEvent.collect { index ->
+            if (index == 2) {
+                forumVM.refresh()
             }
         }
     }
@@ -418,7 +426,7 @@ private fun ForumTopBarV2(
     Surface(color = headerColor, contentColor = contentColor) {
         Row(
             Modifier.fillMaxWidth().statusBarsPadding()
-                .height(if (showLogo) 56.dp else 74.dp)
+                .height(56.dp)
                 .padding(start = if (showLogo) logoStartPadding else 6.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -458,10 +466,10 @@ private fun ForumTopBarV2(
                         Column(
                             modifier = Modifier.width(76.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Text(forumText(20027, 39064) + f.threadCount, color = contentColor, fontSize = 13.sp, maxLines = 1)
-                            Text(forumText(20170, 26085) + f.todayPostCount, color = contentColor, fontSize = 13.sp, maxLines = 1)
+                            Text(forumText(20027, 39064) + f.threadCount, color = contentColor, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1)
+                            Text(forumText(20170, 26085) + f.todayPostCount, color = contentColor, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1)
                         }
                         // 相邻搜索/发布图标的可见间距为 24dp；排名两侧保持同样留白。
                         Spacer(Modifier.width(24.dp))
@@ -726,6 +734,37 @@ private fun forumBoardIconRes(forum: ForumBoard): Int {
 }
 
 @Composable
+internal fun rememberCenteredLazyListState(
+    selectedIndex: Int,
+    itemCount: Int,
+    resetKey: Any? = Unit
+): androidx.compose.foundation.lazy.LazyListState {
+    val listState = rememberLazyListState()
+    LaunchedEffect(resetKey, selectedIndex, itemCount) {
+        if (itemCount <= 0) return@LaunchedEffect
+        val target = selectedIndex.coerceIn(0, itemCount - 1)
+        if (target == 0) {
+            listState.animateScrollToItem(0)
+            return@LaunchedEffect
+        }
+        val info = listState.layoutInfo
+        if (info.viewportEndOffset == info.viewportStartOffset ||
+            info.visibleItemsInfo.none { it.index == target }
+        ) {
+            listState.scrollToItem(target)
+        }
+        val updated = listState.layoutInfo
+        val viewportWidth = updated.viewportEndOffset - updated.viewportStartOffset
+        val itemSize = updated.visibleItemsInfo.firstOrNull { it.index == target }?.size ?: 0
+        val centerOffset = if (viewportWidth > 0 && itemSize > 0) {
+            -((viewportWidth - itemSize) / 2).coerceAtLeast(0)
+        } else 0
+        listState.animateScrollToItem(target, centerOffset)
+    }
+    return listState
+}
+
+@Composable
 private fun ForumBoardIconV2(forum: ForumBoard, size: Dp, cornerRadius: Dp) {
     Image(
         painter = painterResource(forumBoardIconRes(forum)),
@@ -760,6 +799,25 @@ private fun ForumThreadListV2(
     val regular = groupedThreads.regular
     val forum = state.selectedForum
     val availableTypes = state.availableTypes
+    val sortListState = rememberCenteredLazyListState(
+        selectedIndex = ForumSort.entries.indexOf(state.sortBy).coerceAtLeast(0),
+        itemCount = ForumSort.entries.size,
+        resetKey = forum?.id
+    )
+    val typeEntries = remember(availableTypes) { availableTypes.entries.toList() }
+    val selectedTypeIndex = remember(state.filterType, typeEntries) {
+        val id = state.filterType
+        if (id == null) 0
+        else {
+            val idx = typeEntries.indexOfFirst { it.key == id }
+            if (idx >= 0) idx + 1 else 0
+        }
+    }
+    val typeListState = rememberCenteredLazyListState(
+        selectedIndex = selectedTypeIndex,
+        itemCount = if (typeEntries.isEmpty()) 0 else typeEntries.size + 1,
+        resetKey = forum?.id
+    )
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(12.dp),
@@ -771,75 +829,76 @@ private fun ForumThreadListV2(
                     ForumHeadImageV2(forum = f, imageUrl = imageUrl)
                 }
             }
-            if (f.subforums.isNotEmpty()) {
-                item("subforums") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = localizedUiText("子板块"),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        LazyRow(
-                            modifier = Modifier.weight(1f),
+            item("forum-filters", contentType = "forum-filters") {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (f.subforums.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(f.subforums, key = { "subforum-${it.id}" }) { sub ->
-                                FilterChip(
-                                    selected = false,
-                                    onClick = { onForumClick(sub) },
-                                    label = {
-                                        Text(if (sub.threadCount > 0) "${sub.name} · ${sub.threadCount} ${localizedUiText("主题")}" else sub.name)
-                                    }
-                                )
+                            Text(
+                                text = localizedUiText("子板块"),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            LazyRow(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(f.subforums, key = { "subforum-${it.id}" }) { sub ->
+                                    FilterChip(
+                                        selected = false,
+                                        onClick = { onForumClick(sub) },
+                                        label = {
+                                            Text(if (sub.threadCount > 0) "${sub.name} · ${sub.threadCount} ${localizedUiText("主题")}" else sub.name)
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
-                }
-            }
-            item("sort-bar") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(ForumSort.entries, key = { "sort-${it.name}" }) { sort ->
-                        FilterChip(
-                            selected = state.sortBy == sort,
-                            onClick = { onSortChange(sort) },
-                            label = { Text(localizedUiText(sort.label)) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                            )
-                        )
-                    }
-                }
-            }
-            if (availableTypes.isNotEmpty()) {
-                item("type-filter") {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        item("type-all") {
+                    LazyRow(state = sortListState, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(ForumSort.entries, key = { "sort-${it.name}" }) { sort ->
                             FilterChip(
-                                selected = state.filterType == null,
-                                onClick = { onFilterChange(null) },
-                                label = { Text(localizedUiText("全部")) },
+                                selected = state.sortBy == sort,
+                                onClick = { onSortChange(sort) },
+                                label = { Text(localizedUiText(sort.label)) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = MaterialTheme.colorScheme.primary,
                                     selectedLabelColor = MaterialTheme.colorScheme.onPrimary
                                 )
                             )
                         }
-                        items(availableTypes.entries.toList(), key = { "type-${it.key}" }) { (typeId, typeName) ->
-                            FilterChip(
-                                selected = state.filterType == typeId,
-                                onClick = { onFilterChange(typeId) },
-                                label = { Text(typeName) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                    }
+                    if (typeEntries.isNotEmpty()) {
+                        LazyRow(state = typeListState, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            item("type-all") {
+                                FilterChip(
+                                    selected = state.filterType == null,
+                                    onClick = { onFilterChange(null) },
+                                    label = { Text(localizedUiText("全部")) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                    )
                                 )
-                            )
+                            }
+                            items(typeEntries, key = { "type-${it.key}" }) { (typeId, typeName) ->
+                                FilterChip(
+                                    selected = state.filterType == typeId,
+                                    onClick = { onFilterChange(typeId) },
+                                    label = { Text(typeName) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                )
+                            }
                         }
                     }
                 }
@@ -1248,6 +1307,11 @@ fun NativeThreadPageV2(
             if (index == 2) listState.animateScrollToItem(0)
         }
     }
+    LaunchedEffect(bottomNavBarVM) {
+        bottomNavBarVM.refreshEvent.collect { index ->
+            if (index == 2) vm.refresh()
+        }
+    }
 
     // 点击帖子图片：漫画帖直接唤起原生漫画阅读器，普通帖打开原生图片预览
     fun openPostImage(post: ForumPost, url: String) {
@@ -1295,7 +1359,7 @@ fun NativeThreadPageV2(
                 ?.takeIf(String::isNotBlank)
                 ?.takeUnless { it.startsWith("[") && it.endsWith("]") }
                 ?: forumName?.takeIf(String::isNotBlank)
-                ?: "论坛",
+                ?: localizedUiText("论坛"),
             headerColor = componentColors.topBarContainer,
             contentColor = componentColors.topBarContent,
             onBack = onBack
@@ -2031,7 +2095,7 @@ private fun ForumPostRatingV2(
             }
             if (summary.ratings.isNotEmpty()) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                summary.ratings.take(5).forEach { rating ->
+                previewForumItems(summary.ratings, RATINGS_PREVIEW_LIMIT).forEach { rating ->
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.Top
@@ -2065,7 +2129,7 @@ private fun ForumPostRatingV2(
                         )
                     }
                 }
-if (summary.ratings.size > 5) {
+                if (summary.ratings.size > RATINGS_PREVIEW_LIMIT) {
                     Text(
                         text = localizedUiText("查看全部评分"),
                         modifier = Modifier
@@ -2083,7 +2147,7 @@ if (summary.ratings.size > 5) {
 }
 
 /**
- * 点评行内展示：默认 5 条，超出后点击“查看更多点评”直接在卡片内展开剩余，
+ * 点评行内展示：默认 3 条，超出后点击“查看更多点评”直接在卡片内展开剩余，
  * 再次点击收起。展开/收起带 animateContentSize 平滑过渡；展开前展示短暂
  * 加载状态。布局贴近现有卡片风格，不依赖弹窗。
  */
@@ -2092,12 +2156,8 @@ private fun ForumCommentsV2(comments: List<ForumComment>) {
     var expanded by remember(comments) { mutableStateOf(false) }
     var loadingMore by remember(comments) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val visible = if (expanded || comments.size <= COMMENTS_PREVIEW_LIMIT) {
-        comments
-    } else {
-        comments.take(COMMENTS_PREVIEW_LIMIT)
-    }
-    val hidden = comments.size - visible.size
+    val visible = previewForumItems(comments, COMMENTS_PREVIEW_LIMIT, expanded)
+    val hasMore = comments.size > COMMENTS_PREVIEW_LIMIT
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(10.dp),
@@ -2115,7 +2175,7 @@ private fun ForumCommentsV2(comments: List<ForumComment>) {
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.weight(1f))
-                if (hidden > 0) {
+                if (hasMore) {
                     Row(
                         modifier = Modifier.clickable(
                             enabled = !loadingMore
@@ -2141,13 +2201,13 @@ private fun ForumCommentsV2(comments: List<ForumComment>) {
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = "正在加载更多点评…",
+                                text = localizedUiText("正在加载更多点评…"),
                                 color = MaterialTheme.colorScheme.primary,
                                 style = MaterialTheme.typography.labelMedium
                             )
                         } else {
                             Text(
-                                text = if (expanded) "收起" else "查看更多点评",
+                                text = localizedUiText(if (expanded) "收起" else "查看更多点评"),
                                 color = MaterialTheme.colorScheme.primary,
                                 style = MaterialTheme.typography.labelMedium
                             )
@@ -2188,20 +2248,18 @@ private fun ForumCommentsV2(comments: List<ForumComment>) {
                     }
                 }
             }
-            if (hidden > 0 && expanded) {
-                Text(
-                    text = "— 查看全部 ${comments.size} 条点评 —",
-                    modifier = Modifier.fillMaxWidth(),
-                    textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelSmall
-                )
-            }
         }
     }
 }
 
-private const val COMMENTS_PREVIEW_LIMIT = 5
+internal const val RATINGS_PREVIEW_LIMIT = 3
+internal const val COMMENTS_PREVIEW_LIMIT = 3
+
+internal fun <T> previewForumItems(
+    items: List<T>,
+    limit: Int,
+    expanded: Boolean = false
+): List<T> = if (expanded || items.size <= limit) items else items.take(limit)
 
 @Composable
 private fun ForumPostContentV2(

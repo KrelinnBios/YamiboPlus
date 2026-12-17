@@ -2,13 +2,16 @@ package org.shirakawatyu.yamibo.novel.repository
 
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.Jsoup
 import org.jsoup.nodes.FormElement
@@ -22,12 +25,15 @@ import org.shirakawatyu.yamibo.novel.bean.space.BlogBatchOperation
 import org.shirakawatyu.yamibo.novel.bean.space.BlogDetail
 import org.shirakawatyu.yamibo.novel.bean.space.PrivateMessageConversation
 import org.shirakawatyu.yamibo.novel.global.GlobalData
+import org.shirakawatyu.yamibo.novel.util.network.ForumImageSessionPolicy
 import org.shirakawatyu.yamibo.novel.global.YamiboRetrofit
 import org.shirakawatyu.yamibo.novel.network.SpaceApi
 import org.shirakawatyu.yamibo.novel.parser.SpaceDesktopParser
 import org.shirakawatyu.yamibo.novel.parser.SpaceMobileParser
 import org.shirakawatyu.yamibo.novel.util.YamiboSession
 import org.shirakawatyu.yamibo.novel.util.AppErrorLog
+import org.shirakawatyu.yamibo.novel.util.blog.BlogReactionRemoteClient
+import org.shirakawatyu.yamibo.novel.util.blog.BlogReactionSnapshot
 
 private const val SPACE_PAGE_SIZE = 20
 
@@ -61,8 +67,75 @@ internal fun mergeUserReplyItems(
     )
 }
 
+class SpaceListPageCache internal constructor(
+    private val nowMillis: () -> Long = System::currentTimeMillis
+) {
+    internal constructor() : this(System::currentTimeMillis)
+    private data class Entry(
+        val kind: SpacePageKind,
+        val page: SpaceListPage,
+        val fetchedAtMillis: Long
+    )
+
+    private val entries = LinkedHashMap<String, Entry>()
+
+    private fun keyOf(accountKey: String, request: SpaceListRequest, page: Int): String =
+        "$accountKey|${request.kind}:${request.uid}:${request.view}:${request.type}:" +
+            "${request.categoryId}:${request.fuid}:${request.doId}:$page"
+
+    @Synchronized
+    fun get(accountKey: String, request: SpaceListRequest, page: Int): SpaceListPage? {
+        val key = keyOf(accountKey, request, page)
+        val entry = entries[key] ?: return null
+        if (nowMillis() - entry.fetchedAtMillis > CACHE_TTL_MILLIS) {
+            entries.remove(key)
+            return null
+        }
+        return entry.page
+    }
+
+    @Synchronized
+    fun put(accountKey: String, request: SpaceListRequest, page: Int, value: SpaceListPage) {
+        val key = keyOf(accountKey, request, page)
+        entries.remove(key)
+        entries[key] = Entry(request.kind, value, nowMillis())
+        while (entries.size > MAX_ENTRIES) {
+            val eldest = entries.entries.firstOrNull()?.key ?: break
+            entries.remove(eldest)
+        }
+    }
+
+    @Synchronized
+    fun invalidateKind(kind: SpacePageKind) {
+        entries.entries.removeAll { it.value.kind == kind }
+    }
+
+    @Synchronized
+    fun clear() {
+        entries.clear()
+    }
+
+    companion object {
+        val shared = SpaceListPageCache()
+        private const val CACHE_TTL_MILLIS = 120_000L
+        private const val MAX_ENTRIES = 24
+    }
+}
+
 class SpaceRepository(
-    private val api: SpaceApi = YamiboRetrofit.getInstance().create(SpaceApi::class.java)
+    private val api: SpaceApi = YamiboRetrofit.getInstance().create(SpaceApi::class.java),
+    private val listCache: SpaceListPageCache = SpaceListPageCache.shared,
+    private val accountKeyProvider: () -> String = { ForumImageSessionPolicy.accountCacheScope() },
+    private val rawHttpClientProvider: () -> OkHttpClient = { YamiboRetrofit.okHttpClient },
+    private val desktopCookieProvider: (String) -> String = { url ->
+        YamiboSession.desktopCookie(YamiboSession.cookieFor(url))
+    },
+    private val setCookieRecorder: (String, List<String>) -> Unit = { url, headers ->
+        YamiboSession.storeSetCookies(url, headers, flush = false)
+    },
+    private val postCookieRecorder: (String, List<String>) -> Unit = { url, headers ->
+        YamiboSession.storeSetCookies(url, headers, flush = true)
+    }
 ) {
     private val blogCategoryCache = ConcurrentHashMap<String, String>()
     private val userThreadTimeCache = ConcurrentHashMap<String, String>()
@@ -73,9 +146,29 @@ class SpaceRepository(
                 "(KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
     }
 
-    suspend fun getList(request: SpaceListRequest, page: Int): SpaceListPage {
-        if (request.kind == SpacePageKind.USER_THREAD && request.type == "reply") {
-            return getRepliesWithPostComments(request, ReplyCursor(replyPage = page, commentPage = page))
+    fun getCachedList(request: SpaceListRequest, page: Int = 1): SpaceListPage? {
+        val cached = listCache.get(accountKeyProvider(), request, page) ?: return null
+        return if (request.kind == SpacePageKind.USER_THREAD) {
+            cached.copy(items = applyCachedUserThreadTimes(cached.items))
+        } else cached
+    }
+
+    fun invalidateListCache(kind: SpacePageKind) {
+        listCache.invalidateKind(kind)
+    }
+
+    suspend fun getList(
+        request: SpaceListRequest,
+        page: Int,
+        forceRefresh: Boolean = false
+    ): SpaceListPage {
+        val accountKey = accountKeyProvider()
+        if (!forceRefresh) {
+            listCache.get(accountKey, request, page)?.let { cached ->
+                return if (request.kind == SpacePageKind.USER_THREAD) {
+                    cached.copy(items = applyCachedUserThreadTimes(cached.items))
+                } else cached
+            }
         }
         val html = when (request.kind) {
             SpacePageKind.PRIVATE_MESSAGE -> api.getSpacePage(
@@ -121,7 +214,12 @@ class SpaceRepository(
                 perPage = SPACE_PAGE_SIZE
             ).string()
         }
-        val result = SpaceDesktopParser.parseListPage(request.kind, html)
+        val parsed = withContext(Dispatchers.Default) {
+            SpaceDesktopParser.parseListPage(request.kind, html)
+        }
+        val result = if (request.kind == SpacePageKind.USER_THREAD) {
+            parsed.copy(items = applyCachedUserThreadTimes(parsed.items))
+        } else parsed
         if (result.items.isEmpty()) {
             if (SpaceMobileParser.isLoginRequired(html)) {
                 throw IllegalStateException("需要登录后才能查看此页面")
@@ -132,6 +230,8 @@ class SpaceRepository(
             AppErrorLog.record(
                 "空间页解析为空 kind=${request.kind} view=${request.view} page=$page"
             )
+        } else if (accountKey == accountKeyProvider()) {
+            listCache.put(accountKey, request, page, result)
         }
         return result
     }
@@ -191,7 +291,7 @@ class SpaceRepository(
         )
     }
 
-    private suspend fun enrichMissingUserThreadTimes(
+    suspend fun enrichMissingUserThreadTimes(
         items: List<SpaceListItem>
     ): List<SpaceListItem> = coroutineScope {
         val threads = items.filterIsInstance<SpaceListItem.UserThread>()
@@ -202,7 +302,7 @@ class SpaceRepository(
                     userThreadTimeCache["${thread.postId}:${thread.replyExcerpt}"] == null
             }
             .groupBy { thread -> "${thread.tid}:${thread.postId}" }
-        val semaphore = Semaphore(2)
+        val semaphore = Semaphore(1)
         unresolvedGroups.values.map { group ->
             async {
                 val target = group.first()
@@ -228,17 +328,25 @@ class SpaceRepository(
             }
         }.awaitAll()
 
+        applyCachedUserThreadTimes(items)
+    }
+
+    private fun applyCachedUserThreadTimes(items: List<SpaceListItem>): List<SpaceListItem> =
         items.map { item ->
             val thread = item as? SpaceListItem.UserThread ?: return@map item
             if (thread.time.isNotBlank()) return@map thread
             val cacheKey = "${thread.postId}:${thread.replyExcerpt}"
             thread.copy(time = userThreadTimeCache[cacheKey].orEmpty())
         }
-    }
 
     suspend fun getListByUrl(request: SpaceListRequest, url: String): SpaceListPage {
         val html = api.getPageByUrl(url).string()
-        val result = SpaceDesktopParser.parseListPage(request.kind, html)
+        val parsed = withContext(Dispatchers.Default) {
+            SpaceDesktopParser.parseListPage(request.kind, html)
+        }
+        val result = if (request.kind == SpacePageKind.USER_THREAD) {
+            parsed.copy(items = applyCachedUserThreadTimes(parsed.items))
+        } else parsed
         if (result.items.isEmpty()) {
             if (SpaceMobileParser.isLoginRequired(html)) {
                 throw IllegalStateException("需要登录后才能查看此页面")
@@ -273,6 +381,7 @@ class SpaceRepository(
         fields["message"] = text
         fields.putIfAbsent("addsubmit", "true")
         verifyActionResponse(executeDesktopPost(form.action, fields, formPageUrl))
+        listCache.invalidateKind(SpacePageKind.DOING)
 
         val refreshedHtml = executeDesktopGet(referer, referer)
         if (SpaceMobileParser.isLoginRequired(refreshedHtml)) {
@@ -318,6 +427,7 @@ class SpaceRepository(
             "op=docomment" in lowerUrl -> fields.putIfAbsent("commentsubmit", "true")
         }
         verifyActionResponse(executeDesktopPost(desktopAjaxUrl(form.action), fields, referer))
+        listCache.invalidateKind(SpacePageKind.DOING)
 
         // 提交后必须绕过 Retrofit/HTTP 缓存重新抓取当前电脑版页面，否则 UI 会继续显示旧评论。
         val refreshedHtml = executeDesktopGet(referer, referer)
@@ -336,20 +446,27 @@ class SpaceRepository(
         append("&mobile=no")
     }
 
-    suspend fun getBlogDetail(url: String): BlogDetail {
+    suspend fun getBlogDetail(url: String): BlogDetail =
+        getBlogDetailWithReactions(url).first
+
+    internal suspend fun getBlogDetailWithReactions(url: String): Pair<BlogDetail, BlogReactionSnapshot?> {
         val desktopUrl = desktopUrl(url)
         val html = executeDesktopGet(desktopUrl, url)
         if (!html.contains("blog_article") && SpaceMobileParser.isLoginRequired(html)) {
             throw IllegalStateException("请先登录后再查看日志")
         }
-        return SpaceDesktopParser.parseBlogDetail(html, desktopUrl)
+        return withContext(Dispatchers.Default) {
+            val detail = SpaceDesktopParser.parseBlogDetail(html, desktopUrl)
+            val reactions = BlogReactionRemoteClient.parseSnapshot(html, desktopUrl)
+            detail to reactions
+        }
     }
 
     suspend fun performBlogBatchAction(
         items: List<SpaceListItem.Blog>,
         operation: BlogBatchOperation
     ): BlogBatchActionResult = coroutineScope {
-        val semaphore = Semaphore(2)
+        val semaphore = Semaphore(1)
         val results = items.distinctBy(SpaceListItem.Blog::blogId).map { item ->
             async {
                 semaphore.withPermit {
@@ -376,8 +493,12 @@ class SpaceRepository(
                 }
             }
         }.awaitAll()
+        val succeeded = results.count { it }
+        if (succeeded > 0) {
+            listCache.invalidateKind(SpacePageKind.BLOG)
+        }
         BlogBatchActionResult(
-            succeeded = results.count { it },
+            succeeded = succeeded,
             failed = results.count { !it }
         )
     }
@@ -397,6 +518,7 @@ class SpaceRepository(
         verifyActionResponse(
             executeDesktopPost(desktopAjaxUrl(form.action), fields, referer)
         )
+        listCache.invalidateKind(SpacePageKind.BLOG)
     }
 
     suspend fun submitBlogManagementAction(actionUrl: String, referer: String) {
@@ -419,6 +541,7 @@ class SpaceRepository(
         verifyActionResponse(
             executeDesktopPost(desktopAjaxUrl(form.action), fields, referer)
         )
+        listCache.invalidateKind(SpacePageKind.BLOG)
     }
 
     private fun updateBlogVisibility(
@@ -529,7 +652,7 @@ class SpaceRepository(
     }
 
     private fun executeDesktopGet(url: String, referer: String): String {
-        val cookie = YamiboSession.desktopCookie(YamiboSession.cookieFor(url))
+        val cookie = desktopCookieProvider(url)
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", DESKTOP_UA)
@@ -539,11 +662,11 @@ class SpaceRepository(
             .header("Pragma", "no-cache")
             .get()
             .build()
-        return YamiboRetrofit.okHttpClient.newCall(request).execute().use { response ->
+        return rawHttpClientProvider().newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 throw IllegalStateException("电脑版空间页面请求失败：HTTP ${response.code}")
             }
-            YamiboSession.storeSetCookies(
+            postCookieRecorder(
                 response.request.url.toString(),
                 response.headers("Set-Cookie")
             )
@@ -556,7 +679,7 @@ class SpaceRepository(
         fields: Map<String, String>,
         referer: String
     ): String {
-        val cookie = YamiboSession.desktopCookie(YamiboSession.cookieFor(url))
+        val cookie = desktopCookieProvider(url)
         val body = FormBody.Builder().apply {
             fields.forEach { (name, value) -> add(name, value) }
         }.build()
@@ -569,11 +692,11 @@ class SpaceRepository(
             .header("Pragma", "no-cache")
             .post(body)
             .build()
-        return YamiboRetrofit.okHttpClient.newCall(request).execute().use { response ->
+        return rawHttpClientProvider().newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 throw IllegalStateException("空间操作失败：HTTP ${response.code}")
             }
-            YamiboSession.storeSetCookies(
+            postCookieRecorder(
                 response.request.url.toString(),
                 response.headers("Set-Cookie")
             )
