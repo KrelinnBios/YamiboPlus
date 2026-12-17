@@ -230,10 +230,11 @@ fun MangaWebPage(
     fullscreenApi.onStateChange = { isFullscreen -> isFullscreenState.value = isFullscreen }
     fullscreenApi.onMangaActionDone = { autoOpenMangaMode = false }
     fullscreenApi.onCopyLink = { title, url ->
+        GlobalData.lastClipboardUrl =
+            org.shirakawatyu.yamibo.novel.util.YamiboPostLinkUtil.extractPostUrl(url) ?: url
         val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
         val clip = android.content.ClipData.newPlainText("yamibo_link", "$title\n$url")
         clipboard.setPrimaryClip(clip)
-        GlobalData.lastClipboardUrl = url
         YamiboToast.show(message = "已复制链接")
     }
 
@@ -246,6 +247,7 @@ fun MangaWebPage(
     val mangaWebView = remember {
         WebViewPool.acquire(context).apply {
             settings.apply {
+                userAgentString = android.webkit.WebSettings.getDefaultUserAgent(context)
                 loadWithOverviewMode = true
                 // 允许捏合缩放（与论坛主页 WebView 一致）：手机版模板自带 user-scalable=no，
                 // 行为不变；点「电脑版」切出的桌面页则可以缩放。
@@ -263,23 +265,6 @@ fun MangaWebPage(
             this.webChromeClient = webChromeClient
             YamiboWebViewClient.setupDownloadListener(this)
         }
-    }
-    val appTheme by GlobalData.appTheme.collectAsState()
-    val isDarkMode = appTheme.isDark
-    LaunchedEffect(appTheme) {
-        mangaWebView.setBackgroundColor(
-            appTheme.effectiveScheme(GlobalData.pureBlackMode.value).background.toArgb()
-        )
-        mangaWebView.evaluateJavascript(
-            PageJsScripts.getThemeSetJs(
-                isDarkMode,
-                GlobalData.darkModeTheme.value,
-                GlobalData.lightModeTheme.value,
-                GlobalData.appTheme.value,
-                pureBlack = GlobalData.pureBlackMode.value
-            ),
-            null
-        )
     }
 
     fun resumeMangaWebViewAfterChildPage() {
@@ -475,33 +460,6 @@ fun MangaWebPage(
                 val urlStr = request?.url?.toString() ?: ""
                 val accept = request?.requestHeaders?.get("Accept") ?: ""
 
-                if (request?.isForMainFrame == true &&
-                    request.method == "GET" &&
-                    PageJsScripts.shouldApplyWebTheme(GlobalData.appTheme.value) &&
-                    urlStr.contains("bbs.yamibo.com")
-                ) {
-                    val html = YamiboRetrofit.proxyHtmlForDarkMode(request)
-                    if (html != null) {
-                        val dm = context.resources.displayMetrics
-                        val widthPx = (view?.width ?: 0).takeIf { it > 0 } ?: dm.widthPixels
-                        val desktopFitScale = PageJsScripts.calculateDesktopFitScale(widthPx, dm.density)
-                        val modified = PageJsScripts.injectThemeCssIntoHtml(
-                            html,
-                            GlobalData.isDarkMode.value,
-                            GlobalData.darkModeTheme.value,
-                            GlobalData.lightModeTheme.value,
-                            desktopFitScale,
-                            appTheme = GlobalData.appTheme.value,
-                            pureBlack = GlobalData.pureBlackMode.value
-                        )
-                        return WebResourceResponse(
-                            "text/html",
-                            "utf-8",
-                            modified.byteInputStream(Charsets.UTF_8)
-                        )
-                    }
-                }
-
                 StaticAssetProxy.tryProxySafeStaticAsset(request)?.let { return it }
 
                 val isImage = accept.contains("image/", ignoreCase = true) ||
@@ -599,18 +557,6 @@ fun MangaWebPage(
                 super.onPageCommitVisible(view, commitUrl)
 
                 view?.evaluateJavascript(PageJsScripts.MANGA_BOOTSTRAP_JS, null)
-
-                if (PageJsScripts.shouldApplyWebTheme(GlobalData.appTheme.value)) {
-                    view?.evaluateJavascript(
-                        PageJsScripts.getThemeSetJs(
-                            GlobalData.isDarkMode.value,
-                            GlobalData.darkModeTheme.value,
-                            GlobalData.lightModeTheme.value,
-                            GlobalData.appTheme.value,
-                            pureBlack = GlobalData.pureBlackMode.value
-                        ), null
-                    )
-                }
 
                 if (isLoading) {
                     timeoutJob?.cancel()

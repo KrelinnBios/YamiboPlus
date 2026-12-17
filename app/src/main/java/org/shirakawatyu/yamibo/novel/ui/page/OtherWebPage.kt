@@ -222,6 +222,10 @@ fun OtherWebPage(
         showLoadError = false
         retryCount = 0
 
+        org.shirakawatyu.yamibo.novel.YamiboApplication.updateWebViewUserAgent(
+            context,
+            webView.settings.userAgentString
+        )
         CookieManager.getInstance().setCookie(loadUrl, GlobalData.currentCookie)
         CookieManager.getInstance().flush()
 
@@ -264,10 +268,11 @@ fun OtherWebPage(
     fullscreenApi.onStateChange = { isFullscreen -> isFullscreenState.value = isFullscreen }
     fullscreenApi.onMangaActionDone = { autoOpenMangaMode = false }
     fullscreenApi.onCopyLink = { title, url ->
+        GlobalData.lastClipboardUrl =
+            org.shirakawatyu.yamibo.novel.util.YamiboPostLinkUtil.extractPostUrl(url) ?: url
         val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
         val clip = android.content.ClipData.newPlainText("yamibo_link", "$title\n$url")
         clipboard.setPrimaryClip(clip)
-        GlobalData.lastClipboardUrl = url
         YamiboToast.show(message = "已复制链接")
     }
     val forumNavApi = remember {
@@ -283,6 +288,7 @@ fun OtherWebPage(
     val otherWebView = remember {
         WebViewPool.acquire(context).apply {
             settings.apply {
+                userAgentString = android.webkit.WebSettings.getDefaultUserAgent(context)
                 javaScriptEnabled = true
                 useWideViewPort = true
                 loadWithOverviewMode = true
@@ -337,21 +343,6 @@ fun OtherWebPage(
             }
             delay(500)
         }
-    }
-    LaunchedEffect(appTheme) {
-        otherWebView.setBackgroundColor(
-            appTheme.effectiveScheme(GlobalData.pureBlackMode.value).background.toArgb()
-        )
-        otherWebView.evaluateJavascript(
-            PageJsScripts.getThemeSetJs(
-                isDarkMode,
-                GlobalData.darkModeTheme.value,
-                GlobalData.lightModeTheme.value,
-                GlobalData.appTheme.value,
-                pureBlack = GlobalData.pureBlackMode.value
-            ),
-            null
-        )
     }
     LaunchedEffect(Unit) {
         try {
@@ -449,7 +440,9 @@ fun OtherWebPage(
     var isHistoryCleared by remember { mutableStateOf(false) }
 
     LaunchedEffect(otherWebView) {
-        otherWebView.webViewClient = object : YamiboWebViewClient() {
+        otherWebView.webViewClient = object : YamiboWebViewClient(
+            autoSignOnCapture = !returnsToNativeMineSignStatus
+        ) {
             val contentImageCount = AtomicInteger(0)
 
             override fun shouldOverrideUrlLoading(
@@ -492,34 +485,6 @@ fun OtherWebPage(
             ): WebResourceResponse? {
                 val urlStr = request?.url?.toString() ?: ""
                 val accept = request?.requestHeaders?.get("Accept") ?: ""
-
-                if (request?.isForMainFrame == true &&
-                    request.method == "GET" &&
-                    PageJsScripts.shouldApplyWebTheme(GlobalData.appTheme.value) &&
-                    urlStr.contains("bbs.yamibo.com") &&
-                    !returnsToNativeMineSignStatus
-                ) {
-                    val html = YamiboRetrofit.proxyHtmlForDarkMode(request)
-                    if (html != null) {
-                        val dm = context.resources.displayMetrics
-                        val widthPx = (view?.width ?: 0).takeIf { it > 0 } ?: dm.widthPixels
-                        val desktopFitScale = PageJsScripts.calculateDesktopFitScale(widthPx, dm.density)
-                        val modified = PageJsScripts.injectThemeCssIntoHtml(
-                            html,
-                            GlobalData.isDarkMode.value,
-                            GlobalData.darkModeTheme.value,
-                            GlobalData.lightModeTheme.value,
-                            desktopFitScale,
-                            appTheme = GlobalData.appTheme.value,
-                            pureBlack = GlobalData.pureBlackMode.value
-                        )
-                        return WebResourceResponse(
-                            "text/html",
-                            "utf-8",
-                            modified.byteInputStream(Charsets.UTF_8)
-                        )
-                    }
-                }
 
                 StaticAssetProxy.tryProxySafeStaticAsset(request)?.let { return it }
 
@@ -619,18 +584,6 @@ fun OtherWebPage(
 
                 view?.evaluateJavascript(PageJsScripts.OTHER_COMMIT_BOOTSTRAP_JS, null)
                 view?.evaluateJavascript(PageJsScripts.BBS_THREAD_NAVIGATION_JS, null)
-
-                if (PageJsScripts.shouldApplyWebTheme(GlobalData.appTheme.value)) {
-                    view?.evaluateJavascript(
-                        PageJsScripts.getThemeSetJs(
-                            GlobalData.isDarkMode.value,
-                            GlobalData.darkModeTheme.value,
-                            GlobalData.lightModeTheme.value,
-                            GlobalData.appTheme.value,
-                            pureBlack = GlobalData.pureBlackMode.value
-                        ), null
-                    )
-                }
 
                 if (isLoading) {
                     timeoutJob?.cancel()

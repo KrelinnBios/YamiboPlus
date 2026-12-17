@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -53,10 +54,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboTabRow
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -78,8 +78,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.buildAnnotatedString
@@ -94,6 +98,7 @@ import androidx.activity.ComponentActivity
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.size.Precision
 import org.shirakawatyu.yamibo.novel.bean.space.SpaceListItem
 import org.shirakawatyu.yamibo.novel.bean.space.ForumInlineImage
 import org.shirakawatyu.yamibo.novel.bean.space.BlogBatchOperation
@@ -116,22 +121,33 @@ fun SpaceAvatar(
     size: Int,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val sizePx = with(LocalDensity.current) { size.dp.roundToPx() }
+    val request = remember(context, url, sizePx) {
+        url?.takeIf(String::isNotBlank)?.let { target ->
+            ImageRequest.Builder(context)
+                .data(target)
+                .size(sizePx, sizePx)
+                .precision(Precision.INEXACT)
+                .crossfade(false)
+                .build()
+        }
+    }
     Surface(
         modifier = modifier.size(size.dp),
         shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
         AsyncImage(
-            model = ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
-                .data(url)
-                .crossfade(true)
-                .build(),
+            model = request,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
         )
     }
 }
+
+internal const val BLOG_REFRESH_ON_RETURN = "blog_refresh_on_return"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -162,6 +178,7 @@ fun NativeSpaceListPage(
     var blogDeleteTargets by remember { mutableStateOf<List<SpaceListItem.Blog>>(emptyList()) }
     var doingReplyTarget by remember { mutableStateOf<DoingActionTarget?>(null) }
     var doingDeleteTarget by remember { mutableStateOf<DoingActionTarget?>(null) }
+    var showCreateDoingDialog by remember { mutableStateOf(false) }
     val viewModel: SpaceListVM = viewModel(
         key = "SpaceList-${tabs.joinToString("-") { it.request.kind.name }}-$uid",
         factory = SpaceListVM.Factory(uid)
@@ -170,19 +187,23 @@ fun NativeSpaceListPage(
     val currentRequest = baseRequest.copy(categoryId = selectedCategoryId, fuid = selectedFriendUid)
     val baseState = viewModel.stateFor(baseRequest)
     val state = viewModel.stateFor(currentRequest)
-    val canManageBlogs = baseRequest.kind == SpacePageKind.BLOG && baseRequest.view == "me"
+    val isSelfSpace = uid.isBlank() || uid == org.shirakawatyu.yamibo.novel.global.GlobalData.currentUid
+    val canManageBlogs = isSelfSpace && baseRequest.kind == SpacePageKind.BLOG && baseRequest.view == "me"
     val currentBlogs = state.items.filterIsInstance<SpaceListItem.Blog>()
 
-    LaunchedEffect(selectedTab) {
-        selectedCategoryId = ""
-        selectedFriendUid = ""
-        blogManageMode = false
-        selectedBlogIds = emptySet()
-        viewModel.load(currentRequest)
-    }
-
+    val entry = remember(navController) { navController.currentBackStackEntry }
     LaunchedEffect(currentRequest) {
-        viewModel.load(currentRequest)
+        if (currentRequest.kind == SpacePageKind.BLOG && entry != null) {
+            entry.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                if (entry.savedStateHandle.remove<Boolean>(BLOG_REFRESH_ON_RETURN) == true) {
+                    viewModel.refreshAfterBlogEditor(currentRequest)
+                } else {
+                    viewModel.load(currentRequest)
+                }
+            }
+        } else {
+            viewModel.load(currentRequest)
+        }
     }
 
     val pullState = rememberPullToRefreshState()
@@ -218,8 +239,8 @@ fun NativeSpaceListPage(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 4.dp, vertical = 6.dp)
-                    .height(40.dp),
+                    .padding(horizontal = 4.dp)
+                    .height(56.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
@@ -251,8 +272,17 @@ fun NativeSpaceListPage(
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.weight(1f)
                 )
-                if (!blogManageMode && onTopBarAction != null) {
-                    IconButton(onClick = onTopBarAction) {
+                val showDoingCreateAction = isSelfSpace && baseRequest.kind == SpacePageKind.DOING &&
+                    org.shirakawatyu.yamibo.novel.global.GlobalData.currentUid.isNotBlank()
+                if (!blogManageMode && (onTopBarAction != null || showDoingCreateAction)) {
+                    IconButton(
+                        onClick = {
+                            if (showDoingCreateAction) showCreateDoingDialog = true
+                            else {
+                                onTopBarAction?.invoke()
+                            }
+                        }
+                    ) {
                         Icon(Icons.Default.Add, contentDescription = "新增", tint = headerContent)
                     }
                 }
@@ -275,27 +305,18 @@ fun NativeSpaceListPage(
             }
         }
         if (!blogManageMode && tabs.size > 1) {
-            TabRow(
-                selectedTabIndex = selectedTab,
-                containerColor = headerColor,
-                contentColor = headerContent
-            ) {
-                tabs.forEachIndexed { index, tab ->
-                    Tab(
-                        selected = index == selectedTab,
-                        onClick = { selectedTab = index },
-                        text = {
-                            Text(
-                                text = tab.label,
-                                fontSize = 14.sp,
-                                maxLines = 1
-                            )
-                        },
-                        selectedContentColor = headerContent,
-                        unselectedContentColor = headerContent.copy(alpha = 0.62f)
-                    )
+            YamiboTabRow(
+                labels = tabs.map { it.label },
+                selectedIndex = selectedTab,
+                onSelect = { index ->
+                    if (selectedTab != index) {
+                        selectedCategoryId = ""
+                        selectedFriendUid = ""
+                        selectedBlogIds = emptySet()
+                        selectedTab = index
+                    }
                 }
-            }
+            )
         }
         if (!blogManageMode && showCategories && baseState.categories.isNotEmpty()) {
             Row(
@@ -335,6 +356,21 @@ fun NativeSpaceListPage(
             }
         }
 
+        val failure = state.error?.takeIf {
+            it.contains("登录") || it.contains("隐私")
+        } ?: "加载失败，请稍后重试"
+        if (state.error != null && state.items.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(failure, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
+                TextButton(onClick = {
+                    if (state.appendFailed) viewModel.loadMore(currentRequest, append = true)
+                    else viewModel.load(currentRequest, refresh = true)
+                }) { Text("重试") }
+            }
+        }
         when {
             state.isLoading && state.items.isEmpty() -> {
                 Box(
@@ -347,6 +383,7 @@ fun NativeSpaceListPage(
             state.error != null && state.items.isEmpty() -> {
                 YamiboLoadError(
                     title = "页面无法打开",
+                    message = failure,
                     onRetry = { viewModel.load(currentRequest, refresh = true) }
                 )
             }
@@ -381,11 +418,16 @@ fun NativeSpaceListPage(
                     ) {
                         val shouldGroupThreads = currentRequest.kind == SpacePageKind.USER_THREAD &&
                             currentRequest.type == "reply"
-                        val displayItems = remember(state.items, shouldGroupThreads) {
-                            if (shouldGroupThreads) {
-                                groupSpaceItems(state.items)
-                            } else {
-                                state.items.map(SpaceDisplayItem::Single)
+                        val friendColumns = if (LocalConfiguration.current.screenWidthDp >= 600) 3 else 2
+                        val displayItems = remember(state.items, shouldGroupThreads, currentRequest.kind, friendColumns) {
+                            when {
+                                shouldGroupThreads -> groupSpaceItems(state.items)
+                                currentRequest.kind == SpacePageKind.FRIEND -> {
+                                    state.items.filterIsInstance<SpaceListItem.Friend>()
+                                        .chunked(friendColumns)
+                                        .map(SpaceDisplayItem::FriendRow)
+                                }
+                                else -> state.items.map(SpaceDisplayItem::Single)
                             }
                         }
 
@@ -410,6 +452,7 @@ fun NativeSpaceListPage(
                                     is SpaceListItem.UserThread -> "thread-${item.tid}-${item.url}-$index"
                                 }
                                 is SpaceDisplayItem.ThreadGroup -> "group-${displayItem.tid}-$index"
+                                is SpaceDisplayItem.FriendRow -> "friend-row-${displayItem.items.joinToString("-") { it.uid }}-$index"
                             }
                         }) { index, displayItem ->
                             when (displayItem) {
@@ -432,6 +475,7 @@ fun NativeSpaceListPage(
                                         },
                                         onDoingReply = { doingReplyTarget = it },
                                         onDoingDelete = { doingDeleteTarget = it },
+                                        onDoingProfile = { navController.navigate("NativeUserProfilePage/$it") },
                                         showBlogAuthor = baseRequest.view != "me",
                                         blogManageMode = blogManageMode && blog != null,
                                         blogSelected = isSelected,
@@ -463,9 +507,17 @@ fun NativeSpaceListPage(
                                         onItemClick = onItemClick
                                     )
                                 }
+                                is SpaceDisplayItem.FriendRow -> {
+                                    FriendGridRow(
+                                        items = displayItem.items,
+                                        columns = friendColumns,
+                                        onItemClick = onItemClick
+                                    )
+                                }
                             }
-                            if (index >= displayItems.lastIndex - 2 && state.nextUrl != null) {
-                                LaunchedEffect(state.nextUrl) {
+                            if (index >= displayItems.lastIndex - 2 && state.hasMore &&
+                                !state.isLoading && state.error == null) {
+                                LaunchedEffect(currentRequest, state.nextUrl ?: state.page) {
                                     viewModel.loadMore(currentRequest, append = true)
                                 }
                             }
@@ -650,6 +702,24 @@ fun NativeSpaceListPage(
             }
         )
     }
+    if (showCreateDoingDialog) {
+        YamiboTextEditorDialog(
+            title = "发布记录",
+            subtitle = "写下此刻的想法",
+            placeholder = "输入记录内容",
+            confirmLabel = "发布",
+            busy = viewModel.actionBusy,
+            minLines = 3,
+            maxLines = 6,
+            onDismiss = { if (!viewModel.actionBusy) showCreateDoingDialog = false },
+            onConfirm = { text ->
+                viewModel.createDoing(currentRequest, text) { message, success ->
+                    YamiboToast.show(message = message)
+                    if (success) showCreateDoingDialog = false
+                }
+            }
+        )
+    }
     if (blogDeleteTargets.isNotEmpty()) {
         val count = blogDeleteTargets.size
         AlertDialog(
@@ -704,6 +774,7 @@ private sealed class SpaceDisplayItem {
         val forumName: String,
         val items: List<SpaceListItem.UserThread>
     ) : SpaceDisplayItem()
+    data class FriendRow(val items: List<SpaceListItem.Friend>) : SpaceDisplayItem()
 }
 
 private fun groupSpaceItems(items: List<SpaceListItem>): List<SpaceDisplayItem> {
@@ -740,6 +811,7 @@ private fun SpaceListItemRow(
     onClick: () -> Unit,
     onDoingReply: (DoingActionTarget) -> Unit,
     onDoingDelete: (DoingActionTarget) -> Unit,
+    onDoingProfile: (String) -> Unit,
     showBlogAuthor: Boolean,
     blogManageMode: Boolean,
     blogSelected: Boolean,
@@ -749,7 +821,7 @@ private fun SpaceListItemRow(
         is SpaceListItem.PrivateMessage -> PmItemRow(item, onClick)
         is SpaceListItem.Notice -> NoticeItemRow(item, onClick)
         is SpaceListItem.Friend -> FriendItemRow(item, onClick)
-        is SpaceListItem.Doing -> DoingItemRow(item, onDoingReply, onDoingDelete)
+        is SpaceListItem.Doing -> DoingItemRow(item, onDoingReply, onDoingDelete, onDoingProfile)
         is SpaceListItem.Blog -> BlogItemRow(
             item = item,
             showAuthor = showBlogAuthor,
@@ -884,32 +956,68 @@ private fun NoticeItemRow(item: SpaceListItem.Notice, onClick: () -> Unit) {
 }
 
 @Composable
-private fun FriendItemRow(item: SpaceListItem.Friend, onClick: () -> Unit) {
-    ItemCard(onClick) {
+private fun FriendGridRow(
+    items: List<SpaceListItem.Friend>,
+    columns: Int,
+    onItemClick: (SpaceListItem.Friend) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items.forEach { item ->
+            FriendGridCard(
+                item = item,
+                onClick = { onItemClick(item) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+        repeat((columns - items.size).coerceAtLeast(0)) {
+            Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun FriendGridCard(
+    item: SpaceListItem.Friend,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 0.dp,
+        shadowElevation = 1.dp
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
+                .heightIn(min = 62.dp)
+                .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SpaceAvatar(item.avatarUrl, 46)
-            Spacer(Modifier.width(12.dp))
+            SpaceAvatar(item.avatarUrl, 42)
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     text = item.name,
-                    fontSize = 15.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (item.statusText.isNotBlank()) {
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(3.dp))
                     Text(
                         text = item.statusText,
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -919,10 +1027,16 @@ private fun FriendItemRow(item: SpaceListItem.Friend, onClick: () -> Unit) {
 }
 
 @Composable
+private fun FriendItemRow(item: SpaceListItem.Friend, onClick: () -> Unit) {
+    FriendGridCard(item = item, onClick = onClick, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+}
+
+@Composable
 private fun DoingItemRow(
     item: SpaceListItem.Doing,
     onReply: (DoingActionTarget) -> Unit,
-    onDelete: (DoingActionTarget) -> Unit
+    onDelete: (DoingActionTarget) -> Unit,
+    onProfile: (String) -> Unit
 ) {
     Surface(
         modifier = Modifier
@@ -949,6 +1063,7 @@ private fun DoingItemRow(
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = item.name,
+                        modifier = Modifier.clickable(enabled = item.uid.isNotBlank()) { onProfile(item.uid) },
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -1014,22 +1129,28 @@ private fun DoingItemRow(
                     ) {
                         item.comments.forEachIndexed { index, comment ->
                             Column(modifier = Modifier.padding(vertical = 6.dp)) {
-                                Row {
-                                    Text(
-                                        text = "${comment.authorName}：",
-                                        fontSize = 13.sp,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                    ForumInlineText(
-                                        text = comment.content,
-                                        images = comment.contentImages,
-                                        fontSize = 13.sp,
-                                        lineHeight = 20.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(comment.authorName.ifBlank { "未知用户" },
+                                        Modifier.weight(1f, fill = false).clickable(enabled = comment.authorUid.isNotBlank()) {
+                                            onProfile(comment.authorUid)
+                                        }, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Medium)
+                                    if (comment.replyToName.isNotBlank()) {
+                                        Text(" 回复 ", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(comment.replyToName,
+                                            Modifier.weight(1f, fill = false).clickable(enabled = comment.replyToUid.isNotBlank()) {
+                                                onProfile(comment.replyToUid)
+                                            }, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+                                        if (comment.repliesToRecord) Text("（楼主）", fontSize = 12.sp)
+                                    }
                                 }
+                                ForumInlineText(
+                                    text = comment.content,
+                                    images = comment.contentImages,
+                                    fontSize = 13.sp,
+                                    lineHeight = 20.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         text = comment.time,

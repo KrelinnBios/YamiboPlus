@@ -59,6 +59,27 @@ import java.util.concurrent.Executors
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
 
+internal fun hasDisplayableReaderContent(htmlList: List<Content>): Boolean =
+    htmlList.size > 1 || htmlList.any { it.chapterTitle != "footer" }
+
+internal fun resolveReaderSuccessInitPage(
+    isFromCache: Boolean,
+    cacheTargetIndex: Int,
+    pendingRetryPage: Int?,
+    initialized: Boolean,
+    currentInitPage: Int
+): Int = when {
+    isFromCache -> cacheTargetIndex
+    pendingRetryPage != null -> pendingRetryPage
+    initialized -> 0
+    else -> currentInitPage
+}
+
+internal fun shouldPreserveExistingContentOnRefreshFailure(
+    silentIfContentPresent: Boolean,
+    htmlList: List<Content>
+): Boolean = silentIfContentPresent && hasDisplayableReaderContent(htmlList)
+
 @SuppressLint("SetJavaScriptEnabled")
 class ReaderVM(private val applicationContext: Context) : ViewModel() {
     private val _uiState = MutableStateFlow(ReaderState())
@@ -75,6 +96,7 @@ class ReaderVM(private val applicationContext: Context) : ViewModel() {
     private var pageEnterTime = 0L
     private var loadJob: Job? = null
     private var loadRequestId = 0
+    private var pendingRetryRestorePage: Int? = null
 
     private companion object {
         private const val READER_API_TIMEOUT_MS = 15_000L
@@ -738,6 +760,7 @@ class ReaderVM(private val applicationContext: Context) : ViewModel() {
 
         loadJob?.cancel()
         loadRequestId++
+        pendingRetryRestorePage = null
         val thisRequestId = loadRequestId
 
         // 预加载命中
@@ -1042,7 +1065,14 @@ class ReaderVM(private val applicationContext: Context) : ViewModel() {
                     }
                 }
 
-                val newInitPage = if (isFromCache) cacheTargetIndex else if (initialized) 0 else _uiState.value.initPage
+                val newInitPage = resolveReaderSuccessInitPage(
+                    isFromCache = isFromCache,
+                    cacheTargetIndex = cacheTargetIndex,
+                    pendingRetryPage = pendingRetryRestorePage,
+                    initialized = initialized,
+                    currentInitPage = _uiState.value.initPage
+                )
+                pendingRetryRestorePage = null
                 val totalItems = passages.size.coerceAtLeast(1)
                 val safeInitPage = newInitPage.coerceIn(0, (totalItems - 1).coerceAtLeast(0))
                 val newPercent = (safeInitPage.toFloat() / totalItems) * 100f
@@ -1093,23 +1123,32 @@ class ReaderVM(private val applicationContext: Context) : ViewModel() {
 
     fun retryLoad() {
         loadJob?.cancel()
+        if (pendingRetryRestorePage == null) {
+            pendingRetryRestorePage = latestPage.coerceAtLeast(_uiState.value.initPage)
+        }
         showLoadingScrim = true
         _uiState.value = _uiState.value.copy(isError = false)
         startNetworkLoad(_uiState.value.currentView)
     }
 
-    fun forceRefreshCurrentPage() {
+    fun forceRefreshCurrentPage(silentIfContentPresent: Boolean = false) {
         val pageToRefresh = _uiState.value.currentView
         val readerPageToRestore = latestPage.coerceAtLeast(0)
         if (url.isBlank()) return
+        val preserveExisting = shouldPreserveExistingContentOnRefreshFailure(
+            silentIfContentPresent = silentIfContentPresent,
+            htmlList = _uiState.value.htmlList
+        )
         viewModelScope.launch {
             nextHtmlList = null
             nextChapterList = null
             nextRawHtml = null
             isPreloading = false
             layoutCache.evictAll()
-            showLoadingScrim = true
-            _uiState.value = _uiState.value.copy(isError = false)
+            if (!preserveExisting) {
+                showLoadingScrim = true
+                _uiState.value = _uiState.value.copy(isError = false)
+            }
             loadJob?.cancel()
             loadJob = viewModelScope.launch {
                 delay(10)
@@ -1125,8 +1164,15 @@ class ReaderVM(private val applicationContext: Context) : ViewModel() {
                         cacheTargetIndex = readerPageToRestore,
                         targetView = pageToRefresh
                     )
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
-                    loadFinished(false, "", null, 1, targetView = pageToRefresh)
+                    if (!preserveExisting) {
+                        loadFinished(false, "", null, 1, targetView = pageToRefresh)
+                    } else {
+                        showLoadingScrim = false
+                        isTransitioning = false
+                    }
                 }
             }
         }
@@ -1135,6 +1181,7 @@ class ReaderVM(private val applicationContext: Context) : ViewModel() {
     private fun startNetworkLoad(view: Int) {
         loadJob?.cancel()
         loadRequestId++
+        pendingRetryRestorePage = null
         val thisRequestId = loadRequestId
         showLoadingScrim = true
 

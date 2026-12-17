@@ -1,67 +1,143 @@
 package org.shirakawatyu.yamibo.novel.ui.vm
 
-import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import org.shirakawatyu.yamibo.novel.bean.SignCalendarDay
 import org.shirakawatyu.yamibo.novel.bean.SignPageData
 import org.shirakawatyu.yamibo.novel.repository.SignRepository
 import org.shirakawatyu.yamibo.novel.util.AutoSignManager
+import org.shirakawatyu.yamibo.novel.util.ManualSignResult
+import org.shirakawatyu.yamibo.novel.util.TodaySignStatus
+import java.util.Calendar
+import java.util.TimeZone
 
 data class SignPageState(
-    val data: SignPageData? = null,
+    val today: Int = AutoSignManager.getServerTodayPublic().replace("-", "").toInt(),
+    val year: Int = today / 10000,
+    val month: Int = today / 100 % 100,
+    val signedDates: Set<Int> = emptySet(),
+    val details: SignPageData? = null,
     val loading: Boolean = false,
-    val signing: Boolean = false,
     val error: String? = null
-)
+) {
+    val signedToday get() = today in signedDates || details?.signedToday == true
+
+    fun calendar(): List<SignCalendarDay?> {
+        val first = Calendar.getInstance(TimeZone.getTimeZone("GMT+08:00")).apply {
+            clear()
+            set(year, month - 1, 1)
+        }
+        val offset = (first.get(Calendar.DAY_OF_WEEK) + 5) % 7
+        val pluginDays = details?.takeIf { it.year == year && it.month == month }
+            ?.calendar?.filterNotNull()?.associateBy { it.day }.orEmpty()
+        return buildList {
+            repeat(offset) { add(null) }
+            for (day in 1..first.getActualMaximum(Calendar.DAY_OF_MONTH)) {
+                val date = year * 10000 + month * 100 + day
+                val pluginDay = pluginDays[day]
+                add(SignCalendarDay(
+                    day = day,
+                    signed = date in signedDates || pluginDay?.signed == true || (date == today && signedToday),
+                    today = date == today,
+                    holiday = pluginDay?.holiday.orEmpty()
+                ))
+            }
+        }
+    }
+}
 
 class SignPageVM(
     private val repository: SignRepository = SignRepository()
 ) : ViewModel() {
     private val _state = MutableStateFlow(SignPageState())
     val state = _state.asStateFlow()
+    private val _signing = MutableStateFlow(false)
+    val signing = _signing.asStateFlow()
+    private val _manualResult = MutableStateFlow<ManualSignResult?>(null)
+    val manualResult = _manualResult.asStateFlow()
+    private var request: Job? = null
+    private var account: Int? = null
 
-    fun load(context: Context, year: Int? = null, month: Int? = null) {
-        if (_state.value.loading) return
+    fun sign(context: android.content.Context) {
+        if (_signing.value || state.value.signedToday) return
+        _signing.value = true
+        val app = context.applicationContext
         viewModelScope.launch {
-            _state.value = _state.value.copy(loading = true, error = null)
             try {
-                val data = repository.getPage(context, year, month)
-                _state.value = _state.value.copy(data = data, loading = false)
+                _manualResult.value = AutoSignManager.checkAndSignIfNeeded(app, force = true)
+                load()
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    loading = false,
-                    error = e.message ?: "签到页面加载失败"
-                )
+            } catch (_: Exception) {
+                _manualResult.value = ManualSignResult.FAILED
+            } finally {
+                _signing.value = false
             }
         }
     }
 
-    fun sign(context: Context) {
-        if (_state.value.signing || _state.value.data?.signedToday == true) return
-        viewModelScope.launch {
-            _state.value = _state.value.copy(signing = true)
-            try {
-                AutoSignManager.checkAndSignIfNeeded(context, force = true)
-                val current = _state.value.data
-                val data = withContext(Dispatchers.IO) {
-                    repository.getPage(context, current?.year, current?.month)
+    fun load(year: Int = state.value.year, month: Int = state.value.month) {
+        request?.cancel()
+        val hash = AutoSignManager.getCurrentAccountHash()
+        val date = AutoSignManager.getServerTodayPublic()
+        val today = date.replace("-", "").toInt()
+        val previous = state.value
+        _state.value = if (account != hash || previous.today != today) {
+            _manualResult.value = null
+            SignPageState(today = today, loading = true)
+        } else {
+            previous.copy(year = year, month = month, loading = true, error = null)
+        }
+        account = hash
+        val target = state.value
+        request = viewModelScope.launch {
+            // 公告、排行和节日仅作补充，插件验证或超时不影响月历和手动入口。
+            launch {
+                try {
+                    val details = repository.getDetails(target.year, target.month)
+                    if (hash == AutoSignManager.getCurrentAccountHash()) {
+                        _state.value = state.value.copy(details = details)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // 不展示无法确认的插件内容。
+                    _state.value = state.value.copy(details = null)
                 }
-                _state.value = _state.value.copy(data = data, signing = false, error = null)
+            }
+            try {
+                if (hash != null && AutoSignManager.getCachedTodaySignStatus(hash, date) == TodaySignStatus.SIGNED &&
+                    hash == AutoSignManager.getCurrentAccountHash()) {
+                    _state.value = state.value.copy(signedDates = state.value.signedDates + today)
+                }
+                repository.signedDates(target.year, target.month).collect { dates ->
+                    if (hash != AutoSignManager.getCurrentAccountHash() ||
+                        date != AutoSignManager.getServerTodayPublic()) {
+                        _state.value = SignPageState(error = "账号或日期已变化，请下拉刷新。")
+                        throw CancellationException()
+                    }
+                    _state.value = state.value.copy(signedDates = state.value.signedDates + dates)
+                    if (hash != null && today in dates) {
+                        AutoSignManager.saveTodaySignStatus(hash, date, TodaySignStatus.SIGNED)
+                    }
+                }
+                _state.value = state.value.copy(loading = false)
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    signing = false,
-                    error = e.message ?: "签到失败，请稍后重试"
-                )
+            } catch (_: Exception) {
+                _state.value = if (hash != AutoSignManager.getCurrentAccountHash()) {
+                    SignPageState(error = "账号已变化，请下拉刷新。")
+                } else {
+                    state.value.copy(
+                        loading = false,
+                        error = "积分流水未能完整加载，打卡记录可能不全。可下拉刷新。"
+                    )
+                }
             }
         }
     }

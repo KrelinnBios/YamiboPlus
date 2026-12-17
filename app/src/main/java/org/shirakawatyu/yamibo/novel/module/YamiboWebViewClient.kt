@@ -5,18 +5,14 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Environment
-import android.os.Handler
-import android.os.Looper
 import android.util.Base64
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.URLUtil
-import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.ui.graphics.toArgb
 import com.alibaba.fastjson2.JSON
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
@@ -26,7 +22,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.shirakawatyu.yamibo.novel.constant.RequestConfig
 import org.shirakawatyu.yamibo.novel.global.GlobalData
-import org.shirakawatyu.yamibo.novel.ui.theme.effectiveScheme
 import org.shirakawatyu.yamibo.novel.util.AppErrorLog
 import org.shirakawatyu.yamibo.novel.util.CookieUtil
 import org.shirakawatyu.yamibo.novel.util.AutoSignManager
@@ -38,11 +33,12 @@ import org.shirakawatyu.yamibo.novel.util.YamiboPostLinkUtil
 import org.shirakawatyu.yamibo.novel.util.blog.BlogReactionJsBridge
 import org.shirakawatyu.yamibo.novel.util.blog.MobileBlogJsScripts
 
-open class YamiboWebViewClient : WebViewClient() {
+open class YamiboWebViewClient(
+    private val autoSignOnCapture: Boolean = true
+) : WebViewClient() {
 
     companion object {
         private val pendingNames = ConcurrentHashMap<String, String>()
-        @Volatile private var userSelectedDesktopTemplate = false
 
         private fun normalizeAttachmentAid(aid: String?): String? {
             if (aid.isNullOrBlank()) return null
@@ -146,11 +142,6 @@ open class YamiboWebViewClient : WebViewClient() {
     private var currentCookie = ""
     private var observedSessionGeneration = GlobalData.sessionGeneration
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
-    private val themeFlashHandler = Handler(Looper.getMainLooper())
-    private var themeFlashRevealRunnable: Runnable? = null
-    private var isSuppressingThemeFlash = false
-    private var suppressedThemeFlashUrl: String? = null
-    @Volatile private var currentPageUsesDesktopTemplate = false
 
     init {
         scope.launch {
@@ -167,80 +158,6 @@ open class YamiboWebViewClient : WebViewClient() {
                 host == "www.yamibo.com" || host == "yamibo.com"
     }
 
-    private fun documentBase(url: String?): String? {
-        if (url.isNullOrBlank()) return null
-        return url.substringBefore("#").removeSuffix("/")
-    }
-
-    private fun isSameDocumentBase(firstUrl: String?, secondUrl: String?): Boolean {
-        val firstBase = documentBase(firstUrl) ?: return false
-        val secondBase = documentBase(secondUrl) ?: return false
-        return firstBase == secondBase
-    }
-
-    private fun isSameDocumentNavigation(currentUrl: String?, nextUrl: String?): Boolean {
-        return isSameDocumentBase(currentUrl, nextUrl) &&
-                currentUrl?.substringAfter("#", "") != nextUrl?.substringAfter("#", "")
-    }
-
-    private fun shouldSuppressThemeFlash(view: WebView?, url: String?): Boolean {
-        // 只遮住 WebView 首帧，不接管 URL；findpost 重定向仍由 WebView 原生处理以保留楼层定位。
-        if (!GlobalData.isDarkMode.value) return false
-        if (url.isNullOrBlank() || url == "about:blank" || url.startsWith("data:") || url.contains("warmup=true")) return false
-        if (!isYamiboForumUrl(url)) return false
-        val currentUrl = try {
-            view?.url
-        } catch (_: Throwable) {
-            null
-        }
-        return !isSameDocumentNavigation(currentUrl, url)
-    }
-
-    private fun suppressThemeFlashIfNeeded(view: WebView?, url: String?) {
-        themeFlashRevealRunnable?.let { themeFlashHandler.removeCallbacks(it) }
-        themeFlashRevealRunnable = null
-        if (!shouldSuppressThemeFlash(view, url)) {
-            revealThemeFlashSuppression(view, delayMs = 0L)
-            return
-        }
-        isSuppressingThemeFlash = true
-        suppressedThemeFlashUrl = url
-        view?.animate()?.cancel()
-        view?.setBackgroundColor(
-            GlobalData.appTheme.value.effectiveScheme(GlobalData.pureBlackMode.value).background.toArgb()
-        )
-        view?.alpha = 0f
-    }
-
-    private fun injectCurrentTheme(view: WebView?, currentUrl: String?, onComplete: (() -> Unit)? = null) {
-        if (!PageJsScripts.shouldApplyWebTheme(GlobalData.appTheme.value)) {
-            onComplete?.invoke()
-            return
-        }
-        val themeUrl = currentUrl ?: try {
-            view?.url
-        } catch (_: Throwable) {
-            null
-        }
-        if (!isYamiboForumUrl(themeUrl)) {
-            onComplete?.invoke()
-            return
-        }
-        if (view == null) {
-            onComplete?.invoke()
-            return
-        }
-        view.evaluateJavascript(
-            PageJsScripts.getThemeSetJs(
-                GlobalData.isDarkMode.value,
-                GlobalData.darkModeTheme.value,
-                GlobalData.lightModeTheme.value,
-                GlobalData.appTheme.value,
-                pureBlack = GlobalData.pureBlackMode.value
-            )
-        ) { onComplete?.invoke() }
-    }
-
     private fun injectCurrentLanguage(view: WebView?, currentUrl: String?) {
         val languageUrl = currentUrl ?: try {
             view?.url
@@ -252,25 +169,6 @@ open class YamiboWebViewClient : WebViewClient() {
             PageJsScripts.getLanguageSetJs(GlobalData.languageMode.value),
             null
         )
-    }
-
-    private fun revealThemeFlashSuppression(view: WebView?, delayMs: Long = 96L) {
-        if (!isSuppressingThemeFlash) return
-        themeFlashRevealRunnable?.let { themeFlashHandler.removeCallbacks(it) }
-        val targetView = view
-        val reveal = Runnable {
-            targetView?.animate()?.cancel()
-            targetView?.alpha = 1f
-            isSuppressingThemeFlash = false
-            suppressedThemeFlashUrl = null
-            themeFlashRevealRunnable = null
-        }
-        themeFlashRevealRunnable = reveal
-        if (delayMs <= 0L) {
-            reveal.run()
-        } else {
-            themeFlashHandler.postDelayed(reveal, delayMs)
-        }
     }
 
     protected fun applyHideCss(view: WebView?, currentUrl: String?) {
@@ -323,15 +221,10 @@ open class YamiboWebViewClient : WebViewClient() {
             currentCookie = ""
             observedSessionGeneration = GlobalData.sessionGeneration
         }
-        YamiboPostLinkUtil.explicitDesktopTemplateSelection(url)?.let { selected ->
-            userSelectedDesktopTemplate = selected
-            currentPageUsesDesktopTemplate = selected
-        }
-        suppressThemeFlashIfNeeded(view, url)
         val targetCookie = currentCookie.ifBlank {
             GlobalData.currentCookie
         }
-        if (url != null && targetCookie.isNotBlank()) {
+        if (url != null && isYamiboForumUrl(url) && targetCookie.isNotBlank()) {
             CookieManager.getInstance().setCookie(url, targetCookie)
             CookieManager.getInstance().flush()
         }
@@ -347,65 +240,21 @@ open class YamiboWebViewClient : WebViewClient() {
     }
 
     override fun onPageCommitVisible(view: WebView?, url: String?) {
-        updateRenderedForumTemplate(view, url)
         applyHideCss(view, url)
-        injectCurrentTheme(view, url) {
-            injectCurrentLanguage(view, url)
-            revealThemeFlashSuppression(view)
-        }
+        injectCurrentLanguage(view, url)
         super.onPageCommitVisible(view, url)
     }
 
-    /**
-     * 五个论坛 WebView（论坛/我的/其他帖子/小说原帖/漫画兜底）共用的链接跳转预处理，按顺序：
-     * 1) 非 http(s) 协议与站外链接交给系统（浏览器/对应应用）打开；
-     * 2) 电脑版专属页（标签页）改写 mobile=no，避免手机版会话下落到「提示信息→首页」；
-     * 3) 常规论坛跳转统一保持用户当前选择的模板：手机版补 mobile=2，电脑版补 mobile=no；
-     *    标签页和电脑版个人空间继续沿用现有特殊流程。
-     * 返回非 null 表示已消费该跳转，调用方直接 return；返回 null 表示继续调用方自己的逻辑。
-     */
+    /** 网页中的链接保持站点原文，不继承旧页面或 Cookie 的桌面模式。 */
     protected fun handleCommonUrlOverride(view: WebView?, url: String?): Boolean? {
         val safeUrl = url ?: ""
         if (safeUrl.isBlank()) return false
-        val parsedUrl = runCatching { Uri.parse(safeUrl) }.getOrNull()
-        parsedUrl?.takeIf { parsed ->
-            parsed.scheme.equals("http", ignoreCase = true) &&
-                    parsed.host.orEmpty().lowercase().let { host ->
-                        host == "yamibo.com" || host.endsWith(".yamibo.com")
-                    }
-        }?.let { parsed ->
-            view?.loadUrl(parsed.buildUpon().scheme("https").build().toString())
-            return true
-        }
-        if (!safeUrl.startsWith("http://") && !safeUrl.startsWith("https://")) {
+        if (!YamiboPostLinkUtil.isForumUrl(safeUrl)) {
             openExternalUrl(view, safeUrl)
             return true
         }
-        if (!isYamiboForumUrl(safeUrl)) {
-            openExternalUrl(view, safeUrl)
-            return true
-        }
-        YamiboPostLinkUtil.explicitDesktopTemplateSelection(safeUrl, view?.url)?.let { selected ->
-            userSelectedDesktopTemplate = selected
-            currentPageUsesDesktopTemplate = selected
-        }
-        YamiboPostLinkUtil.normalizePcOnlyPageUrl(safeUrl)?.let { rewritten ->
-            view?.loadUrl(rewritten)
-            return true
-        }
-        val desktopSession = userSelectedDesktopTemplate ||
-                currentPageUsesDesktopTemplate ||
-                YamiboPostLinkUtil.isDesktopSessionCookie(
-                    runCatching {
-                        CookieManager.getInstance().getCookie("https://bbs.yamibo.com")
-                    }.getOrNull()
-                )
-        YamiboPostLinkUtil.normalizeForumPageTemplateUrl(
-            safeUrl,
-            desktopSession,
-            view?.url
-        )?.let { rewritten ->
-            view?.loadUrl(rewritten)
+        if (safeUrl.startsWith("http://", ignoreCase = true)) {
+            view?.loadUrl("https:" + safeUrl.substringAfter(':'))
             return true
         }
         return null
@@ -432,24 +281,7 @@ open class YamiboWebViewClient : WebViewClient() {
         ) {
             return false
         }
-        revealThemeFlashSuppression(view, delayMs = 0L)
         return Waf405RecoveryManager.recoverWebView(view, failedUrl)
-    }
-
-    /**
-     * 电脑版 SEO 页面（如 forum-33-1.html）本身可能不带 mobile=no，Cookie 也可能仍是
-     * mobile=2。以页面实际 DOM 中电脑版特有的 #toptb 为准，确保后续无参数帖子链接
-     * 继续使用电脑版模板。
-     */
-    private fun updateRenderedForumTemplate(view: WebView?, url: String?) {
-        val isPcOnlyTagPage = url?.contains("misc.php", ignoreCase = true) == true &&
-                url.contains("mod=tag", ignoreCase = true)
-        view?.evaluateJavascript(
-            "(function(){return !!document.getElementById('toptb');})()"
-        ) { result ->
-            currentPageUsesDesktopTemplate = !isPcOnlyTagPage &&
-                    result.equals("true", ignoreCase = true)
-        }
     }
 
     /**
@@ -462,7 +294,7 @@ open class YamiboWebViewClient : WebViewClient() {
             val html = runCatching {
                 (JSON.parse(htmlResult) as? String).orEmpty()
             }.getOrElse { htmlResult.orEmpty() }
-            AutoSignManager.captureSignPageHtml(html)
+            AutoSignManager.captureSignPageHtml(html, autoSignIfNeeded = autoSignOnCapture)
         }
     }
 
@@ -511,13 +343,12 @@ open class YamiboWebViewClient : WebViewClient() {
     }
 
     override fun onPageFinished(view: WebView?, url: String?) {
-        updateRenderedForumTemplate(view, url)
         restoreMobileCookieAfterPcOnlyPage(url)
         if (url?.contains("zqlj_sign", ignoreCase = true) == true) {
             captureSignPageHtml(view)
         }
         url?.let {
-            if (it.contains(RequestConfig.BASE_URL)) {
+            if (isYamiboForumUrl(it)) {
                 applyHideCss(view, url)
 
                 val cookieManager = CookieManager.getInstance()
@@ -529,10 +360,7 @@ open class YamiboWebViewClient : WebViewClient() {
             }
         }
         super.onPageFinished(view, url)
-        injectCurrentTheme(view, url) {
-            injectCurrentLanguage(view, url)
-            revealThemeFlashSuppression(view)
-        }
+        injectCurrentLanguage(view, url)
 
         view?.evaluateJavascript(
             """
@@ -578,38 +406,5 @@ open class YamiboWebViewClient : WebViewClient() {
     override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
         super.doUpdateVisitedHistory(view, url, isReload)
         applyHideCss(view, url)
-    }
-
-    override fun onReceivedError(
-        view: WebView?,
-        request: WebResourceRequest?,
-        error: WebResourceError?
-    ) {
-        super.onReceivedError(view, request, error)
-        if (request?.isForMainFrame == true) revealThemeFlashSuppression(view, delayMs = 0L)
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun onReceivedError(
-        view: WebView?,
-        errorCode: Int,
-        description: String?,
-        failingUrl: String?
-    ) {
-        super.onReceivedError(view, errorCode, description, failingUrl)
-        if (isSameDocumentBase(failingUrl, suppressedThemeFlashUrl) ||
-            isSameDocumentBase(failingUrl, try { view?.url } catch (_: Throwable) { null })
-        ) {
-            revealThemeFlashSuppression(view, delayMs = 0L)
-        }
-    }
-
-    override fun onReceivedHttpError(
-        view: WebView?,
-        request: WebResourceRequest?,
-        errorResponse: WebResourceResponse?
-    ) {
-        super.onReceivedHttpError(view, request, errorResponse)
-        if (request?.isForMainFrame == true) revealThemeFlashSuppression(view, delayMs = 0L)
     }
 }

@@ -290,7 +290,10 @@ fun NativeMangaPage(
                 },
                 onFallback = {
                     isJumpingChapter = false
-                    navController.navigate("MangaWebPage/$encodedChapterUrl/$encodedOriginalUrl?fastForward=false&initialPage=0") {
+                    val tid = MangaTitleCleaner.extractTidFromUrl(targetUrl)
+                    val fallback = if (tid != null) "NativeThreadPage/$tid"
+                        else "MangaWebPage/${android.net.Uri.encode(targetUrl)}/${android.net.Uri.encode(originalUrl)}?fastForward=false&initialPage=0"
+                    navController.navigate(fallback) {
                         if (previousRoute?.startsWith("MangaWebPage") == true) {
                             popUpTo(previousRoute) { inclusive = true }
                         } else {
@@ -346,7 +349,8 @@ fun NativeMangaPage(
 
         val currentPostUrl = currentPostUrlForOriginal.takeIf { it.isNotBlank() } ?: url
         val currentTidForOriginal = MangaTitleCleaner.extractTidFromUrl(currentPostUrl)
-        if (previousRoute?.startsWith("NativeThreadPage") == true) {
+        if (previousRoute?.startsWith("NativeThreadPage") == true && currentTidForOriginal != null &&
+            navController.previousBackStackEntry?.arguments?.getString("threadId") == currentTidForOriginal) {
             navController.navigateUp()
         } else if (currentTidForOriginal != null) {
             navController.navigate("NativeThreadPage/$currentTidForOriginal") {
@@ -458,6 +462,7 @@ fun NativeMangaPage(
             }
         }
     val forceReloadTriggers = remember { androidx.compose.runtime.mutableStateMapOf<String, Int>() }
+    var pendingInitialIndex by remember(url) { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(Unit) {
         if (GlobalData.tempMangaUrls.isNotEmpty()) {
@@ -475,11 +480,8 @@ fun NativeMangaPage(
             GlobalData.tempHtml = ""
             GlobalData.tempMangaIndex = 0
 
-            scope.launch {
-                if (targetIndex > 0) {
-                    if (isVerticalMode) lazyListState.scrollToItem(targetIndex)
-                    else pagerState.scrollToPage(targetIndex)
-                }
+            if (targetIndex > 0) {
+                pendingInitialIndex = targetIndex
             }
         } else {
             if (mangaDirVM.currentDirectory == null) mangaDirVM.loadDirectoryByUrl(url, refreshAfterLoad = true)
@@ -488,6 +490,20 @@ fun NativeMangaPage(
                 executeScroll(globalIdx)
             }
         }
+    }
+
+    LaunchedEffect(pendingInitialIndex, cookie, readerManager.flatPages.size) {
+        val target = pendingInitialIndex ?: return@LaunchedEffect
+        if (cookie == "-1" || readerManager.flatPages.isEmpty()) return@LaunchedEffect
+        val safeTarget = target.coerceIn(0, readerManager.flatPages.lastIndex)
+        withTimeoutOrNull(1500) {
+            snapshotFlow {
+                if (isVerticalMode) lazyListState.layoutInfo.totalItemsCount else pagerState.pageCount
+            }.first { it > safeTarget }
+        }
+        if (isVerticalMode) lazyListState.scrollToItem(safeTarget)
+        else pagerState.scrollToPage(safeTarget)
+        pendingInitialIndex = null
     }
 
     Box(
@@ -584,19 +600,22 @@ fun NativeMangaPage(
                 }
             }
 
-            LaunchedEffect(currentItem?.tid, currentItem?.localIndex, mangaDirVM.currentDirectory) {
+            LaunchedEffect(currentItem?.tid, currentItem?.localIndex, mangaDirVM.currentDirectory, pendingInitialIndex) {
+                if (pendingInitialIndex != null) return@LaunchedEffect
                 val tid = currentItem?.tid ?: return@LaunchedEffect
                 val chapter = mangaDirVM.currentDirectory?.chapters?.find { it.tid == tid }
-                if (chapter != null) {
+                val shortTitle = if (chapter != null) {
                     val displayNum = getDisplayChapterNum(chapter.rawTitle, chapter.chapterNum, tid)
-                    val shortTitle = "读至第 $displayNum 话 - ${currentItem.localIndex + 1}页"
-                    favoriteVM.updateMangaProgress(
-                        originalUrl,
-                        currentItem.chapterUrl,
-                        shortTitle,
-                        currentItem.localIndex
-                    )
+                    "读至第 $displayNum 话 - ${currentItem.localIndex + 1}页"
+                } else {
+                    "读至第 ${currentItem.localIndex + 1} 页"
                 }
+                favoriteVM.updateMangaProgress(
+                    originalUrl,
+                    currentItem.chapterUrl,
+                    shortTitle,
+                    currentItem.localIndex
+                )
             }
 
             val density = LocalDensity.current.density

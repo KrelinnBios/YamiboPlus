@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="38dp"
+    android:height="38dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path android:pathData="M0 0H48V48H0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="48"
+                android:endY="48"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#FFF3D1" android:offset="0.0" />
+                <item android:color="#FDE0A0" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- 深琥珀背板与左上标签 -->
+    <path
+        android:fillColor="#A86312"
+        android:pathData="M12.5 11H20.5C21.3 11 22 11.4 22.5 12L24.5 14.5H35.5C37.2 14.5 38.5 15.8 38.5 17.5V33C38.5 34.7 37.2 36 35.5 36H12.5C10.8 36 9.5 34.7 9.5 33V14C9.5 12.3 10.8 11 12.5 11Z" />
+    <!-- 亮琥珀圆角前盖 -->
+    <path
+        android:fillColor="#CF821E"
+        android:pathData="M12.5 16.8H35.5C37.2 16.8 38.5 18.1 38.5 19.8V33C38.5 34.7 37.2 36 35.5 36H12.5C10.8 36 9.5 34.7 9.5 33V19.8C9.5 18.1 10.8 16.8 12.5 16.8Z" />
+    <!-- 顶部微亮高光边 -->
+    <path
+        android:pathData="M12.5 17.6H35.5"
+        android:strokeColor="#FFE4A8"
+        android:strokeAlpha="0.55"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.2" />
+    <!-- 居中两条文档条纹 -->
+    <path
+        android:pathData="M15.5 24H32.5M15.5 29.2H25.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.5" />
+</vector>

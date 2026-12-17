@@ -105,7 +105,17 @@ import org.shirakawatyu.yamibo.novel.ui.page.NativePrivateMessagePage
 import org.shirakawatyu.yamibo.novel.ui.page.NativeFriendPage
 import org.shirakawatyu.yamibo.novel.ui.page.NativeDoingPage
 import org.shirakawatyu.yamibo.novel.ui.page.NativeBlogPage
+import org.shirakawatyu.yamibo.novel.ui.page.NativeEditorPage
+import org.shirakawatyu.yamibo.novel.ui.page.NativeLoginPage
+import org.shirakawatyu.yamibo.novel.ui.page.openForumBrowser
+import org.shirakawatyu.yamibo.novel.ui.page.NativeForumSearchPage
+import org.shirakawatyu.yamibo.novel.ui.page.openEditor
 import org.shirakawatyu.yamibo.novel.ui.page.NativeBlogDetailPage
+import org.shirakawatyu.yamibo.novel.ui.page.NativeCreditLogPage
+import org.shirakawatyu.yamibo.novel.ui.page.NativeUserGroupPage
+import org.shirakawatyu.yamibo.novel.ui.page.NativeUserProfilePage
+import org.shirakawatyu.yamibo.novel.ui.page.NativeAlbumsPage
+import org.shirakawatyu.yamibo.novel.ui.page.NativeWallPage
 import org.shirakawatyu.yamibo.novel.ui.page.NativeUserThreadsPage
 import org.shirakawatyu.yamibo.novel.ui.page.NativeMangaPage
 import org.shirakawatyu.yamibo.novel.ui.page.NativeForumPageV2
@@ -253,7 +263,10 @@ class MainActivity : ComponentActivity() {
 
     private fun handleDeepLink(intent: Intent?) {
         if (intent?.action != Intent.ACTION_VIEW) return
-        val url = YamiboPostLinkUtil.normalizePostUrl(intent.dataString) ?: return
+        val raw = intent.dataString ?: return
+        val url = YamiboPostLinkUtil.normalizePostUrl(raw) ?: raw.takeIf {
+            YamiboPostLinkUtil.nativeSpaceRoute(it) != null || YamiboPostLinkUtil.boardLink(it) != null
+        } ?: return
         GlobalData.pendingDeepLinkUrl.value = url
     }
 
@@ -279,11 +292,42 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 }
+private fun openExternalLink(context: android.content.Context, url: String) {
+    val target = if (url.startsWith("//")) "https:$url" else url
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
+    } catch (_: Exception) {
+        org.shirakawatyu.yamibo.novel.ui.widget.YamiboToast.show(message = "无法打开此链接")
+    }
+}
+
+@Composable
+private fun handleExternalDestination(url: String, nav: NavController): Boolean {
+    if (!YamiboPostLinkUtil.isExternalLink(url)) return false
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(url) {
+        openExternalLink(context, url)
+        nav.popBackStack()
+    }
+    return true
+}
+
 suspend fun openNativeForumPost(
     navController: NavController,
     url: String
 ): Boolean {
+    if (YamiboPostLinkUtil.isExternalLink(url)) return false
+    YamiboPostLinkUtil.nativeSpaceRoute(url)?.let {
+        navController.navigate(it)
+        return true
+    }
+    if (YamiboPostLinkUtil.boardLink(url) != null) {
+        navController.navigate("BBSPage")
+        navController.currentBackStackEntry?.savedStateHandle?.set("linked_board", url)
+        return true
+    }
     val postId = YamiboPostLinkUtil.extractPostId(url).orEmpty()
+    val page = YamiboPostLinkUtil.extractPage(url) ?: 0
     // 常规帖子链接本身已经带 tid，直接进入原生页，避免历史记录等入口因为
     // 二次网络解析失败而回退到手机版 WebView。只有只带 pid 的链接才请求解析。
     val threadId = YamiboPostLinkUtil.extractThreadId(url)
@@ -291,16 +335,25 @@ suspend fun openNativeForumPost(
             ForumRepository().resolveThreadId(url)
         }
         ?: return false
-    navController.navigate(nativeThreadRoute(threadId, postId)) {
+    navController.navigate(nativeThreadRoute(threadId, postId, page)) {
         launchSingleTop = true
     }
     return true
 }
 
-private fun nativeThreadRoute(threadId: String, postId: String = ""): String =
-    "NativeThreadPage/$threadId" + postId.takeIf(String::isNotBlank)
-        ?.let { "?postId=$it" }
+internal fun nativeThreadRoute(
+    threadId: String,
+    postId: String = "",
+    page: Int = 0
+): String {
+    val query = buildList {
+        postId.takeIf(String::isNotBlank)?.let { add("postId=$it") }
+        page.takeIf { it > 0 }?.let { add("page=$it") }
+    }
+    return "NativeThreadPage/$threadId" + query.takeIf { it.isNotEmpty() }
+        ?.joinToString("&", prefix = "?")
         .orEmpty()
+}
 @Composable
 private fun ClipboardLinkHint(
     url: String,
@@ -406,9 +459,13 @@ fun App(webChromeClient: WebChromeClient) {
     }.collectAsState(initial = false)
     val homeRoute by GlobalData.homePageRoute.collectAsState()
     val isAutoVersionUpdateEnabled by GlobalData.isAutoVersionUpdateEnabled.collectAsState()
-    // 读取语言状态，让整个原生 Compose 树在切换简繁后重新组合。
+    // 读取语言状态，让整个原生 Compose 树在切换简繁后重新组合，并在后台预热常用繁体文案。
     val languageMode by GlobalData.languageMode.collectAsState()
-    LaunchedEffect(languageMode) { ChineseConvertUtil.clearCache() }
+    LaunchedEffect(languageMode) {
+        withContext(Dispatchers.Default) {
+            LanguageModeUtil.prewarmCommonUiLabels(context, languageMode)
+        }
+    }
 
     LaunchedEffect(Unit) {
         if (!GlobalData.isAppInitialized) {
@@ -433,8 +490,11 @@ fun App(webChromeClient: WebChromeClient) {
                 GlobalData.applyThemePreference(savedThemePreference, systemDark)
                 val savedLanguageMode = SettingsUtil.getLanguageMode()
                 GlobalData.languageMode.value = savedLanguageMode
-                LanguageModeUtil.applyForumCookies(savedLanguageMode)
-                CurrentUserUtil.load()
+                LanguageModeUtil.setDisplayMode(savedLanguageMode)
+                launch(Dispatchers.IO) {
+                    LanguageModeUtil.applyForumCookies(savedLanguageMode)
+                }
+                CurrentUserUtil.loadSuspend()
                 GlobalData.darkModeTheme.value = 0
                 GlobalData.lightModeTheme.value = 0
                 GlobalData.isAppInitialized = true
@@ -614,24 +674,6 @@ fun App(webChromeClient: WebChromeClient) {
                             GlobalData.pendingClipboardUrl.collect { url ->
                                 if (url == null) return@collect
                                 GlobalData.lastClipboardUrl = url
-                                // 个人空间主页 / findpost 楼层直达：保留 pendingUrl，
-                                // 交给 BBSPage 加载（楼层可随 302 锚点定位）。
-                                val isFloorLink = url.contains(
-                                    "goto=findpost",
-                                    ignoreCase = true
-                                )
-                                if (YamiboPostLinkUtil.normalizeUserSpaceUrl(url) != null ||
-                                    YamiboPostLinkUtil.normalizePostUrl(url) != null && isFloorLink
-                                ) {
-                                    navController.navigate("BBSPage") {
-                                        popUpTo(navController.graph.findStartDestination().id) {
-                                            saveState = true
-                                        }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                    return@collect
-                                }
                                 GlobalData.pendingClipboardUrl.value = null
                                 openPendingForumPost(url)
                             }
@@ -884,10 +926,13 @@ fun App(webChromeClient: WebChromeClient) {
                                         if (targetState.destination.route in topLevelRoutes) ExitTransition.None
                                         else fadeOut(tween(150))
                                     }
-                                ) {
+                                ) { entry ->
                                     Box(modifier = Modifier.fillMaxSize()) {
                                         val forumVM: ForumVM = viewModel()
                                         NativeForumPageV2(
+                                            editorResult = entry.savedStateHandle,
+                                            onOpenEditor = navController::openEditor,
+                                            onSearch = { navController.navigate("NativeForumSearchPage") },
                                             onThreadClick = { thread ->
                                                 navController.navigate("NativeThreadPage/" + thread.id)
                                             },
@@ -915,12 +960,16 @@ fun App(webChromeClient: WebChromeClient) {
                                     }
                                 }
                                 composable(
-                                    route = "NativeThreadPage/{threadId}?postId={postId}",
+                                    route = "NativeThreadPage/{threadId}?postId={postId}&page={page}",
                                     arguments = listOf(
                                         navArgument("threadId") { type = NavType.StringType },
                                         navArgument("postId") {
                                             type = NavType.StringType
                                             defaultValue = ""
+                                        },
+                                        navArgument("page") {
+                                            type = NavType.IntType
+                                            defaultValue = 0
                                         }
                                     ),
                                     enterTransition = {
@@ -938,6 +987,7 @@ fun App(webChromeClient: WebChromeClient) {
                                 ) { entry ->
                                     val threadId = entry.arguments?.getString("threadId").orEmpty()
                                     val targetPostId = entry.arguments?.getString("postId").orEmpty()
+                                    val initialPage = entry.arguments?.getInt("page") ?: 0
                                     val bbsEntry = remember(navController) {
                                         runCatching { navController.getBackStackEntry("BBSPage") }.getOrNull()
                                     }
@@ -948,8 +998,14 @@ fun App(webChromeClient: WebChromeClient) {
                                     }
                                     Box(modifier = Modifier.fillMaxSize()) {
                                         NativeThreadPageV2(
+                                            editorResult = entry.savedStateHandle,
+                                            onOpenEditor = navController::openEditor,
+                                            onOpenVerification = { url ->
+                                                openForumBrowser(context, url)
+                                            },
                                             threadId = threadId,
                                             targetPostId = targetPostId,
+                                            initialPage = initialPage,
                                             forumName = forumVM.uiState.value.selectedForum?.name,
                                             onBack = navController::popBackStack,
                                             onGoHome = {
@@ -965,34 +1021,13 @@ fun App(webChromeClient: WebChromeClient) {
                                             },
                                             bottomNavBarVM = bottomNavBarVM,
                                             onOpenLink = { url ->
-                                                val linkedThreadId =
-                                                    YamiboPostLinkUtil.extractThreadId(url)
-                                                if (linkedThreadId != null) {
-                                                    navController.navigate(
-                                                        nativeThreadRoute(
-                                                            linkedThreadId,
-                                                            YamiboPostLinkUtil.extractPostId(url).orEmpty()
-                                                        )
-                                                    )
-                                                } else if (Uri.parse(url).host?.endsWith("yamibo.com") == true) {
+                                                if (YamiboPostLinkUtil.isExternalLink(url)) {
+                                                    openExternalLink(context, url)
+                                                } else {
                                                     coroutineScope.launch {
                                                         if (!openNativeForumPost(navController, url)) {
-                                                            val desktopUrl = YamiboPostLinkUtil
-                                                                .normalizePostUrlForTemplate(url, desktopTemplate = true)
-                                                                ?: url
-                                                            navController.navigate(
-                                                                "OtherWebPage/" + Uri.encode(desktopUrl)
-                                                            )
+                                                            navController.navigate("OtherWebPage/" + Uri.encode(url))
                                                         }
-                                                    }
-                                                } else {
-                                                    runCatching {
-                                                        context.startActivity(
-                                                            Intent(
-                                                                Intent.ACTION_VIEW,
-                                                                Uri.parse(url)
-                                                            )
-                                                        )
                                                     }
                                                 }
                                             },
@@ -1120,7 +1155,9 @@ fun App(webChromeClient: WebChromeClient) {
                                     NativeSettingsPage(
                                         onBack = { navController.popBackStack() },
                                         onOpenTheme = { navController.navigate("NativeThemePage") },
-                                        onOpenBackup = { navController.navigate("NativeBackupPage") }
+                                        onOpenBackup = { navController.navigate("NativeBackupPage") },
+                                        onOpenUpdate = { navController.navigate("NativeUpdatePage") },
+                                        onOpenFeedback = { navController.navigate("NativeFeedbackPage") }
                                     )
                                 }
                                 composable(
@@ -1227,9 +1264,33 @@ fun App(webChromeClient: WebChromeClient) {
                                                 )
                                             },
                                             onOpenNotice = { item ->
-                                                navController.navigate(
-                                                    "OtherWebPage/" + Uri.encode(item.url)
-                                                )
+                                                val noticeUrl = item.url
+                                                coroutineScope.launch {
+                                                    val spaceRoute = YamiboPostLinkUtil.nativeSpaceRoute(noticeUrl)
+                                                    when {
+                                                        YamiboPostLinkUtil.isExternalLink(noticeUrl) ->
+                                                            openExternalLink(context, noticeUrl)
+                                                        spaceRoute != null -> navController.navigate(spaceRoute)
+                                                        noticeUrl.contains("do=blog", ignoreCase = true) ||
+                                                            Regex("blog-\\d+-\\d+").containsMatchIn(noticeUrl) -> {
+                                                            navController.navigate(
+                                                                "NativeBlogDetailPage/" + Uri.encode(noticeUrl)
+                                                            )
+                                                        }
+                                                        noticeUrl.contains("do=pm", ignoreCase = true) ||
+                                                            noticeUrl.contains("touid=", ignoreCase = true) -> {
+                                                            navController.navigate(
+                                                                "NativePrivateMessagePage/" + Uri.encode(noticeUrl)
+                                                            )
+                                                        }
+                                                        openNativeForumPost(navController, noticeUrl) -> Unit
+                                                        else -> {
+                                                            navController.navigate(
+                                                                "OtherWebPage/" + Uri.encode(noticeUrl)
+                                                            )
+                                                        }
+                                                    }
+                                                }
                                             }
                                         )
                                         Box(
@@ -1303,9 +1364,16 @@ fun App(webChromeClient: WebChromeClient) {
                                             navController = navController,
                                             uid = GlobalData.currentUid,
                                             onOpenFriendSpace = { item ->
-                                                navController.navigate(
-                                                    "OtherWebPage/" + Uri.encode(item.spaceUrl)
-                                                )
+                                                val targetUid = item.uid.takeIf(String::isNotBlank)
+                                                if (targetUid != null) {
+                                                    navController.navigate(
+                                                        "NativeUserProfilePage/" + Uri.encode(targetUid)
+                                                    )
+                                                } else {
+                                                    navController.navigate(
+                                                        "OtherWebPage/" + Uri.encode(item.spaceUrl)
+                                                    )
+                                                }
                                             },
                                             onOpenPm = { item ->
                                                 navController.navigate(
@@ -1328,23 +1396,26 @@ fun App(webChromeClient: WebChromeClient) {
                                     }
                                 }
                                 composable(
-                                    "NativeDoingPage",
+                                    "NativeDoingPage?uid={uid}&doid={doid}",
+                                    arguments = listOf(
+                                        navArgument("uid") { defaultValue = "" },
+                                        navArgument("doid") { defaultValue = "" }
+                                    ),
                                     enterTransition = {
                                          fadeIn(tween(150))
                                     },
                                     popExitTransition = {
                                          fadeOut(tween(150))
                                     }
-                                ) {
+                                ) { entry ->
+                                    val targetUid = entry.arguments?.getString("uid").orEmpty()
+                                        .ifBlank { GlobalData.currentUid }
+                                    val targetDoId = entry.arguments?.getString("doid").orEmpty()
                                     Box(modifier = Modifier.fillMaxSize()) {
                                         NativeDoingPage(
                                             navController = navController,
-                                            uid = GlobalData.currentUid,
-                                            onCreateDoing = { url ->
-                                                navController.navigate(
-                                                    "OtherWebPage/" + Uri.encode(url)
-                                                )
-                                            }
+                                            uid = targetUid,
+                                            doId = targetDoId
                                         )
                                         Box(
                                             modifier = Modifier
@@ -1360,27 +1431,37 @@ fun App(webChromeClient: WebChromeClient) {
                                         }
                                     }
                                 }
+                                composable("NativeForumSearchPage") {
+                                    NativeForumSearchPage(navController)
+                                }
                                 composable(
-                                    "NativeBlogPage",
+                                    "NativeEditor/{url}",
+                                    arguments = listOf(navArgument("url") { type = NavType.StringType })
+                                ) { entry ->
+                                    NativeEditorPage(entry.arguments?.getString("url").orEmpty(), navController)
+                                }
+                                composable(
+                                    "NativeBlogPage?uid={uid}",
+                                    arguments = listOf(navArgument("uid") { defaultValue = "" }),
                                     enterTransition = {
                                          fadeIn(tween(150))
                                     },
                                     popExitTransition = {
                                          fadeOut(tween(150))
                                     }
-                                ) {
+                                ) { entry ->
+                                    val targetUid = entry.arguments?.getString("uid").orEmpty()
+                                        .ifBlank { GlobalData.currentUid }
                                     Box(modifier = Modifier.fillMaxSize()) {
                                         NativeBlogPage(
                                             navController = navController,
-                                            uid = GlobalData.currentUid,
+                                            uid = targetUid,
                                             onOpenBlog = { item ->
                                                 navController.navigate(
                                                     "NativeBlogDetailPage/" + Uri.encode(item.url)
                                                 )
                                             },
-                                            onOpenBlogAction = { url ->
-                                                navController.navigate("OtherWebPage/" + Uri.encode(url))
-                                            }
+                                            onOpenBlogAction = navController::openEditor
                                         )
                                         Box(
                                             modifier = Modifier
@@ -1429,9 +1510,10 @@ fun App(webChromeClient: WebChromeClient) {
                                     }
                                 }
                                 composable(
-                                    "NativeUserThreadsPage?tab={tab}",
+                                    "NativeUserThreadsPage?tab={tab}&uid={uid}",
                                     arguments = listOf(
-                                        navArgument("tab") { defaultValue = "thread" }
+                                        navArgument("tab") { defaultValue = "thread" },
+                                        navArgument("uid") { defaultValue = "" }
                                     ),
                                     enterTransition = {
                                          fadeIn(tween(150))
@@ -1443,7 +1525,7 @@ fun App(webChromeClient: WebChromeClient) {
                                     Box(modifier = Modifier.fillMaxSize()) {
                                         NativeUserThreadsPage(
                                             navController = navController,
-                                            uid = GlobalData.currentUid,
+                                            uid = entry.arguments?.getString("uid").orEmpty().ifBlank { GlobalData.currentUid },
                                             initialTab = entry.arguments?.getString("tab") ?: "thread",
                                             onOpenThread = { item ->
                                                 navController.navigate(
@@ -1459,6 +1541,140 @@ fun App(webChromeClient: WebChromeClient) {
                                             BottomNavBar(
                                                 navController = navController,
                                                 currentRoute = "NativeUserThreadsPage",
+                                                selectedRoute = "MinePage",
+                                                navBarVM = bottomNavBarVM
+                                            )
+                                        }
+                                    }
+                                }
+                                composable(
+                                    "NativeAlbums/{uid}?albumId={albumId}&title={title}",
+                                    arguments = listOf(
+                                        navArgument("albumId") { type = NavType.StringType; defaultValue = "" },
+                                        navArgument("title") { type = NavType.StringType; defaultValue = "" }
+                                    ),
+                                    enterTransition = { fadeIn(tween(150)) },
+                                    popExitTransition = { fadeOut(tween(150)) }
+                                ) { entry ->
+                                    val uidArg = Uri.decode(entry.arguments?.getString("uid").orEmpty())
+                                        .ifBlank { GlobalData.currentUid }
+                                    val albumIdArg = Uri.decode(entry.arguments?.getString("albumId").orEmpty())
+                                    val titleArg = Uri.decode(entry.arguments?.getString("title").orEmpty())
+                                    NativeAlbumsPage(navController, uidArg, albumIdArg, titleArg)
+                                }
+                                composable(
+                                    "NativeAlbums?uid={uid}&albumId={albumId}&title={title}",
+                                    arguments = listOf(
+                                        navArgument("uid") { type = NavType.StringType; defaultValue = "" },
+                                        navArgument("albumId") { type = NavType.StringType; defaultValue = "" },
+                                        navArgument("title") { type = NavType.StringType; defaultValue = "" }
+                                    ),
+                                    enterTransition = { fadeIn(tween(150)) },
+                                    popExitTransition = { fadeOut(tween(150)) }
+                                ) { entry ->
+                                    val uidArg = Uri.decode(entry.arguments?.getString("uid").orEmpty())
+                                        .ifBlank { GlobalData.currentUid }
+                                    val albumIdArg = Uri.decode(entry.arguments?.getString("albumId").orEmpty())
+                                    val titleArg = Uri.decode(entry.arguments?.getString("title").orEmpty())
+                                    NativeAlbumsPage(navController, uidArg, albumIdArg, titleArg)
+                                }
+                                composable(
+                                    "NativeWall/{uid}",
+                                    enterTransition = { fadeIn(tween(150)) },
+                                    popExitTransition = { fadeOut(tween(150)) }
+                                ) { entry ->
+                                    val uidArg = Uri.decode(entry.arguments?.getString("uid").orEmpty())
+                                        .ifBlank { GlobalData.currentUid }
+                                    NativeWallPage(navController, uidArg)
+                                }
+                                composable(
+                                    "NativeWall?uid={uid}",
+                                    arguments = listOf(
+                                        navArgument("uid") { type = NavType.StringType; defaultValue = "" }
+                                    ),
+                                    enterTransition = { fadeIn(tween(150)) },
+                                    popExitTransition = { fadeOut(tween(150)) }
+                                ) { entry ->
+                                    val uidArg = Uri.decode(entry.arguments?.getString("uid").orEmpty())
+                                        .ifBlank { GlobalData.currentUid }
+                                    NativeWallPage(navController, uidArg)
+                                }
+                                composable(
+                                    "NativeUserProfilePage/{uid}",
+                                    arguments = listOf(navArgument("uid") { type = NavType.StringType }),
+                                    enterTransition = { fadeIn(tween(150)) },
+                                    popExitTransition = { fadeOut(tween(150)) }
+                                ) { entry ->
+                                    val targetUid = Uri.decode(entry.arguments?.getString("uid").orEmpty())
+                                    Box(modifier = Modifier.fillMaxSize()) {
+                                        NativeUserProfilePage(
+                                            uid = targetUid,
+                                            navController = navController,
+                                            bottomBarPadding = lockedNavHeight + 52.dp,
+                                            onOpenCreditLog = { navController.navigate("NativeCreditLogPage") },
+                                            onOpenUserGroup = { navController.navigate("NativeUserGroupPage") },
+                                            onOpenPm = { pmUrl ->
+                                                navController.navigate(
+                                                    "NativePrivateMessagePage/" + Uri.encode(pmUrl)
+                                                )
+                                            }
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .padding(bottom = lockedNavHeight)
+                                        ) {
+                                            BottomNavBar(
+                                                navController = navController,
+                                                currentRoute = "NativeUserProfilePage",
+                                                selectedRoute = "MinePage",
+                                                navBarVM = bottomNavBarVM
+                                            )
+                                        }
+                                    }
+                                }
+                                composable(
+                                    "NativeCreditLogPage",
+                                    enterTransition = { fadeIn(tween(150)) },
+                                    popExitTransition = { fadeOut(tween(150)) }
+                                ) {
+                                    Box(modifier = Modifier.fillMaxSize()) {
+                                        NativeCreditLogPage(
+                                            navController = navController,
+                                            bottomBarPadding = lockedNavHeight + 52.dp
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .padding(bottom = lockedNavHeight)
+                                        ) {
+                                            BottomNavBar(
+                                                navController = navController,
+                                                currentRoute = "NativeCreditLogPage",
+                                                selectedRoute = "MinePage",
+                                                navBarVM = bottomNavBarVM
+                                            )
+                                        }
+                                    }
+                                }
+                                composable(
+                                    "NativeUserGroupPage",
+                                    enterTransition = { fadeIn(tween(150)) },
+                                    popExitTransition = { fadeOut(tween(150)) }
+                                ) {
+                                    Box(modifier = Modifier.fillMaxSize()) {
+                                        NativeUserGroupPage(
+                                            navController = navController,
+                                            bottomBarPadding = lockedNavHeight + 52.dp
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .padding(bottom = lockedNavHeight)
+                                        ) {
+                                            BottomNavBar(
+                                                navController = navController,
+                                                currentRoute = "NativeUserGroupPage",
                                                 selectedRoute = "MinePage",
                                                 navBarVM = bottomNavBarVM
                                             )
@@ -1514,12 +1730,9 @@ fun App(webChromeClient: WebChromeClient) {
                                         else fadeIn(tween(150))
                                     }
                                 ) {
-                                    val loadUrl =
-                                        URLDecoder.decode(it.arguments?.getString("url") ?: "", "utf-8")
-                                    val originalUrl = URLDecoder.decode(
-                                        it.arguments?.getString("originalUrl") ?: "",
-                                        "utf-8"
-                                    )
+                                    val loadUrl = it.arguments?.getString("url").orEmpty()
+                                    val originalUrl = it.arguments?.getString("originalUrl").orEmpty()
+                                    if (handleExternalDestination(loadUrl, navController)) return@composable
                                     val fastForward = it.arguments?.getBoolean("fastForward") ?: false
                                     val initialPage = it.arguments?.getInt("initialPage") ?: 0
 
@@ -1549,20 +1762,16 @@ fun App(webChromeClient: WebChromeClient) {
                                 composable(
                                     "ForumLoginPage"
                                 ) {
-                                    OtherWebPage(
-                                        url = "https://bbs.yamibo.com/member.php?mod=logging&action=login&mobile=no",
-                                        navController = navController,
-                                        webChromeClient = webChromeClient,
-                                        returnToNativeMineAfterLogin = true
-                                    )
+                                    NativeLoginPage(navController)
                                 }
                                 composable(
                                     "OtherWebPage/{url}",
                                     arguments = listOf(navArgument("url") { type = NavType.StringType })
                                 ) {
                                     it.arguments?.getString("url")?.let { url ->
+                                        if (handleExternalDestination(url, navController)) return@composable
                                         OtherWebPage(
-                                            url = URLDecoder.decode(url, "utf-8"),
+                                            url = url,
                                             navController = navController,
                                             webChromeClient = webChromeClient
                                         )
@@ -1574,8 +1783,9 @@ fun App(webChromeClient: WebChromeClient) {
                                 ) {
                                     it.arguments?.getString("url")?.let { url ->
                                         // 小说原帖 WebView 阅读：沉浸式阅读场景，底栏由策略隐藏。
+                                        if (handleExternalDestination(url, navController)) return@composable
                                         ReaderWebPage(
-                                            url = URLDecoder.decode(url, "utf-8"),
+                                            url = url,
                                             navController = navController,
                                             webChromeClient = webChromeClient
                                         )

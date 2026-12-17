@@ -2,6 +2,7 @@ package org.shirakawatyu.yamibo.novel.ui.page
 
 import androidx.compose.runtime.Composable
 import androidx.navigation.NavController
+import org.shirakawatyu.yamibo.novel.global.GlobalData
 import org.shirakawatyu.yamibo.novel.bean.space.SpaceListItem
 import org.shirakawatyu.yamibo.novel.bean.space.SpaceListRequest
 import org.shirakawatyu.yamibo.novel.bean.space.SpacePageKind
@@ -84,24 +85,41 @@ fun NativeFriendPage(
 fun NativeDoingPage(
     navController: NavController,
     uid: String = "",
-    onCreateDoing: (String) -> Unit = {}
+    doId: String = ""
 ) {
-    NativeSpaceListPage(
-        title = "记录",
-        tabs = listOf(
+    val cleanDoId = doId.trim()
+    val isSelf = uid.isBlank() || uid == GlobalData.currentUid
+    val tabs = when {
+        cleanDoId.isNotBlank() && isSelf -> listOf(
+            SpaceTabSpec("相关记录", SpaceListRequest(SpacePageKind.DOING, uid = uid, doId = cleanDoId)),
             SpaceTabSpec("我和好友的记录", SpaceListRequest(SpacePageKind.DOING, view = "we")),
             SpaceTabSpec("我的记录", SpaceListRequest(SpacePageKind.DOING, view = "me")),
             SpaceTabSpec("随便看看", SpaceListRequest(SpacePageKind.DOING, view = "all"))
-        ),
+        )
+        cleanDoId.isNotBlank() -> listOf(
+            SpaceTabSpec("相关记录", SpaceListRequest(SpacePageKind.DOING, uid = uid, doId = cleanDoId)),
+            SpaceTabSpec("全部记录", SpaceListRequest(SpacePageKind.DOING, uid = uid, view = "me"))
+        )
+        isSelf -> listOf(
+            SpaceTabSpec("我和好友的记录", SpaceListRequest(SpacePageKind.DOING, view = "we")),
+            SpaceTabSpec("我的记录", SpaceListRequest(SpacePageKind.DOING, view = "me")),
+            SpaceTabSpec("随便看看", SpaceListRequest(SpacePageKind.DOING, view = "all"))
+        )
+        else -> listOf(
+            SpaceTabSpec("记录", SpaceListRequest(SpacePageKind.DOING, uid = uid, view = "me"))
+        )
+    }
+    NativeSpaceListPage(
+        title = "记录",
+        tabs = tabs,
         navController = navController,
         uid = uid,
-        initialTabIndex = 1,
-        showBottomNavBar = true,
-        onTopBarAction = {
-            onCreateDoing(
-                "https://bbs.yamibo.com/home.php?mod=spacecp&ac=doing&mobile=no"
-            )
+        initialTabIndex = when {
+            cleanDoId.isNotBlank() -> 0
+            isSelf -> 1
+            else -> 0
         },
+        showBottomNavBar = true,
         onItemClick = {}
     )
 }
@@ -116,22 +134,33 @@ fun NativeBlogPage(
     onOpenBlog: (SpaceListItem.Blog) -> Unit,
     onOpenBlogAction: (String) -> Unit = {}
 ) {
+    val isSelf = uid.isBlank() || uid == GlobalData.currentUid
     NativeSpaceListPage(
         title = "日志",
-        tabs = listOf(
-            SpaceTabSpec("好友的日志", SpaceListRequest(SpacePageKind.BLOG, view = "we")),
-            SpaceTabSpec("我的日志", SpaceListRequest(SpacePageKind.BLOG, view = "me")),
-            SpaceTabSpec("随便看看", SpaceListRequest(SpacePageKind.BLOG, view = "all"))
-        ),
+        tabs = if (isSelf) {
+            listOf(
+                SpaceTabSpec("好友的日志", SpaceListRequest(SpacePageKind.BLOG, view = "we")),
+                SpaceTabSpec("我的日志", SpaceListRequest(SpacePageKind.BLOG, view = "me")),
+                SpaceTabSpec("随便看看", SpaceListRequest(SpacePageKind.BLOG, view = "all"))
+            )
+        } else {
+            listOf(
+                SpaceTabSpec("日志", SpaceListRequest(SpacePageKind.BLOG, uid = uid, view = "me"))
+            )
+        },
         navController = navController,
         uid = uid,
-        initialTabIndex = 1,
+        initialTabIndex = if (isSelf) 1 else 0,
         showBottomNavBar = true,
         showCategories = true,
-        onTopBarAction = {
-            onOpenBlogAction(
-                "https://bbs.yamibo.com/home.php?mod=spacecp&ac=blog&mobile=no"
-            )
+        onTopBarAction = if (isSelf) {
+            {
+                onOpenBlogAction(
+                    "https://bbs.yamibo.com/home.php?mod=spacecp&ac=blog&mobile=no"
+                )
+            }
+        } else {
+            null
         },
         onActionClick = onOpenBlogAction,
         onItemClick = { item ->

@@ -27,6 +27,7 @@ interface ForumApi {
         @Query("orderby") orderBy: String? = null,
         @Query("filter") filter: String? = null,
         @Query("typeid") typeId: String? = null,
+        @Query("digest") digest: Int? = null,
         @Query("mobile") mobile: String = "no"
     ): ResponseBody
 
@@ -43,6 +44,8 @@ interface ForumApi {
         @Query("tid") threadId: String,
         @Query("page") page: Int = 1,
         @Query("ppp") pageSize: Int = 20,
+        @Query("authorid") authorId: String? = null,
+        @Query("ordertype") orderType: Int? = null,
         @Query("mobile") mobile: String = "no"
     ): ResponseBody
 
@@ -59,7 +62,7 @@ interface ForumApi {
 
     /**
      * “查看全部评分”桌面版弹窗（返回带积分/用户名/时间/理由四列的完整列表）。
-     * 不走 mobile=2，与网页端 AJAX 弹窗一致，避免只拿到预览条目。
+     * 显式附带 mobile=no，避免手机版会话 Cookie 导致服务端下发精简列表。
      */
     @Headers("User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
     @GET("/forum.php")
@@ -68,20 +71,20 @@ interface ForumApi {
         @Query("action") action: String = "viewratings",
         @Query("tid") threadId: String,
         @Query("pid") postId: String,
+        @Query("mobile") mobile: String = "no",
         @Query("infloat") infloat: String = "yes",
         @Query("handlekey") handleKey: String = "viewratings",
         @Query("inajax") inAjax: String = "1",
         @Query("ajaxtarget") ajaxTarget: String = "fwin_content_viewratings"
     ): ResponseBody
 
-    @Headers("User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
     @GET("/forum.php")
     suspend fun getRatePopout(
         @Query("mod") mod: String = "misc",
         @Query("action") action: String = "rate",
         @Query("tid") threadId: String,
         @Query("pid") postId: String,
-        @Query("mobile") mobile: String = "no",
+        @Query("mobile") mobile: String = "2",
         @Query("infloat") infloat: String = "yes",
         @Query("handlekey") handleKey: String = "rate",
         @Query("inajax") inAjax: String = "1"

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="38dp"
+    android:height="38dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path android:pathData="M0 0H48V48H0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="48"
+                android:endY="48"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#EFE6FF" android:offset="0.0" />
+                <item android:color="#DCD0FF" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- 底部书签飘带 -->
+    <path
+        android:fillColor="#B89FF0"
+        android:pathData="M26.5 33H30.5V39.5L28.5 37.8L26.5 39.5Z" />
+    <!-- 深紫底封 -->
+    <path
+        android:fillColor="#5C3DA1"
+        android:pathData="M9.5 14C9.5 12.6 10.6 11.5 12 11.5C16.5 11.5 21 12.6 24 14.5C27 12.6 31.5 11.5 36 11.5C37.4 11.5 38.5 12.6 38.5 14V34.5C38.5 35.6 37.6 36.4 36.5 36.2C32 35.2 27.5 35.8 24 37.5C20.5 35.8 16 35.2 11.5 36.2C10.4 36.4 9.5 35.6 9.5 34.5Z" />
+    <!-- 左页 -->
+    <path
+        android:fillColor="#7B59C2"
+        android:pathData="M11 13.5C15.5 13 20 14 24 16V35.2C20 33.4 15.5 32.8 11 33.8Z" />
+    <!-- 右页 -->
+    <path
+        android:fillColor="#9170D4"
+        android:pathData="M37 13.5C32.5 13 28 14 24 16V35.2C28 33.4 32.5 32.8 37 33.8Z" />
+    <!-- 书脊折线与对称文字行 -->
+    <path
+        android:pathData="M24 16V34.8"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.0" />
+    <path
+        android:pathData="M14.5 19.5L20 20.5M14.5 24.5L20 25.5M28 20.5L33.5 19.5M28 25.5L33.5 24.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.1" />
+</vector>

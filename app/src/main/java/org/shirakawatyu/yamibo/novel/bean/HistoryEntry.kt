@@ -5,5 +5,7 @@ data class HistoryEntry(
     val title: String,
     val author: String,
     val section: String,
-    val timestamp: Long
+    val timestamp: Long,
+    val lastPage: Int = 1,
+    val lastPostId: String = ""
 )

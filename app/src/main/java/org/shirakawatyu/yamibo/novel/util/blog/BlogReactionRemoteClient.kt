@@ -18,9 +18,17 @@ internal data class BlogReactionOption(
     val actionUrl: String
 )
 
+internal data class BlogReactor(
+    val uid: String,
+    val name: String,
+    val avatarUrl: String?,
+    val reaction: String
+)
+
 internal data class BlogReactionSnapshot(
     val options: List<BlogReactionOption>,
-    val totalCount: Int
+    val totalCount: Int,
+    val reactors: List<BlogReactor> = emptyList()
 )
 
 internal data class BlogReactionUpdate(
@@ -40,9 +48,26 @@ internal object BlogReactionRemoteClient {
     )
 
     fun fetchSnapshot(ownerUid: String, blogId: String): BlogReactionSnapshot {
+        val safeBlogId = blogId.takeIf { it.matches(numericId) }
+            ?: throw IOException("无效的日志编号")
+        val ajaxClickUrl = "${FORUM_ROOT}home.php".toHttpUrl().newBuilder()
+            .addQueryParameter("mod", "spacecp")
+            .addQueryParameter("ac", "click")
+            .addQueryParameter("op", "show")
+            .addQueryParameter("clickid", "1")
+            .addQueryParameter("idtype", "blogid")
+            .addQueryParameter("id", safeBlogId)
+            .addQueryParameter("mobile", "no")
+            .addQueryParameter("inajax", "1")
+            .build()
+        val fromAjax = runCatching {
+            parseSnapshot(execute(Request.Builder().url(ajaxClickUrl).get()), ajaxClickUrl.toString())
+        }.getOrNull()
+        if (fromAjax != null) return fromAjax
+
         val blogUrl = desktopBlogUrl(ownerUid, blogId)
         return parseSnapshot(execute(Request.Builder().url(blogUrl).get()), blogUrl.toString())
-            ?: throw IOException("手机版表态信息暂时无法加载")
+            ?: throw IOException("表态信息暂时无法加载")
     }
 
     fun addReaction(ownerUid: String, blogId: String, clickId: String): BlogReactionUpdate {
@@ -185,9 +210,16 @@ internal object BlogReactionRemoteClient {
 
     internal fun parseSnapshot(html: String, baseUrl: String): BlogReactionSnapshot? {
         if (html.isBlank()) return null
-        val document = Jsoup.parse(html, baseUrl)
-        val clickDiv = document.selectFirst("#click_div") ?: return null
-        val options = clickDiv.select(".atd a[id^=click_]").mapNotNull { link ->
+        val unwrapped = if ("<![CDATA[" in html) {
+            html.substringAfter("<![CDATA[").substringBeforeLast("]]>")
+        } else html
+        val document = Jsoup.parse(unwrapped, baseUrl)
+        val clickDiv = document.selectFirst("#click_div")
+            ?: document.takeIf { it.selectFirst(".atd a[id^=click_], .atd a[href*='ac=click'][href*='op=add']") != null }
+            ?: return null
+        val anchors = clickDiv.select(".atd a[id^=click_]")
+            .ifEmpty { clickDiv.select(".atd a[href*='ac=click'][href*='op=add']") }
+        val options = anchors.mapNotNull { link ->
             val actionUrl = link.absUrl("href").ifBlank { link.attr("href") }
             val parsedAction = runCatching { actionUrl.toHttpUrl() }.getOrNull()
                 ?: return@mapNotNull null
@@ -201,11 +233,24 @@ internal object BlogReactionRemoteClient {
             BlogReactionOption(
                 clickId = clickId,
                 label = label,
-                count = link.selectFirst(".atdc em")?.text()?.trim()?.toIntOrNull() ?: 0,
+                count = link.selectFirst(".atdc em, em")?.text()?.trim()?.toIntOrNull() ?: 0,
                 actionUrl = actionUrl
             )
         }.distinctBy { it.clickId }
         if (options.isEmpty()) return null
+
+        val reactors = clickDiv.select("#trace_ul li").mapNotNull { row ->
+            val nameLink = row.selectFirst("p a") ?: return@mapNotNull null
+            val uid = Regex("(?:uid[-=]|space-uid-)(\\d+)").find(nameLink.attr("href"))
+                ?.groupValues?.getOrNull(1) ?: return@mapNotNull null
+            val name = nameLink.text().trim()
+            if (name.isBlank()) return@mapNotNull null
+            val avatar = row.selectFirst(".avt img")
+                ?.let { img -> img.absUrl("src").ifBlank { img.attr("src") } }
+                ?.takeIf(String::isNotBlank)
+            val reaction = row.selectFirst(".avt a")?.attr("title")?.trim().orEmpty()
+            BlogReactor(uid = uid, name = name, avatarUrl = avatar, reaction = reaction)
+        }
 
         val totalCount = Regex("(\\d+)\\s*人")
             .find(clickDiv.selectFirst("h3")?.text().orEmpty())
@@ -213,7 +258,7 @@ internal object BlogReactionRemoteClient {
             ?.getOrNull(1)
             ?.toIntOrNull()
             ?: options.sumOf { it.count }
-        return BlogReactionSnapshot(options, totalCount)
+        return BlogReactionSnapshot(options, totalCount, reactors)
     }
 
     internal fun extractResponseMessage(html: String): String {

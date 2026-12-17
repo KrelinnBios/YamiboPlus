@@ -61,6 +61,12 @@ class AutoSignManagerTest {
     }
 
     @Test
+    fun otherUsersSignRecordsWithoutMyButtonDoNotConfirmMySignIn() {
+        val html = """<div id="tblist"><div class="hui-media-content">今日已打卡</div></div>"""
+        assertEquals(TodaySignStatus.UNKNOWN, parseCapturedSignPage(html).status)
+    }
+
+    @Test
     fun visibleNotSignedButtonOverridesHistoricalSignedText() {
         val html = """
             <html><body>

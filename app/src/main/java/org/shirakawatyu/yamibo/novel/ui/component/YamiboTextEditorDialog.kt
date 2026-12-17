@@ -3,10 +3,15 @@ package org.shirakawatyu.yamibo.novel.ui.component
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.SentimentSatisfied
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
@@ -17,7 +22,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -56,15 +60,21 @@ fun YamiboTextEditorDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
     initialText: String = "",
+    onTextChange: (String) -> Unit = {},
+    draftKey: Any = title,
+    onDiscard: (() -> Unit)? = null,
     subtitle: String? = null,
     busy: Boolean = false,
     minimumLength: Int = 1,
     maximumLength: Int? = null,
     minLines: Int = 4,
     maxLines: Int = 9,
-    showForumSmilies: Boolean = false
+    showForumSmilies: Boolean = false,
+    confirmEnabled: Boolean = true,
+    inputVisible: Boolean = true,
+    beforeInput: (@Composable ((String) -> Unit) -> Unit)? = null
 ) {
-    var value by remember(title, initialText) {
+    var value by remember(draftKey) {
         mutableStateOf(
             TextFieldValue(
                 text = initialText,
@@ -72,10 +82,10 @@ fun YamiboTextEditorDialog(
             )
         )
     }
-    var showSmilies by remember(title) { mutableStateOf(false) }
+    var showSmilies by remember(draftKey) { mutableStateOf(false) }
     val trimmedLength = value.text.trim().length
     val withinMaximum = maximumLength == null || value.text.length <= maximumLength
-    val canConfirm = !busy && trimmedLength >= minimumLength && withinMaximum
+    val canConfirm = inputVisible && confirmEnabled && !busy && trimmedLength >= minimumLength && withinMaximum
     val countText = when {
         maximumLength != null -> trimmedLength.toString() + " / " + maximumLength
         minimumLength > 1 -> trimmedLength.toString() + " / 至少 " + minimumLength + " 字"
@@ -107,102 +117,118 @@ fun YamiboTextEditorDialog(
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = title,
-                    color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold
-                )
-                subtitle?.takeIf(String::isNotBlank)?.let { message ->
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer
-                    ) {
-                        Text(
-                            text = message,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall,
-                            lineHeight = 18.sp,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
-                        )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = title,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    IconButton(onClick = onDismiss, enabled = !busy) {
+                        Icon(Icons.Default.Close, contentDescription = "关闭")
                     }
                 }
-                OutlinedTextField(
-                    value = value,
-                    onValueChange = { next ->
-                        if (maximumLength == null || next.text.length <= maximumLength) {
-                            value = next
+                Column(
+                    modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    subtitle?.takeIf(String::isNotBlank)?.let {
+                        Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    beforeInput?.invoke { text ->
+                        value = TextFieldValue(text, TextRange(text.length))
+                        onTextChange(text)
+                    }
+                    if (inputVisible) {
+                        OutlinedTextField(
+                            value = value,
+                            onValueChange = { next ->
+                                if (maximumLength == null || next.text.length <= maximumLength) {
+                                    value = next
+                                    onTextChange(next.text)
+                                }
+                            },
+                            enabled = !busy,
+                            placeholder = { Text(placeholder) },
+                            minLines = minLines,
+                            maxLines = maxLines,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                                disabledBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                cursorColor = MaterialTheme.colorScheme.primary
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 108.dp, max = 320.dp)
+                        )
+                        if (showForumSmilies && showSmilies) {
+                            ForumSmileyGrid(
+                                enabled = !busy,
+                                onSelect = { token ->
+                                    val start = value.selection.min
+                                    val end = value.selection.max
+                                    val newLength = value.text.length - (end - start) + token.length
+                                    if (maximumLength == null || newLength <= maximumLength) {
+                                        val newText = value.text.replaceRange(start, end, token)
+                                        value = TextFieldValue(
+                                            text = newText,
+                                            selection = TextRange(start + token.length)
+                                        )
+                                        onTextChange(newText)
+                                    }
+                                }
+                            )
                         }
-                    },
-                    enabled = !busy,
-                    placeholder = { Text(placeholder) },
-                    minLines = minLines,
-                    maxLines = maxLines,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 132.dp, max = 320.dp)
-                )
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (showForumSmilies) {
-                        TextButton(
-                            enabled = !busy,
-                            onClick = { showSmilies = !showSmilies },
-                            contentPadding = PaddingValues(horizontal = 4.dp)
-                        ) {
-                            Text(if (showSmilies) "收起表情" else "论坛表情")
+                        IconButton(enabled = !busy, onClick = { showSmilies = !showSmilies }) {
+                            Icon(
+                                Icons.Outlined.SentimentSatisfied,
+                                contentDescription = if (showSmilies) "收起表情" else "论坛表情",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
                         }
                     }
-                    Spacer(Modifier.weight(1f))
                     Text(
-                        text = countText,
+                        text = if (inputVisible) countText else "",
+                        modifier = Modifier.weight(1f),
                         color = countColor,
                         style = MaterialTheme.typography.labelSmall
                     )
-                }
-                if (showForumSmilies && showSmilies) {
-                    ForumSmileyGrid(
-                        enabled = !busy,
-                        onSelect = { token ->
-                            val start = value.selection.min
-                            val end = value.selection.max
-                            val newLength = value.text.length - (end - start) + token.length
-                            if (maximumLength == null || newLength <= maximumLength) {
-                                val newText = value.text.replaceRange(start, end, token)
-                                value = TextFieldValue(
-                                    text = newText,
-                                    selection = TextRange(start + token.length)
-                                )
+                    if (inputVisible && onDiscard != null && value.text.isNotEmpty()) {
+                        TextButton(
+                            enabled = !busy,
+                            onClick = {
+                                value = TextFieldValue("")
+                                onTextChange("")
+                                onDiscard()
                             }
+                        ) {
+                            Text("清空")
                         }
-                    )
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                    }
                     TextButton(enabled = !busy, onClick = onDismiss) {
                         Text("取消")
                     }
                     Spacer(Modifier.width(8.dp))
                     Button(
-                        enabled = canConfirm || busy,
+                        enabled = canConfirm,
                         onClick = {
                             if (!busy) onConfirm(value.text.trim())
                         },
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(50)
                     ) {
                         if (busy) {
                             CircularProgressIndicator(

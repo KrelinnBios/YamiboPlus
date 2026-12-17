@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="38dp"
+    android:height="38dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path android:pathData="M0 0H48V48H0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="48"
+                android:endY="48"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#FFF4D6" android:offset="0.0" />
+                <item android:color="#FDE0A6" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- 底层页边 -->
+    <path
+        android:fillColor="#E4923A"
+        android:pathData="M14 11H34C35.7 11 37 12.3 37 14V35C37 36.7 35.7 38 34 38H14C12.3 38 11 36.7 11 35V14C11 12.3 12.3 11 14 11Z" />
+    <!-- 前层暖棕封面 -->
+    <path
+        android:fillColor="#C3661A"
+        android:pathData="M13 9.5H29.5L35.5 15.5V34C35.5 35.7 34.2 37 32.5 37H13C11.3 37 10 35.7 10 34V12.5C10 10.8 11.3 9.5 13 9.5Z" />
+    <!-- 右上折角 -->
+    <path
+        android:fillColor="#FFE8B5"
+        android:pathData="M29.5 9.5V14C29.5 14.8 30.2 15.5 31 15.5H35.5Z" />
+    <!-- 几何对称圆润问号 -->
+    <path
+        android:pathData="M18.6 18.8C18.6 16.3 20.6 14.6 23 14.6C25.4 14.6 27.3 16.2 27.3 18.4C27.3 20.6 25.3 21.4 23.8 22.4C23.1 22.9 22.8 23.5 22.8 24.6V25.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.8" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M22.8 29.2A1.7 1.7 0 1 0 22.8 32.6A1.7 1.7 0 1 0 22.8 29.2Z" />
+</vector>

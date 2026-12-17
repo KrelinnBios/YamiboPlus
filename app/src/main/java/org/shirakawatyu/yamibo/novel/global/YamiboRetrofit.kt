@@ -13,14 +13,15 @@ import okhttp3.Request
 import okhttp3.dnsoverhttps.DnsOverHttps
 import org.shirakawatyu.yamibo.novel.YamiboApplication
 import org.shirakawatyu.yamibo.novel.constant.RequestConfig
-import org.shirakawatyu.yamibo.novel.util.ForumRedirectCookieUtil
 import org.shirakawatyu.yamibo.novel.util.LanguageModeUtil
 import org.shirakawatyu.yamibo.novel.util.AppErrorLog
 import org.shirakawatyu.yamibo.novel.util.YamiboSession
 import org.shirakawatyu.yamibo.novel.util.Waf405RecoveryManager
 import org.shirakawatyu.yamibo.novel.util.Waf405RecoveryPolicy
 import org.shirakawatyu.yamibo.novel.util.manga.ImageCheckerUtil
-import org.shirakawatyu.yamibo.novel.util.network.RateLimitInterceptor
+import org.shirakawatyu.yamibo.novel.util.network.ForumImageRedirectSessionGuardInterceptor
+import org.shirakawatyu.yamibo.novel.util.network.ForumImageSessionAppInterceptor
+import org.shirakawatyu.yamibo.novel.util.network.ForumImageSessionPolicy
 import org.shirakawatyu.yamibo.novel.util.network.TtlDnsCache
 import org.shirakawatyu.yamibo.novel.util.network.WafCookieHandshakeInterceptor
 import org.shirakawatyu.yamibo.novel.util.network.WafCookieStore
@@ -64,8 +65,18 @@ class DynamicDns(private val bootstrapClient: OkHttpClient) : okhttp3.Dns {
 
     private val manualDnsCache = ConcurrentHashMap<String, Dns>()
 
-    private val raceExecutor = Executors.newFixedThreadPool(2) { r ->
+    private val raceExecutor = Executors.newCachedThreadPool { r ->
         Thread(r, "DnsRace").apply { isDaemon = true }
+    }
+
+    internal companion object {
+        /** RFC 2544 Fake-IP 段 198.18.0.0/15，用于识别 Clash/Mihomo/Surge TUN 代理路由。 */
+        internal fun isFakeIpAddress(address: InetAddress): Boolean {
+            val raw = address.address
+            return raw.size == 4 &&
+                (raw[0].toInt() and 0xFF) == 198 &&
+                (raw[1].toInt() and 0xFF) in 18..19
+        }
     }
 
     private fun getBootstrapHostsForDoHUrl(url: HttpUrl): List<InetAddress> {
@@ -110,16 +121,34 @@ class DynamicDns(private val bootstrapClient: OkHttpClient) : okhttp3.Dns {
             }
         }
 
+        val systemResult = runCatching { systemDns.lookup(hostname) }.getOrNull()
+        if (systemResult != null && systemResult.any(::isFakeIpAddress)) {
+            return systemResult
+        }
+
         val ecs = ExecutorCompletionService<List<InetAddress>>(raceExecutor)
         val futures = listOf(
             ecs.submit { aliDns.lookup(hostname) },
             ecs.submit { tencentDns.lookup(hostname) }
         )
         return try {
-            ecs.poll(1500, TimeUnit.MILLISECONDS)?.get()
-                ?: systemDns.lookup(hostname)
+            val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(1500L)
+            var resolved: List<InetAddress>? = null
+            repeat(futures.size) {
+                val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNs - System.nanoTime())
+                if (remainingMs <= 0L) return@repeat
+                val future = ecs.poll(remainingMs, TimeUnit.MILLISECONDS) ?: return@repeat
+                val candidate = runCatching { future.get() }.getOrNull()
+                if (!candidate.isNullOrEmpty()) {
+                    resolved = candidate
+                    return@repeat
+                }
+            }
+            resolved ?: systemResult ?: systemDns.lookup(hostname)
         } catch (_: Exception) {
-            systemDns.lookup(hostname)
+            systemResult ?: systemDns.lookup(hostname)
+        } finally {
+            futures.forEach { it.cancel(true) }
         }
     }
 }
@@ -146,8 +175,11 @@ class YamiboRetrofit {
             return LanguageModeUtil.acceptLanguageHeader(GlobalData.languageMode.value)
         }
 
+        private fun isPublicStaticResource(url: HttpUrl): Boolean =
+            ForumImageSessionPolicy.isPublicForumStaticImage(url)
+
         private fun isYamiboHost(host: String): Boolean =
-            host == "yamibo.com" || host.endsWith(".yamibo.com")
+            host.equals(ForumImageSessionPolicy.FORUM_TRUSTED_HOST, ignoreCase = true)
 
         private val lastWafLogTimes = ConcurrentHashMap<String, Long>()
 
@@ -197,7 +229,7 @@ class YamiboRetrofit {
                 0L,
                 enableCache = false,
                 enableImageChecker = true,
-                maxRequestsPerHost = 6
+                maxRequestsPerHost = 8
             )
         }
 
@@ -209,6 +241,20 @@ class YamiboRetrofit {
                 .build()
         }
 
+        fun configureCoilClient(
+            base: OkHttpClient,
+            maxRequestsPerHost: Int,
+            extraInterceptors: List<okhttp3.Interceptor> = emptyList()
+        ): OkHttpClient {
+            val builder = base.newBuilder()
+                .dispatcher(okhttp3.Dispatcher().apply { this.maxRequestsPerHost = maxRequestsPerHost })
+                .cache(null)
+            builder.interceptors().add(0, ForumImageSessionAppInterceptor())
+            extraInterceptors.forEach { builder.addInterceptor(it) }
+            builder.addNetworkInterceptor(ForumImageRedirectSessionGuardInterceptor())
+            return builder.build()
+        }
+
         fun getInstance(): Retrofit {
             return YamiboInstance
         }
@@ -218,7 +264,7 @@ class YamiboRetrofit {
             cacheSize: Long,
             enableCache: Boolean,
             enableImageChecker: Boolean,
-            maxRequestsPerHost: Int = 5
+            maxRequestsPerHost: Int = 12
         ): OkHttpClient {
             val customDispatcher = okhttp3.Dispatcher().apply {
                 this.maxRequestsPerHost = maxRequestsPerHost
@@ -227,6 +273,8 @@ class YamiboRetrofit {
                 .dispatcher(customDispatcher)
                 .dns(sharedDns)
                 .connectionPool(sharedConnectionPool)
+                .connectTimeout(8, TimeUnit.SECONDS)
+                .readTimeout(12, TimeUnit.SECONDS)
                 .pingInterval(20, TimeUnit.SECONDS)
 
             if (enableCache) {
@@ -237,8 +285,18 @@ class YamiboRetrofit {
             // 1. 应用拦截器
             builder.addInterceptor { chain ->
                 val original = chain.request()
-                if (!isYamiboHost(original.url.host)) {
-                    return@addInterceptor chain.proceed(original)
+                if (!ForumImageSessionPolicy.isTrustedForumOrigin(original.url)) {
+                    val hasCookie = !original.header("Cookie").isNullOrEmpty()
+                    val hasForumReferer = ForumImageSessionPolicy.isForumRefererHeader(original.header("Referer"))
+                    val sanitized = if (hasCookie || hasForumReferer) {
+                        original.newBuilder().apply {
+                            if (hasCookie) removeHeader("Cookie")
+                            if (hasForumReferer) removeHeader("Referer")
+                        }.build()
+                    } else {
+                        original
+                    }
+                    return@addInterceptor chain.proceed(sanitized)
                 }
 
                 val existingUa = original.header("User-Agent")
@@ -254,25 +312,27 @@ class YamiboRetrofit {
                 // WAF 凭证在 405 后由 Waf405RecoveryManager 集中刷新；本拦截器只
                 // 关心请求/响应头与重试，不再做静默预热。
 
-                // 显式 Cookie（如电脑版模板）保持优先，同时补上 CookieManager 中仅运行期存在的
-                // nox_* 等 WAF Cookie；持久化快照只兜底缺失的登录/会话字段。
-                val cookie = YamiboSession.mergeCookieHeaders(
-                    listOf(
-                        original.header("Cookie").orEmpty(),
-                        YamiboSession.cookieFor(original.url.toString())
-                    )
-                )
-
                 val requestBuilder = original.newBuilder()
                     .header("User-Agent", finalUa)
                     .header("Accept", RequestConfig.ACCEPT)
                     .header("Accept-Language", acceptLanguage())
-                    .header("Cookie", cookie)
 
-                if (
-                    isYamiboHost(original.url.host) &&
-                    original.header("Referer").isNullOrBlank()
-                ) {
+                // 公开静态资源（头像、表情、论坛图标）无需登录 Cookie，避免并发加载时反复抢 Chromium CookieManager 锁。
+                if (!isPublicStaticResource(original.url)) {
+                    // 显式 Cookie（如电脑版模板）保持优先，同时补上 CookieManager 中仅运行期存在的
+                    // nox_* 等 WAF Cookie；持久化快照只兜底缺失的登录/会话字段。
+                    val cookie = YamiboSession.mergeCookieHeaders(
+                        listOf(
+                            original.header("Cookie").orEmpty(),
+                            YamiboSession.cookieFor(original.url.toString())
+                        )
+                    )
+                    requestBuilder.header("Cookie", cookie)
+                } else {
+                    requestBuilder.removeHeader("Cookie")
+                }
+
+                if (original.header("Referer").isNullOrBlank()) {
                     requestBuilder.header("Referer", "https://bbs.yamibo.com/")
                 }
 
@@ -281,9 +341,6 @@ class YamiboRetrofit {
                     .build()
 
                 proceedWithDnsRecovery(chain, request)
-            }
-            if (enableImageChecker) {
-                builder.addNetworkInterceptor(RateLimitInterceptor(100L))
             }
             // 2. 网络拦截器
             builder.addNetworkInterceptor { chain ->
@@ -305,13 +362,30 @@ class YamiboRetrofit {
 
                 if (checkedResponse.isSuccessful) {
                     val isStaticResource = urlStr.contains(staticResourceRegex)
+                    val isPublicStatic = isPublicStaticResource(request.url)
 
-                    if (isStaticResource) {
-                        if (isForumImage) {
+                    if (isStaticResource || isPublicStatic) {
+                        val isProtectedOrAuthed =
+                            ForumImageSessionPolicy.isProtectedForumImage(request.url) ||
+                                !request.header("Cookie").isNullOrBlank()
+                        if (isProtectedOrAuthed) {
+                            return@addNetworkInterceptor checkedResponse.newBuilder()
+                                .header("Cache-Control", "private, no-store")
+                                .removeHeader("Pragma")
+                                .removeHeader("Expires")
+                                .build()
+                        } else if (isForumImage) {
                             val maxAge = 60 * 60 * 2
                             return@addNetworkInterceptor checkedResponse.newBuilder()
                                 .header("Cache-Control", "public, max-age=$maxAge")
                                 .removeHeader("Pragma")
+                                .removeHeader("Expires")
+                                .build()
+                        } else if (isPublicStatic) {
+                            return@addNetworkInterceptor checkedResponse.newBuilder()
+                                .header("Cache-Control", "public, max-age=86400")
+                                .removeHeader("Pragma")
+                                .removeHeader("Expires")
                                 .build()
                         } else {
                             val baseMaxAge = 60 * 60 * 24 * 7
@@ -439,6 +513,8 @@ class YamiboRetrofit {
                     sharedConnectionPool.evictAll()
                     backoff(attempt)
                 } catch (e: IOException) {
+                    // 页面主动取消不代表连接异常，保留其他请求正在复用的 DNS 和连接池。
+                    if (chain.call().isCanceled()) throw e
                     lastError = e
                     val isConnectIssue = isConnectFailure(e)
                     val canRetry = attempt < 3 &&
@@ -534,125 +610,6 @@ class YamiboRetrofit {
             } catch (_: Exception) {
                 false
             }
-        }
-        // 是否排除暗黑改为按页面内容判断（只排除自定义 DIY 空间）：所有 bbs 主框架页都照常
-        // 经代理抓取，再由 injectThemeCssIntoHtml → MemberSpaceGuard.isMemberSpaceHtml 决定
-            // 注不注入。普通空间也能变深色，只有用了自定义背景图的 DIY 空间保持原样。
-            fun proxyHtmlForDarkMode(request: android.webkit.WebResourceRequest): String? {
-                val urlStr = request.url.toString()
-                if (request.method != "GET" || !urlStr.startsWith("https://bbs.yamibo.com")) return null
-                // mod=redirect（如「我的回复」的 goto=findpost）不走代理：让 WebView 像原色模式那样原生跟随
-                // 302 落到真正的帖子 URL（#pidXXX 锚点由服务器重定向保留），那一跳的帖子页再被本代理正常注入
-                // 深色样式。曾用「代理内容替换：URL 停在 findpost、内容换成帖子」实现首屏即深色，但暗黑下点
-                // 「我的回复」会瞬间被弹回列表、甚至到不了楼层（URL 与内容不一致与 MinePage 状态机冲突）。
-                // 改为原生跳转后行为与原色一致，只是多一跳重定向（可能有极短闪烁），换来导航正确。
-                if (urlStr.contains("mod=redirect", ignoreCase = true) ||
-                    urlStr.contains("goto=findpost", ignoreCase = true)
-                ) {
-                    return null
-                }
-                //
-                // okHttpClient 没有 CookieJar：若让它自动跟随重定向，中途响应的 Set-Cookie 不会带到后续
-                // 请求上。Discuz 的「电脑版/手机版」切换正是「Set-Cookie: mobile=... + 302」，自动跟随会
-                // 让跟随后的请求仍用旧 cookie，服务器返回切换前的模板——表现为暗黑下点「电脑版」要点两次
-                // （第一次只把 cookie 同步进了 CookieManager，第二次才生效）。亮色模式由 WebView 原生导航，
-                // 其自带 cookie 处理会跨重定向带上新 cookie，故一次到位。
-                // 这里关闭自动跟随，在本次代理链内同步合并 Set-Cookie，同时写回 CookieManager，
-                // 使切换一次到位；普通页面无重定向，循环只跑一跳，行为与原先一致。
-                return try {
-                    val cm = android.webkit.CookieManager.getInstance()
-                    val manualRedirectClient = okHttpClient.newBuilder()
-                        .followRedirects(false)
-                        .followSslRedirects(false)
-                        .build()
-
-                    var currentUrl = urlStr
-                    var redirectCookie = cm.getCookie(currentUrl).orEmpty()
-                    var anchor: String? = null
-                    var hops = 0
-                    while (true) {
-                        val reqBuilder = okhttp3.Request.Builder().url(currentUrl)
-                        // 仅首跳沿用 WebView 原请求头；后续跳为服务器重定向目标，用干净请求头即可。
-                        if (hops == 0) {
-                            request.requestHeaders?.forEach { (k, v) -> reqBuilder.header(k, v) }
-                        }
-                        // CookieManager#setCookie 是异步的，不能在重定向下一跳立即依赖它。
-                        // 在本次代理链内同步合并 Set-Cookie，确保 mobile=no/2 当场生效。
-                        if (redirectCookie.isNotEmpty()) reqBuilder.header("Cookie", redirectCookie)
-                        if (reqBuilder.build().header("Referer").isNullOrBlank()) {
-                            reqBuilder.header("Referer", "https://bbs.yamibo.com/")
-                        }
-                        // 签到页是动态状态页：强制向服务器重新校验，避免 OkHttp 磁盘缓存命中旧响应，
-                        // 导致显示的签到状态与后台自动签到后的真实状态不一致。
-                        if (currentUrl.contains("zqlj_sign", ignoreCase = true)) {
-                            reqBuilder.header("Cache-Control", "no-cache")
-                        }
-
-                        val response = manualRedirectClient.newCall(reqBuilder.build()).execute()
-                        redirectCookie = ForumRedirectCookieUtil.merge(
-                            redirectCookie,
-                            response.request.url,
-                            response.headers("Set-Cookie")
-                        )
-                        // 同时把本跳 Set-Cookie 写回 CookieManager，供 WebView 后续导航使用
-                        syncSetCookieToWebView(response)
-
-                        if (response.isRedirect) {
-                            val location = response.header("Location")
-                            val resolved = location?.let { response.request.url.resolve(it) }
-                            response.close()
-                            if (resolved == null || hops >= 8) return null
-                            if (anchor == null && location.contains('#')) {
-                                anchor = location.substring(location.indexOf('#'))
-                            }
-                            currentUrl = resolved.toString()
-                            hops++
-                            continue
-                        }
-
-                        if (!response.isSuccessful) {
-                            response.close()
-                            return null
-                        }
-                        val body = response.body?.string()
-                        response.close()
-                        return if (body != null && anchor != null) {
-                            injectAnchorScrollScript(body, anchor)
-                        } else {
-                            body
-                        }
-                    }
-                    @Suppress("UNREACHABLE_CODE")
-                    null
-                } catch (_: Exception) {
-                    null
-                }
-        }
-
-        /** 在 HTML 中注入锚点滚动脚本，保留 #pidXXX 跳转。*/
-        private fun injectAnchorScrollScript(html: String, anchor: String): String {
-            val script = "<script>setTimeout(function(){location.hash='${anchor.substringAfter("#")}';},80);</script>"
-            return if (html.contains("</body>")) {
-                html.replace("</body>", "$script</body>")
-            } else {
-                html + script
-            }
-        }
-
-        /** 将 OkHttp 响应链中的 Set-Cookie 同步到 WebView 的 CookieManager */
-        private fun syncSetCookieToWebView(response: okhttp3.Response) {
-            try {
-                val cm = android.webkit.CookieManager.getInstance()
-                var resp: okhttp3.Response? = response
-                while (resp != null) {
-                    val url = resp.request.url.toString()
-                    for (header in resp.headers("Set-Cookie")) {
-                        cm.setCookie(url, header)
-                    }
-                    resp = resp.priorResponse
-                }
-                cm.flush()
-            } catch (_: Exception) {}
         }
 
         fun getPcUserAgent(): String = pcUaList.random()

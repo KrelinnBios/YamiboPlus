@@ -1,10 +1,8 @@
 package org.shirakawatyu.yamibo.novel
 
-import android.app.Activity
 import android.app.Application
-import android.os.Bundle
+import android.content.Context
 import android.os.Looper
-import android.webkit.WebSettings
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.annotation.ExperimentalCoilApi
@@ -13,10 +11,13 @@ import coil.memory.MemoryCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import okhttp3.Dispatcher
 import okhttp3.brotli.BrotliInterceptor
+import org.shirakawatyu.yamibo.novel.constant.RequestConfig
 import org.shirakawatyu.yamibo.novel.global.GlobalData
 import org.shirakawatyu.yamibo.novel.global.YamiboRetrofit
-import org.shirakawatyu.yamibo.novel.util.manga.FastScrollDebounceInterceptor
+import org.shirakawatyu.yamibo.novel.ui.vm.ReplyDraftStore
+import org.shirakawatyu.yamibo.novel.util.network.ForumProtectedImageCacheScopeInterceptor
 import org.shirakawatyu.yamibo.novel.util.network.NetworkPreWarmer
 import org.shirakawatyu.yamibo.novel.util.PageJsScripts
 import org.shirakawatyu.yamibo.novel.util.CacheMaintenance
@@ -34,6 +35,21 @@ class YamiboApplication : Application(), ImageLoaderFactory {
         lateinit var globalCacheDir: File
             private set
         var systemUserAgent: String = ""
+
+        private const val UA_PREFS = "yamibo_ua_cache"
+        private const val UA_KEY = "webview_ua"
+
+        fun updateWebViewUserAgent(context: Context, userAgent: String?) {
+            val cleaned = userAgent?.trim().orEmpty()
+            if (cleaned.isBlank() || cleaned.contains("Dalvik", ignoreCase = true)) return
+            if (systemUserAgent == cleaned) return
+            systemUserAgent = cleaned
+            context.applicationContext
+                .getSharedPreferences(UA_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putString(UA_KEY, cleaned)
+                .apply()
+        }
     }
 
     @OptIn(ExperimentalCoilApi::class)
@@ -43,7 +59,9 @@ class YamiboApplication : Application(), ImageLoaderFactory {
         application = this
         globalCacheDir = applicationContext.cacheDir
 
+        GlobalData.applicationContext = applicationContext
         GlobalData.dataStore = applicationContext.dataStore
+        ReplyDraftStore.shared.preload()
         ForumBlocklistManager.initialize()
 
         try {
@@ -76,57 +94,39 @@ class YamiboApplication : Application(), ImageLoaderFactory {
 
         WebViewPool.init(this)
 
+        // 绝不使用 Dalvik JVM UA，避免 Cloudflare WAF 403/405 拦截移动端接口。
+        val cachedUa = getSharedPreferences(UA_PREFS, Context.MODE_PRIVATE)
+            .getString(UA_KEY, null)
+            ?.takeIf { it.isNotBlank() && !it.contains("Dalvik", ignoreCase = true) }
+        systemUserAgent = cachedUa ?: RequestConfig.UA
         Looper.myQueue().addIdleHandler {
-            try {
-                systemUserAgent = WebSettings.getDefaultUserAgent(this@YamiboApplication)
-            } catch (_: Exception) {
-                systemUserAgent = System.getProperty("http.agent") ?: ""
+            CoroutineScope(Dispatchers.IO).launch {
+                NetworkPreWarmer.warmUp()
             }
-
-            NetworkPreWarmer.warmUp()
             false
         }
-
-        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
-            private var hasWarmedUp = false
-
-            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
-                if (!hasWarmedUp) {
-                    Looper.myQueue().addIdleHandler {
-                        if (!activity.isFinishing && !activity.isDestroyed) {
-                            WebViewPool.deepWarmUp(this@YamiboApplication)
-                            hasWarmedUp = true
-                        }
-                        false
-                    }
-                }
-            }
-
-            override fun onActivityStarted(activity: Activity) {}
-            override fun onActivityResumed(activity: Activity) {}
-            override fun onActivityPaused(activity: Activity) {}
-            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
-            override fun onActivityDestroyed(activity: Activity) {}
-            override fun onActivityStopped(activity: Activity) {}
-        })
     }
 
     override fun newImageLoader(): ImageLoader {
         val coilDefaultClient by lazy {
-            YamiboRetrofit.okHttpClient.newBuilder()
-                .addInterceptor(BrotliInterceptor)
-                .build()
+            YamiboRetrofit.configureCoilClient(
+                base = YamiboRetrofit.okHttpClient,
+                maxRequestsPerHost = 20,
+                extraInterceptors = listOf(BrotliInterceptor)
+            )
         }
 
         val coilThreadClient by lazy {
-            YamiboRetrofit.threadOkHttpClient.newBuilder()
-                .addInterceptor(BrotliInterceptor)
-                .build()
+            YamiboRetrofit.configureCoilClient(
+                base = YamiboRetrofit.threadOkHttpClient,
+                maxRequestsPerHost = 8,
+                extraInterceptors = listOf(BrotliInterceptor)
+            )
         }
 
         return ImageLoader.Builder(this)
             .components {
-                add(FastScrollDebounceInterceptor())
+                add(ForumProtectedImageCacheScopeInterceptor())
             }
             .memoryCache {
                 MemoryCache.Builder(this)

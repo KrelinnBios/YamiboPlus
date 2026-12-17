@@ -373,7 +373,7 @@ fun ReaderPage(
         LaunchedEffect(openedFromFavorite, hasRealContent) {
             if (openedFromFavorite && hasRealContent && !automaticRefreshTriggered) {
                 automaticRefreshTriggered = true
-                readerVM.forceRefreshCurrentPage()
+                readerVM.forceRefreshCurrentPage(silentIfContentPresent = true)
             }
         }
         LaunchedEffect(
@@ -497,7 +497,8 @@ fun ReaderPage(
                         val threadId = ReaderReturnBridge.extractTid(originalUrl)
                             ?: YamiboPostLinkUtil.extractThreadId(originalUrl)
                         readerVM.scheduleDiskCacheRefresh()
-                        if (previousRoute?.startsWith("NativeThreadPage") == true) {
+                        if (previousRoute?.startsWith("NativeThreadPage") == true && threadId != null &&
+                            navController.previousBackStackEntry?.arguments?.getString("threadId") == threadId) {
                             navController.navigateUp()
                         } else if (threadId != null) {
                             navController.navigate("NativeThreadPage/$threadId") {

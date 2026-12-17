@@ -5,6 +5,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * 应用主题枚举。移植自 NeoDBLite 的配色，并保留 YamiboReaderLite 的经典浅色主题作为默认。
@@ -779,6 +780,37 @@ enum class YamiboAppTheme(val label: String, val isDark: Boolean, val scheme: Co
         )
     );
 
+    internal val pureBlackScheme: ColorScheme by lazy {
+        if (!isDark) {
+            scheme
+        } else {
+            scheme.copy(
+                background = Color.Black,
+                onBackground = Color(0xFFF5F5F5),
+                surface = Color(0xFF090909),
+                onSurface = Color(0xFFF5F5F5),
+                surfaceVariant = Color.Black,
+                onSurfaceVariant = Color(0xFFD6D6D6),
+                primaryContainer = Color.Black,
+                onPrimaryContainer = Color.White,
+                secondaryContainer = Color.Black,
+                onSecondaryContainer = Color.White,
+                tertiaryContainer = Color.Black,
+                onTertiaryContainer = Color.White,
+                outline = Color(0xFF9E9E9E),
+                outlineVariant = Color(0xFF4A4A4A),
+                surfaceDim = Color.Black,
+                surfaceBright = Color.Black,
+                surfaceContainerLowest = Color.Black,
+                surfaceContainerLow = Color.Black,
+                surfaceContainer = Color.Black,
+                surfaceContainerHigh = Color.Black,
+                surfaceContainerHighest = Color.Black,
+                surfaceTint = scheme.primary
+            )
+        }
+    }
+
     companion object {
         val DEFAULT = CLASSIC_LIGHT
         fun fromName(name: String?): YamiboAppTheme =
@@ -998,32 +1030,30 @@ data class YamiboThemePreference(
     }
 }
 
-fun YamiboAppTheme.effectiveScheme(pureBlack: Boolean): ColorScheme {
-    if (!pureBlack || !isDark) return scheme
-    return scheme.copy(
-        background = Color.Black,
-        onBackground = Color(0xFFF5F5F5),
-        surface = Color(0xFF090909),
-        onSurface = Color(0xFFF5F5F5),
-        surfaceVariant = Color.Black,
-        onSurfaceVariant = Color(0xFFD6D6D6),
-        primaryContainer = Color.Black,
-        onPrimaryContainer = Color.White,
-        secondaryContainer = Color.Black,
-        onSecondaryContainer = Color.White,
-        tertiaryContainer = Color.Black,
-        onTertiaryContainer = Color.White,
-        outline = Color(0xFF9E9E9E),
-        outlineVariant = Color(0xFF4A4A4A),
-        surfaceDim = Color.Black,
-        surfaceBright = Color.Black,
-        surfaceContainerLowest = Color.Black,
-        surfaceContainerLow = Color.Black,
-        surfaceContainer = Color.Black,
-        surfaceContainerHigh = Color.Black,
-        surfaceContainerHighest = Color.Black,
-        surfaceTint = scheme.primary
-    )
+fun YamiboAppTheme.effectiveScheme(pureBlack: Boolean): ColorScheme =
+    if (!pureBlack || !isDark) scheme else pureBlackScheme
+
+internal object YamiboThemeStateHolder {
+    val isDarkMode = MutableStateFlow(false)
+    val appTheme = MutableStateFlow(YamiboAppTheme.CLASSIC_LIGHT)
+    val themePreference = MutableStateFlow(YamiboThemePreference())
+    val themeMode = MutableStateFlow(YamiboThemeMode.SYSTEM)
+    val themePalette = MutableStateFlow(YamiboThemePalette.DEFAULT)
+    val pureBlackMode = MutableStateFlow(false)
+
+    fun applyThemePreference(
+        preference: YamiboThemePreference,
+        systemDark: Boolean
+    ): YamiboAppTheme {
+        if (themePreference.value != preference) themePreference.value = preference
+        if (themeMode.value != preference.mode) themeMode.value = preference.mode
+        if (themePalette.value != preference.palette) themePalette.value = preference.palette
+        if (pureBlackMode.value != preference.pureBlack) pureBlackMode.value = preference.pureBlack
+        return preference.resolve(systemDark).also { resolvedTheme ->
+            if (appTheme.value != resolvedTheme) appTheme.value = resolvedTheme
+            if (isDarkMode.value != resolvedTheme.isDark) isDarkMode.value = resolvedTheme.isDark
+        }
+    }
 }
 
 private fun yamiboLightScheme(

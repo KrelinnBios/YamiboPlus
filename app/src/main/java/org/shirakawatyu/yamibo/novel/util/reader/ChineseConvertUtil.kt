@@ -21,20 +21,18 @@ object ChineseConvertUtil {
 
     private data class ConvertKey(
         val mode: Int,
-        val length: Int,
-        val hash: Int
+        val text: String
     )
 
-    private val convertCache = LruCache<ConvertKey, String>(8)
+    private val convertCache = LruCache<ConvertKey, String>(4096)
+
+    private fun needsConversion(text: String): Boolean =
+        text.isNotBlank() && text.any { it.code > 0x7F }
 
     private fun convert(text: String, mode: Int, context: Context): String {
-        if (text.isBlank()) return text
+        if (!needsConversion(text)) return text
 
-        val key = ConvertKey(
-            mode = mode,
-            length = text.length,
-            hash = text.hashCode()
-        )
+        val key = ConvertKey(mode = mode, text = text)
         convertCache.get(key)?.let { return it }
 
         val result = if (text.length <= CHUNK_CHAR_LIMIT) {
@@ -46,6 +44,80 @@ object ChineseConvertUtil {
         convertCache.put(key, result)
         return result
     }
+
+    /**
+     * 批量简繁转换：对缓存未命中的单行条目按行合并后只调用一次 OpenCC native，
+     * 并将每条转换结果写入 LruCache，避免反复创建/销毁 C++ 词典实例造成卡顿。
+     */
+    fun convertBatch(texts: Collection<String>, mode: Int, context: Context): Map<String, String> {
+        if (texts.isEmpty()) return emptyMap()
+        val result = LinkedHashMap<String, String>(texts.size)
+        val pendingSingleLine = ArrayList<String>()
+        val pendingMultiLine = ArrayList<String>()
+
+        for (raw in texts) {
+            if (result.containsKey(raw)) continue
+            if (!needsConversion(raw)) {
+                result[raw] = raw
+                continue
+            }
+            val key = ConvertKey(mode = mode, text = raw)
+            val cached = convertCache.get(key)
+            if (cached != null) {
+                result[raw] = cached
+            } else if ('\n' in raw) {
+                pendingMultiLine += raw
+            } else {
+                pendingSingleLine += raw
+            }
+        }
+
+        if (pendingSingleLine.isNotEmpty()) {
+            var start = 0
+            while (start < pendingSingleLine.size) {
+                var end = start
+                var charCount = 0
+                while (end < pendingSingleLine.size) {
+                    val itemLen = pendingSingleLine[end].length + 1
+                    if (end > start && charCount + itemLen > CHUNK_CHAR_LIMIT) break
+                    charCount += itemLen
+                    end++
+                }
+                val chunk = pendingSingleLine.subList(start, end)
+                val joined = chunk.joinToString("\n")
+                val converted = if (joined.length <= CHUNK_CHAR_LIMIT) {
+                    convertOnce(joined, mode, context)
+                } else {
+                    convert(joined, mode, context)
+                }
+                val lines = converted.split('\n')
+                if (lines.size == chunk.size) {
+                    for (i in chunk.indices) {
+                        val raw = chunk[i]
+                        val mapped = lines[i]
+                        convertCache.put(ConvertKey(mode = mode, text = raw), mapped)
+                        result[raw] = mapped
+                    }
+                } else {
+                    for (raw in chunk) {
+                        result[raw] = convert(raw, mode, context)
+                    }
+                }
+                start = end
+            }
+        }
+
+        for (raw in pendingMultiLine) {
+            result[raw] = convert(raw, mode, context)
+        }
+        return result
+    }
+
+    fun toTraditionalBatch(texts: Collection<String>, context: Context): Map<String, String> =
+        convertBatch(texts, MODE_TRADITIONAL, context)
+
+    fun toSimplifiedBatch(texts: Collection<String>, context: Context): Map<String, String> =
+        convertBatch(texts, MODE_SIMPLIFIED, context)
 
     private fun convertOnce(text: String, mode: Int, context: Context): String {
         return try {

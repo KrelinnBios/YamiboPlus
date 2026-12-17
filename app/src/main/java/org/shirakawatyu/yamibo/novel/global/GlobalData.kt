@@ -12,9 +12,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.shirakawatyu.yamibo.novel.module.YamiboWebViewClient
 import org.shirakawatyu.yamibo.novel.ui.theme.YamiboAppTheme
-import org.shirakawatyu.yamibo.novel.ui.theme.YamiboThemeMode
-import org.shirakawatyu.yamibo.novel.ui.theme.YamiboThemePalette
 import org.shirakawatyu.yamibo.novel.ui.theme.YamiboThemePreference
+import org.shirakawatyu.yamibo.novel.ui.theme.YamiboThemeStateHolder
 import org.shirakawatyu.yamibo.novel.util.CookieUtil
 import org.shirakawatyu.yamibo.novel.util.LanguageModeUtil
 
@@ -48,11 +47,12 @@ class GlobalData {
         val isAutoSignInEnabled = mutableStateOf(true)
         val webProgress = MutableStateFlow(0)
         val homePageRoute = MutableStateFlow("BBSPage")
-        val isDarkMode = MutableStateFlow(false)
-        val appTheme = MutableStateFlow(YamiboAppTheme.CLASSIC_LIGHT)
-        val themeMode = MutableStateFlow(YamiboThemeMode.SYSTEM)
-        val themePalette = MutableStateFlow(YamiboThemePalette.DEFAULT)
-        val pureBlackMode = MutableStateFlow(false)
+        val isDarkMode = YamiboThemeStateHolder.isDarkMode
+        val appTheme = YamiboThemeStateHolder.appTheme
+        val themePreference = YamiboThemeStateHolder.themePreference
+        val themeMode = YamiboThemeStateHolder.themeMode
+        val themePalette = YamiboThemeStateHolder.themePalette
+        val pureBlackMode = YamiboThemeStateHolder.pureBlackMode
         val darkModeTheme = MutableStateFlow(0)
         val lightModeTheme = MutableStateFlow(0)
         val isCustomDnsEnabled = MutableStateFlow(false)
@@ -70,14 +70,6 @@ class GlobalData {
         fun applyThemePreference(
             preference: YamiboThemePreference,
             systemDark: Boolean
-        ): YamiboAppTheme {
-            themeMode.value = preference.mode
-            themePalette.value = preference.palette
-            pureBlackMode.value = preference.pureBlack
-            return preference.resolve(systemDark).also { resolvedTheme ->
-                appTheme.value = resolvedTheme
-                isDarkMode.value = resolvedTheme.isDark
-            }
-        }
+        ): YamiboAppTheme = YamiboThemeStateHolder.applyThemePreference(preference, systemDark)
     }
 }

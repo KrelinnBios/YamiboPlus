@@ -4,8 +4,53 @@ import org.jsoup.Jsoup
 import org.shirakawatyu.yamibo.novel.bean.SignCalendarDay
 import org.shirakawatyu.yamibo.novel.bean.SignPageData
 import org.shirakawatyu.yamibo.novel.bean.SignRecord
+import java.util.Calendar
+import java.util.TimeZone
+
+internal data class SignCreditPage(
+    val signedDates: Set<Int>,
+    val oldestDate: Int?,
+    val hasMore: Boolean
+)
 
 object SignPageParser {
+    private val creditDate = Regex("""^(\d{4})-(\d{1,2})-(\d{1,2})(?:\s|$)""")
+
+    // 流水时间已是论坛当地时间，只取年月日，不按设备时区换算。
+    internal fun parseCredits(html: String, page: Int): SignCreditPage {
+        val doc = Jsoup.parse(html, ORIGIN)
+        val rows = doc.select("li:has(.mtime):has(.xi1)")
+        val logTab = doc.selectFirst("a[href*='ac=credit'][href*='op=log']")
+        check(rows.isNotEmpty() || (logTab != null && doc.selectFirst(".mtime, .xi1") == null)) {
+            "未能读取积分流水"
+        }
+        val pager = doc.selectFirst(".pg")
+        val current = pager?.selectFirst("strong")?.text()?.trim()?.toIntOrNull() ?: 1
+        check(current == page) { "积分流水页码不匹配" }
+        val total = pager?.selectFirst("label span[title]")?.attr("title")
+            ?.let { Regex("\\d+").find(it)?.value?.toIntOrNull() }
+        val hasMore = (total != null && current < total) || pager?.selectFirst("a.nxt[href]") != null
+        val signedDates = mutableSetOf<Int>()
+        val calendar = Calendar.getInstance(TimeZone.getTimeZone("GMT+08:00")).apply {
+            isLenient = false
+            clear()
+        }
+        val dates = rows.map { row ->
+            val name = row.selectFirst("p > span")?.text()?.trim().orEmpty()
+            val time = row.selectFirst(".mtime")?.text()?.trim().orEmpty()
+            val match = checkNotNull(creditDate.find(time)) { "无法识别积分流水日期" }
+            val (year, month, day) = match.groupValues.drop(1).map(String::toInt)
+            calendar.set(year, month - 1, day)
+            check(name.isNotEmpty() && runCatching { calendar.timeInMillis }.isSuccess) {
+                "积分流水记录不完整"
+            }
+            val date = year * 10000 + month * 100 + day
+            if ("打卡" in name || "签到" in name || "簽到" in name) signedDates.add(date)
+            date
+        }
+        return SignCreditPage(signedDates, dates.minOrNull(), hasMore)
+    }
+
     private const val ORIGIN = "https://bbs.yamibo.com"
     private val monthPattern = Regex("(\\d{4})年\\s*(\\d{1,2})月")
 
@@ -18,7 +63,8 @@ object SignPageParser {
         val month = monthMatch.groupValues[2].toInt()
         val signButton = document.selectFirst(".signbtn a")
         val statusText = signButton?.text()?.trim().orEmpty()
-        val signedToday = statusText.contains("已打卡") || statusText.contains("已签到")
+        val signedToday = statusText.contains("已打卡") || statusText.contains("已签到") ||
+            statusText.contains("已簽到")
         val announcementTitle = document.select(".hui-common-title-txt")
             .firstOrNull { it.text().trim() == "打卡公告" }
         val announcement = announcementTitle

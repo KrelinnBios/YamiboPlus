@@ -134,25 +134,44 @@ object ReaderReturnBridge {
         return pending
     }
 
-    /** 给百合会论坛链接补上 mobile=2，强制走 Discuz 手机版模板（PC 端 cookie 也会被覆盖）。 */
+    /** 仅转换应用生成的普通论坛入口。签名、验证及其它未知参数均逐字保留。 */
     fun forceMobileTemplate(url: String): String {
-        if (!url.contains("yamibo.com", ignoreCase = true)) return url
+        if (!org.shirakawatyu.yamibo.novel.util.YamiboPostLinkUtil.isForumUrl(url)) return url
         val base = url.substringBefore("#")
         val fragment = url.substring(base.length)
-        val mobileParam = Regex("([?&])mobile=[^&#]*", RegexOption.IGNORE_CASE)
-        if (mobileParam.containsMatchIn(base)) {
-            return mobileParam.replace(base) { match ->
-                "${match.groupValues[1]}mobile=2"
-            } + fragment
+        val path = base.substringBefore('?').substringAfter("://").substringAfter('/', "")
+        val params = base.substringAfter('?', "").split('&').filter(String::isNotEmpty)
+        val keys = params.map { it.substringBefore('=') }
+        if (keys.distinct().size != keys.size || params.any { !it.matches(Regex("[a-z]+=[a-z0-9]+")) }) return url
+        val allowed = when {
+            path.matches(Regex("""thread-\d+(?:-\d+){0,2}\.html""")) -> setOf("mobile")
+            path == "forum.php" && "mod=viewthread" in params ->
+                setOf("mod", "tid", "page", "ppp", "authorid", "ordertype", "mobile")
+            path == "forum.php" && ("mod=post" in params || "mod=topicadmin" in params) ->
+                setOf("mod", "action", "fid", "tid", "pid", "mobile")
+            path == "home.php" && "mod=spacecp" in params && "ac=blog" in params ->
+                setOf("mod", "ac", "op", "blogid", "mobile")
+            path == "home.php" && "mod=space" in params -> setOf("mod", "uid", "do", "view", "type", "mobile")
+            path == "member.php" && "mod=logging" in params && "action=login" in params ->
+                setOf("mod", "action", "mobile")
+            else -> return url
+        }
+        if (!allowed.containsAll(keys)) return url
+        if ("mobile" in keys) {
+            return if ("mobile=no" in params) base.replace("mobile=no", "mobile=2") + fragment else url
         }
         val sep = if (base.contains("?")) "&" else "?"
         return "$base${sep}mobile=2$fragment"
     }
 
+    internal fun verificationLink(requested: String, returned: String): String =
+        if (requested == returned) forceMobileTemplate(requested) else returned
+
     fun toAbsoluteBbsUrl(url: String): String {
         val clean = url.trim()
         return when {
-            clean.startsWith("http://") || clean.startsWith("https://") -> clean
+            clean.startsWith("http://", true) || clean.startsWith("https://", true) -> clean
+            clean.startsWith("//") -> "https:$clean"
             clean.startsWith("/") -> "https://bbs.yamibo.com$clean"
             else -> "https://bbs.yamibo.com/$clean"
         }

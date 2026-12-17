@@ -15,8 +15,9 @@ object YamiboSession {
         val cookieHeaders = buildList {
             if (cookieManager != null) {
                 add(runCatching { cookieManager.getCookie(url) }.getOrNull().orEmpty())
-                add(runCatching { cookieManager.getCookie(FORUM_ROOT) }.getOrNull().orEmpty())
-                add(runCatching { cookieManager.getCookie(RequestConfig.BASE_URL) }.getOrNull().orEmpty())
+                if (!url.startsWith(FORUM_ROOT, ignoreCase = true)) {
+                    add(runCatching { cookieManager.getCookie(FORUM_ROOT) }.getOrNull().orEmpty())
+                }
             }
             add(GlobalData.currentCookie)
         }

@@ -1,9 +1,17 @@
 package org.shirakawatyu.yamibo.novel.util
 
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.alibaba.fastjson2.JSON
 import com.alibaba.fastjson2.JSONException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import org.shirakawatyu.yamibo.novel.bean.ReaderSettings
 import org.shirakawatyu.yamibo.novel.global.GlobalData
 import org.shirakawatyu.yamibo.novel.ui.theme.YamiboAppTheme
@@ -29,6 +37,35 @@ class SettingsUtil {
         private val pureBlackKey = stringPreferencesKey("pure_black")
         private val customDnsUrlKey = stringPreferencesKey("custom_dns_url")
         private val languageModeKey = stringPreferencesKey("language_mode")
+        private val themePersistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val pendingThemeWrites = Channel<Pair<YamiboThemePreference, YamiboAppTheme>>(Channel.CONFLATED)
+
+        init {
+            themePersistenceScope.launch {
+                for ((preference, resolvedTheme) in pendingThemeWrites) {
+                    GlobalData.dataStore?.let { dataStore ->
+                        runCatching {
+                            persistThemePreferenceAtomic(dataStore, preference, resolvedTheme)
+                        }
+                    }
+                }
+            }
+        }
+
+        internal suspend fun persistThemePreferenceAtomic(
+            dataStore: DataStore<Preferences>,
+            preference: YamiboThemePreference,
+            resolvedTheme: YamiboAppTheme
+        ) {
+            dataStore.edit { prefs ->
+                prefs[themePaletteKey] = preference.palette.name
+                prefs[themeModeKey] = preference.mode.name
+                prefs[pureBlackKey] = preference.pureBlack.toString()
+                // 同步写入旧键，兼容仍读取固定主题的旧版本与备份，并在单事务内完成全部键值落盘。
+                prefs[appThemeKey] = resolvedTheme.name
+                prefs[darkModeKey] = resolvedTheme.isDark.toString()
+            }
+        }
         fun saveSettings(settings: ReaderSettings) {
             DataStoreUtil.addData(JSON.toJSONString(settings), key)
         }
@@ -152,12 +189,7 @@ class SettingsUtil {
             preference: YamiboThemePreference,
             resolvedTheme: YamiboAppTheme
         ) {
-            DataStoreUtil.addData(preference.palette.name, themePaletteKey)
-            DataStoreUtil.addData(preference.mode.name, themeModeKey)
-            DataStoreUtil.addData(preference.pureBlack.toString(), pureBlackKey)
-            // 同步写入旧键，兼容仍读取固定主题的旧版本与备份。
-            saveAppTheme(resolvedTheme)
-            saveDarkMode(resolvedTheme.isDark)
+            pendingThemeWrites.trySend(preference to resolvedTheme)
         }
         suspend fun getThemePreference(): YamiboThemePreference {
             val preferences = GlobalData.dataStore?.data?.first()

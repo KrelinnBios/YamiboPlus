@@ -460,10 +460,11 @@ fun MinePage(
     fullscreenApi.onStateChange = { isFullscreen -> isFullscreenState.value = isFullscreen }
     fullscreenApi.onMangaActionDone = { autoOpenMangaMode = false }
     fullscreenApi.onCopyLink = { title, url ->
+        GlobalData.lastClipboardUrl =
+            org.shirakawatyu.yamibo.novel.util.YamiboPostLinkUtil.extractPostUrl(url) ?: url
         val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
         val clip = android.content.ClipData.newPlainText("yamibo_link", "$title\n$url")
         clipboard.setPrimaryClip(clip)
-        GlobalData.lastClipboardUrl = url
         YamiboToast.show(message = "已复制链接")
     }
 
@@ -515,12 +516,6 @@ fun MinePage(
     val mineWebView = remember(fromHistory, historyTargetUrl, webViewGeneration) {
         val isNew = minePageVM.cachedWebView == null
         val webView = minePageVM.getOrAcquireWebView(context)
-
-        if (GlobalData.isDarkMode.value) {
-            webView.setBackgroundColor(
-                GlobalData.appTheme.value.effectiveScheme(GlobalData.pureBlackMode.value).background.toArgb()
-            )
-        }
 
         if (isNew) {
             webView.settings.apply {
@@ -604,19 +599,6 @@ fun MinePage(
     }
 
     LaunchedEffect(appTheme, isForumBlocklistEnabled, forumBlockedItems) {
-        mineWebView.setBackgroundColor(
-            appTheme.effectiveScheme(GlobalData.pureBlackMode.value).background.toArgb()
-        )
-        mineWebView.evaluateJavascript(
-            PageJsScripts.getThemeSetJs(
-                isDarkMode,
-                GlobalData.darkModeTheme.value,
-                GlobalData.lightModeTheme.value,
-                GlobalData.appTheme.value,
-                pureBlack = GlobalData.pureBlackMode.value
-            ),
-            null
-        )
         mineWebView.evaluateJavascript(
             PageJsScripts.getForumBlockerJs(
                 enabled = isForumBlocklistEnabled,
@@ -656,17 +638,6 @@ fun MinePage(
             mineWebView.evaluateJavascript(PageJsScripts.REMOVE_TRANSITION_STYLE_JS, null)
             mineWebView.evaluateJavascript(PageJsScripts.RELOAD_BROKEN_IMAGES_JS, null)
             mineWebView.evaluateJavascript(PageJsScripts.MINE_MANGA_REINJECT_JS, null)
-            // WebView 暂停期间 evaluateJavascript 可能被丢弃；恢复时补一次主题注入。
-            mineWebView.evaluateJavascript(
-                PageJsScripts.getThemeSetJs(
-                    GlobalData.isDarkMode.value,
-                    GlobalData.darkModeTheme.value,
-                    GlobalData.lightModeTheme.value,
-                    GlobalData.appTheme.value,
-                    pureBlack = GlobalData.pureBlackMode.value
-                ),
-                null
-            )
             injectForumBlocker(mineWebView)
             mineWebView.evaluateJavascript(PageJsScripts.PULL_REFRESH_EDIT_FOCUS_JS, null)
         } catch (e: Exception) {
@@ -1076,34 +1047,6 @@ fun MinePage(
                 val urlStr = request?.url?.toString() ?: ""
                 val accept = request?.requestHeaders?.get("Accept") ?: ""
 
-                // 主题模式：拦截主框架 HTML，在渲染前注入主题 CSS，消除白闪
-                if (request?.isForMainFrame == true &&
-                    request.method == "GET" &&
-                    PageJsScripts.shouldApplyWebTheme(GlobalData.appTheme.value) &&
-                    urlStr.contains("bbs.yamibo.com")
-                ) {
-                    val html = YamiboRetrofit.proxyHtmlForDarkMode(request)
-                    if (html != null) {
-                        val dm = context.resources.displayMetrics
-                        val widthPx = (view?.width ?: 0).takeIf { it > 0 } ?: dm.widthPixels
-                        val desktopFitScale = PageJsScripts.calculateDesktopFitScale(widthPx, dm.density)
-                        val modified = PageJsScripts.injectThemeCssIntoHtml(
-                            html,
-                            GlobalData.isDarkMode.value,
-                            GlobalData.darkModeTheme.value,
-                            GlobalData.lightModeTheme.value,
-                            desktopFitScale,
-                            appTheme = GlobalData.appTheme.value,
-                            pureBlack = GlobalData.pureBlackMode.value
-                        )
-                        return WebResourceResponse(
-                            "text/html",
-                            "utf-8",
-                            modified.byteInputStream(Charsets.UTF_8)
-                        )
-                    }
-                }
-
                 StaticAssetProxy.tryProxySafeStaticAsset(request)?.let { return it }
 
                 val isImage = accept.contains("image/", ignoreCase = true) ||
@@ -1181,18 +1124,6 @@ fun MinePage(
                 view?.evaluateJavascript(PageJsScripts.MINE_COMMIT_BOOTSTRAP_JS, null)
                 view?.evaluateJavascript(PageJsScripts.BBS_THREAD_NAVIGATION_JS, null)
                 injectForumBlocker(view)
-
-                if (PageJsScripts.shouldApplyWebTheme(GlobalData.appTheme.value)) {
-                    view?.evaluateJavascript(
-                        PageJsScripts.getThemeSetJs(
-                            GlobalData.isDarkMode.value,
-                            GlobalData.darkModeTheme.value,
-                            GlobalData.lightModeTheme.value,
-                            GlobalData.appTheme.value,
-                            pureBlack = GlobalData.pureBlackMode.value
-                        ), null
-                    )
-                }
 
                 // Explicitly rule out mod=logging for the header injection
                 val isMineRoot = url != null && (url == mineUrl || url.contains("mycenter=1")) && !url.contains("mod=logging")

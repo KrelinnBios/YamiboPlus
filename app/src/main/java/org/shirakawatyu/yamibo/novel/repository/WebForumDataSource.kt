@@ -19,9 +19,14 @@ class WebForumDataSource(
     private val contextRef = WeakReference(context)
     private val cachedThreads = ConcurrentHashMap<String, ForumThreadDetail>()
 
-    suspend fun getPosts(threadId: String, page: Int, authorId: String? = null): ForumPostPage {
+    suspend fun getPosts(
+        threadId: String,
+        page: Int,
+        authorId: String? = null,
+        reverseOrder: Boolean = false
+    ): ForumPostPage {
         val targetPage = page.coerceAtLeast(1)
-        val url = buildThreadUrl(threadId, targetPage, authorId)
+        val url = buildThreadUrl(threadId, targetPage, authorId, reverseOrder)
         val extraction = YamiboBrowserEngine.extract(
             context = contextRef.get() ?: appContext,
             url = url,
@@ -45,7 +50,12 @@ class WebForumDataSource(
         return parsed.copy(thread = resolvedThread)
     }
 
-    private fun buildThreadUrl(threadId: String, page: Int, authorId: String?): String =
+    private fun buildThreadUrl(
+        threadId: String,
+        page: Int,
+        authorId: String?,
+        reverseOrder: Boolean = false
+    ): String =
         "${RequestConfig.BASE_URL}/forum.php".toHttpUrl().newBuilder()
             .addQueryParameter("mod", "viewthread")
             .addQueryParameter("tid", threadId)
@@ -54,6 +64,9 @@ class WebForumDataSource(
             .apply {
                 authorId?.takeIf(String::isNotBlank)?.let {
                     addQueryParameter("authorid", it)
+                }
+                if (reverseOrder) {
+                    addQueryParameter("ordertype", "1")
                 }
             }
             .addQueryParameter("mobile", "no")

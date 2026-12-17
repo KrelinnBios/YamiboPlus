@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.alibaba.fastjson2.JSON
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,6 +13,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import org.shirakawatyu.yamibo.novel.bean.MangaHomeItem
 import org.shirakawatyu.yamibo.novel.global.YamiboRetrofit
 import org.shirakawatyu.yamibo.novel.network.MangaApi
@@ -40,7 +42,9 @@ class MangaHomeVM : ViewModel() {
     private val coverSemaphore = Semaphore(3)
     // tid -> 封面 URL 的内存缓存：切换分区、翻页、返回首页时复用，避免重复请求帖子详情接口。
     private val coverCache = java.util.concurrent.ConcurrentHashMap<String, String>()
-    private var refreshVersion = 0L
+    @Volatile private var refreshVersion = 0L
+    private var refreshJob: Job? = null
+    private var beforeSearch: MangaHomeState? = null
     private var searchFormHash: String? = null
     private var lastSearchAt = 0L
 
@@ -50,7 +54,7 @@ class MangaHomeVM : ViewModel() {
 
     fun setSection(fid: String) {
         if (fid == _uiState.value.selectedFid || fid !in allowedFids) return
-        _uiState.update { it.copy(selectedFid = fid, query = "") }
+        _uiState.value = MangaHomeState(selectedFid = fid)
         refresh()
     }
 
@@ -63,30 +67,54 @@ class MangaHomeVM : ViewModel() {
     }
 
     fun clearSearch() {
-        if (_uiState.value.query.isBlank()) return
-        _uiState.update { it.copy(query = "") }
-        refresh()
+        val previous = beforeSearch
+        if (previous == null) {
+            updateQuery("")
+            return
+        }
+        refreshJob?.cancel()
+        refreshVersion++
+        beforeSearch = null
+        _uiState.value = previous.copy(
+            items = previous.items.map { item ->
+                coverCache[item.tid]?.let { item.copy(coverUrl = it) } ?: item
+            }
+        )
     }
 
     fun refresh() {
         val requestState = _uiState.value
+        val searching = requestState.query.isNotBlank()
+        // 首屏尚未返回时先等本次加载结束，确保退出搜索能恢复分区内容。
+        val initialLoad = refreshJob
+        if (searching && beforeSearch == null && requestState.items.isEmpty() &&
+            requestState.isLoading && initialLoad != null
+        ) {
+            viewModelScope.launch {
+                initialLoad.join()
+                if (refreshJob === initialLoad && _uiState.value.query == requestState.query) refresh()
+            }
+            return
+        }
+        if (!searching) {
+            beforeSearch = null
+        } else if (beforeSearch == null) {
+            beforeSearch = requestState.copy(query = "", isLoading = false, isLoadingMore = false)
+        }
+        refreshJob?.cancel()
         val version = ++refreshVersion
         _uiState.update {
             it.copy(
-                page = 1,
                 isLoading = true,
                 isLoadingMore = false,
-                hasMore = true,
                 error = null
             )
         }
-        viewModelScope.launch(Dispatchers.IO) {
-            if (version != refreshVersion) return@launch
+        refreshJob = viewModelScope.launch {
             runCatching {
-                if (requestState.query.isBlank()) {
-                    loadForumPage(requestState.selectedFid, 1)
-                } else {
-                    search(requestState.selectedFid, requestState.query)
+                withContext(Dispatchers.IO) {
+                    if (searching) search(requestState.selectedFid, requestState.query)
+                    else loadForumPage(requestState.selectedFid, 1)
                 }
             }
                 .onSuccess { loaded ->
@@ -97,8 +125,9 @@ class MangaHomeVM : ViewModel() {
                     _uiState.update {
                         it.copy(
                             items = deduped,
+                            page = 1,
                             isLoading = false,
-                            hasMore = loaded.isNotEmpty()
+                            hasMore = !searching && loaded.isNotEmpty()
                         )
                     }
                     loadCoversProgressive(deduped.take(16).filter { it.coverUrl == null }, version)
@@ -109,6 +138,7 @@ class MangaHomeVM : ViewModel() {
                     _uiState.update {
                         it.copy(
                             items = emptyList(),
+                            hasMore = false,
                             isLoading = false,
                             error = friendlyError(error, "漫画列表加载失败")
                         )
@@ -124,19 +154,21 @@ class MangaHomeVM : ViewModel() {
         val requestFid = state.selectedFid
         val requestVersion = refreshVersion
         _uiState.update { it.copy(isLoadingMore = true, error = null) }
-        viewModelScope.launch(Dispatchers.IO) {
-            runCatching { loadForumPage(requestFid, nextPage) }
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { loadForumPage(requestFid, nextPage) } }
                 .onSuccess { loaded ->
                     if (requestVersion != refreshVersion ||
                         _uiState.value.selectedFid != requestFid
                     ) return@onSuccess
-                    val appended = loaded.map { it.copy(coverUrl = coverCache[it.tid]) }
+                    val knownIds = state.items.mapTo(mutableSetOf(), MangaHomeItem::tid)
+                    val appended = loaded.filter { knownIds.add(it.tid) }
+                        .map { it.copy(coverUrl = coverCache[it.tid]) }
                     _uiState.update {
                         it.copy(
-                            items = (it.items + appended).distinctBy(MangaHomeItem::tid),
+                            items = it.items + appended,
                             page = nextPage,
                             isLoadingMore = false,
-                            hasMore = loaded.isNotEmpty()
+                            hasMore = appended.isNotEmpty()
                         )
                     }
                     loadCoversProgressive(appended.take(10).filter { it.coverUrl == null }, requestVersion)

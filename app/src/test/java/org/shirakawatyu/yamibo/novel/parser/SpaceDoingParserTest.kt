@@ -7,6 +7,57 @@ import org.shirakawatyu.yamibo.novel.bean.space.SpaceListItem
 import org.shirakawatyu.yamibo.novel.bean.space.SpacePageKind
 
 class SpaceDoingParserTest {
+    private fun row(uid: Int, name: String, em: Int, body: String = "内容") =
+        """<li class="ptn pbn" style="padding-left: ${em}em;"><a class="lit" href="space-uid-$uid.html">$name</a>: $body</li>"""
+
+    private fun desktop(rows: String) = (SpaceDesktopParser.parseListPage(SpacePageKind.DOING, """
+        <div class="xld xlda"><dl><dd class="ptm xs2"><a href="space-uid-10.html">原作者</a><span>记录</span></dd>
+        <dd class="cmt"><ul>$rows</ul></dd></dl></div>
+    """).items.single() as SpaceListItem.Doing).comments
+
+    @Test fun doingTreeUsesIndentationNotPreviousNameAndResetsBetweenBranches() {
+        val comments = desktop(row(20, "同名", 0) + row(21, "同名", 2) + row(22, "丙", 4) +
+            row(23, "丁", 6) + row(24, "戊", 2) + row(25, "己", 0))
+        assertEquals(listOf("10", "20", "21", "22", "20", "10"), comments.map { it.replyToUid })
+        assertEquals(listOf("原作者", "同名", "同名", "丙", "同名", "原作者"), comments.map { it.replyToName })
+        assertEquals(listOf(true, false, false, false, false, true), comments.map { it.repliesToRecord })
+    }
+
+    @Test fun absentTargetOrQuoteNeverInventsAParent() {
+        val comments = desktop(row(20, "甲", 0) + row(21, "乙", 4, "回复 某人：原文") +
+            """<li class="ptn pbn dtls"><a class="lit" href="space-uid-22.html">丙</a>: 未知层级</li>
+               <li style="padding-left:0em"><blockquote><a href="space-uid-99.html">引用人</a> 引用内容</blockquote></li>""" +
+            row(23, "丁", 2))
+        assertEquals("回复 某人：原文", comments[1].content)
+        assertEquals("", comments[1].replyToName)
+        assertEquals("", comments[2].replyToName)
+        assertEquals("", comments[3].authorName)
+        assertEquals("引用人 引用内容", comments[3].content)
+        assertEquals("", comments[4].replyToName)
+    }
+
+    @Test fun mobileDoingRepliesKeepTargetTimeAndInlineImage() {
+        val rows = row(20, "甲", 0) + row(21, "乙", 2,
+            """你好<img src="face.gif"><span class="xg1">12-1 12:00</span>""")
+        val item = SpaceMobileParser.parse(SpacePageKind.DOING, """
+            <div class="doing_list_box"><ul><li class="doing_list_li">
+            <a class="mmc" href="home.php?mod=space&amp;uid=10">原作者</a>
+            <div class="doing_listgl">
+              <a href="home.php?mod=spacecp&amp;ac=doing&amp;op=docomment&amp;doid=55&amp;id=0&amp;mobile=2">回复</a>
+            </div>
+            <div class="do_comment">正文</div><div class="do_comment"><div class="quote"><ul>$rows</ul></div></div>
+            </li></ul></div>
+        """).single() as SpaceListItem.Doing
+        assertEquals(listOf("原作者", "甲"), item.comments.map { it.replyToName })
+        assertEquals("55", item.doId)
+        assertEquals("https://bbs.yamibo.com/home.php?mod=spacecp&ac=doing&op=docomment&doid=55&id=0&mobile=2", item.replyUrl)
+        assertEquals("", item.deleteUrl)
+        val reply = item.comments.last()
+        assertEquals("12-1 12:00", reply.time)
+        assertEquals("你好 [表情]", reply.content)
+        assertEquals(3, reply.contentImages.single().offset)
+    }
+
     @Test
     fun desktopDoingParsesAuthorContentTimeAndPagination() {
         val html = """
@@ -90,6 +141,9 @@ class SpaceDoingParserTest {
         assertEquals("2026-8-10 20:40", item.time)
         assertEquals(2, item.comments.size)
         assertEquals("283583", item.comments[0].id)
+        assertEquals("zhongmefeishi", item.comments[0].replyToName)
+        assertEquals("krelinnbios", item.comments[1].replyToName)
+        assertEquals("615797", item.comments[1].replyToUid)
         assertEquals("krelinnbios", item.comments[0].authorName)
         assertEquals("什么样的 [表情]", item.comments[0].content)
         assertEquals(

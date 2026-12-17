@@ -8,6 +8,51 @@ import org.junit.Test
 
 class YamiboPostLinkUtilTest {
     @Test
+    fun linkedBoardKeepsPageAndDoesNotSwallowFiltersOrPostActions() {
+        val origin = "https://bbs.yamibo.com/"
+        val board = origin + "forum.php?mod=forumdisplay&fid=30"
+        assertEquals("30" to 1, YamiboPostLinkUtil.boardLink(board))
+        assertEquals("30" to 2, YamiboPostLinkUtil.boardLink("$board&mobile=no&page=2"))
+        assertEquals("30" to 2, YamiboPostLinkUtil.boardLink(origin + "forum-30-2.html"))
+        assertNull(YamiboPostLinkUtil.boardLink("$board&page=-1"))
+        assertNull(YamiboPostLinkUtil.boardLink("$board&filter=typeid&typeid=3"))
+        assertNull(YamiboPostLinkUtil.boardLink(board.replace("forumdisplay", "topicadmin")))
+        assertNull(YamiboPostLinkUtil.boardLink("https://example.com/forum-30-2.html"))
+    }
+
+    @Test
+    fun routesOnlySupportedSpaceLinksToNativeScreens() {
+        val origin = "https://bbs.yamibo.com/"
+        val space = origin + "home.php?mod=space&uid=42"
+        assertEquals("NativeCreditLogPage", YamiboPostLinkUtil.nativeSpaceRoute(origin + "home.php?mod=spacecp&ac=credit&op=log&mobile=no"))
+        assertEquals("NativeMessageCenterPage", YamiboPostLinkUtil.nativeSpaceRoute(origin + "home.php?mod=space&do=pm&page=1"))
+        assertTrue(YamiboPostLinkUtil.nativeSpaceRoute(origin + "home.php?mod=space&do=pm&subop=view&touid=42")!!.startsWith("NativePrivateMessagePage/"))
+        assertEquals("NativeUserProfilePage/42", YamiboPostLinkUtil.nativeSpaceRoute(origin + "space-uid-42.html"))
+        assertEquals("NativeUserProfilePage/42", YamiboPostLinkUtil.nativeSpaceRoute("$space&do=profile"))
+        assertEquals("NativeWall/42", YamiboPostLinkUtil.nativeSpaceRoute("$space&do=wall"))
+        assertEquals("NativeUserThreadsPage?tab=thread&uid=42", YamiboPostLinkUtil.nativeSpaceRoute("$space&do=thread&view=me"))
+        assertEquals("NativeUserThreadsPage?tab=reply&uid=42", YamiboPostLinkUtil.nativeSpaceRoute("$space&do=thread&view=me&type=reply"))
+        assertNull(YamiboPostLinkUtil.nativeSpaceRoute("$space&do=thread&view=me&type=reply&page=7"))
+        assertEquals("NativeAlbums/42?albumId=8", YamiboPostLinkUtil.nativeSpaceRoute("$space&do=album&id=8"))
+        assertEquals("NativeDoingPage?uid=42&doid=77", YamiboPostLinkUtil.nativeSpaceRoute("$space&do=doing&doid=77"))
+        assertEquals("NativeDoingPage?uid=42&doid=77", YamiboPostLinkUtil.nativeSpaceRoute("home.php?mod=space&uid=42&do=doing&view=me&doid=77&highlight=test"))
+        assertEquals("NativeDoingPage?doid=77", YamiboPostLinkUtil.nativeSpaceRoute(origin + "home.php?mod=space&do=doing&doid=77"))
+        assertEquals("NativeDoingPage", YamiboPostLinkUtil.nativeSpaceRoute(origin + "home.php?mod=space&do=doing"))
+        assertEquals("NativeBlogPage?uid=42", YamiboPostLinkUtil.nativeSpaceRoute("$space&do=blog"))
+        assertEquals("NativeBlogPage", YamiboPostLinkUtil.nativeSpaceRoute(origin + "home.php?mod=space&do=blog"))
+        assertEquals("NativeFriendPage", YamiboPostLinkUtil.nativeSpaceRoute(origin + "home.php?mod=space&do=friend"))
+        assertEquals("NativeMessageCenterPage", YamiboPostLinkUtil.nativeSpaceRoute(origin + "home.php?mod=space&do=notice"))
+        assertEquals("NativeWall", YamiboPostLinkUtil.nativeSpaceRoute(origin + "home.php?mod=space&do=wall"))
+        assertEquals("NativeAlbums", YamiboPostLinkUtil.nativeSpaceRoute(origin + "home.php?mod=space&do=album"))
+        assertEquals("NativeAlbums?albumId=8", YamiboPostLinkUtil.nativeSpaceRoute(origin + "home.php?mod=space&do=album&id=8"))
+        assertEquals(true, YamiboPostLinkUtil.nativeSpaceRoute(origin + "blog-42-8.html")?.startsWith("NativeBlogDetailPage/"))
+        assertEquals(null, YamiboPostLinkUtil.nativeSpaceRoute("$space&do=album&picid=99"))
+        assertEquals(null, YamiboPostLinkUtil.nativeSpaceRoute("https://example.com/space-uid-42.html"))
+        assertEquals(null, YamiboPostLinkUtil.nativeSpaceRoute(origin + "home.php?mod=spacecp&ac=blog&op=delete"))
+        assertEquals(null, YamiboPostLinkUtil.nativeSpaceRoute("https://example.com/home.php?mod=space&do=doing&doid=77"))
+    }
+
+    @Test
     fun extractsPostIdFromFindPostAndAnchorLinks() {
         assertEquals(
             "456",
@@ -421,6 +466,15 @@ class YamiboPostLinkUtilTest {
     }
 
     @Test
+    fun nativeNavigationAcceptsStoredThreadKeysWithoutExpandingClipboardDetection() {
+        val key = "forum.php?mod=viewthread&tid=572320"
+        assertEquals("572320", YamiboPostLinkUtil.extractThreadId(key))
+        assertNull(YamiboPostLinkUtil.extractPostUrl(key))
+        assertNull(YamiboPostLinkUtil.extractThreadId("forum.php?mod=viewthread&tid=0"))
+        assertNull(YamiboPostLinkUtil.extractThreadId("https://example.org/$key"))
+    }
+
+    @Test
     fun extractsThreadIdForNativeNavigation() {
         assertEquals(
             "572320",
@@ -445,5 +499,15 @@ class YamiboPostLinkUtilTest {
                 "https://example.com/forum.php?mod=viewthread&tid=572320"
             )
         )
+    }
+
+    @Test
+    fun extractsPostPageAndPostIdAcrossRelativeAndSeoThreadUrls() {
+        assertEquals(3, YamiboPostLinkUtil.extractPage("https://bbs.yamibo.com/thread-572320-3-1.html"))
+        assertEquals(5, YamiboPostLinkUtil.extractPage("forum.php?mod=viewthread&tid=572320&page=5#pid88"))
+        assertEquals("88", YamiboPostLinkUtil.extractPostId("forum.php?mod=viewthread&tid=572320&page=5#pid88"))
+        assertEquals("88", YamiboPostLinkUtil.extractPostId("forum.php?mod=redirect&goto=findpost&ptid=572320&pid=88"))
+        assertNull(YamiboPostLinkUtil.extractPage("https://example.com/thread-572320-3-1.html"))
+        assertNull(YamiboPostLinkUtil.extractPostId("https://example.com/forum.php?mod=redirect&goto=findpost&ptid=572320&pid=88"))
     }
 }

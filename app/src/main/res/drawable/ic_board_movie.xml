@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="38dp"
+    android:height="38dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path android:pathData="M0 0H48V48H0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="48"
+                android:endY="48"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#FFE7DF" android:offset="0.0" />
+                <item android:color="#FFCFC0" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- 微张倾角顶板 -->
+    <path
+        android:fillColor="#D46246"
+        android:pathData="M10.5 14.5L35 9.2C36.1 9 37.2 9.7 37.4 10.8L38.2 14.5L11.2 20.4L10 15.8C9.8 15.1 10 14.6 10.5 14.5Z" />
+    <!-- 顶板斜向白条纹 -->
+    <path
+        android:pathData="M15.8 13.8L18.5 17.8M22.5 12.3L25.2 16.3M29.2 10.8L31.9 14.8"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.2" />
+    <!-- 圆角下板主体 -->
+    <path
+        android:fillColor="#B84C32"
+        android:pathData="M11 20.5H37V34C37 35.9 35.4 37.5 33.5 37.5H14.5C12.6 37.5 11 35.9 11 34Z" />
+    <!-- 居中播放三角形 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M21 24.8C21 24 21.9 23.5 22.6 23.9L29.2 27.9C29.9 28.3 29.9 29.3 29.2 29.7L22.6 33.7C21.9 34.1 21 33.6 21 32.8Z" />
+</vector>

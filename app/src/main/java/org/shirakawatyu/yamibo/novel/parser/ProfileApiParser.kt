@@ -54,7 +54,24 @@ object ProfileApiParser {
     fun parseProfileHtml(html: String): UserProfile {
         val document = Jsoup.parse(html, FORUM_ORIGIN)
         val username = cleanText(document.selectFirst(".avatar_bg .name")?.text())
-        if (username.isNullOrBlank()) throw IllegalStateException("未读取到个人资料")
+        if (username.isNullOrBlank()) {
+            val desktop = runCatching { SpaceAccountParser.parseUserSpaceProfile(html) }.getOrNull()
+                ?: throw IllegalStateException("未读取到个人资料")
+            val creditVal = { key: String ->
+                desktop.stats.firstOrNull { it.first.contains(key) }?.second
+                    ?.let { Regex("\\d+").find(it)?.value?.toIntOrNull() } ?: 0
+            }
+            return UserProfile(
+                uid = desktop.uid,
+                username = cleanText(desktop.username),
+                avatarUrl = desktop.avatarUrl,
+                groupTitle = cleanText(desktop.groupTitle).takeIf(String::isNotBlank),
+                credits = creditVal("积分"),
+                totalCredits = creditVal("总积分").takeIf { it > 0 } ?: creditVal("积分"),
+                partner = creditVal("对象"),
+                formhash = document.selectFirst("input[name=formhash]")?.attr("value").orEmpty()
+            )
+        }
 
         var uid = ""
         var groupTitle: String? = null

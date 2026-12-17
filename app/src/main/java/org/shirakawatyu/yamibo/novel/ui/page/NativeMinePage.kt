@@ -20,12 +20,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.annotation.DrawableRes
+import androidx.compose.ui.res.painterResource
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -46,9 +43,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LastBaseline
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -61,6 +58,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import org.shirakawatyu.yamibo.novel.R
 import org.shirakawatyu.yamibo.novel.bean.forum.UserProfile
+import org.shirakawatyu.yamibo.novel.ui.component.SupportProjectDialog
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboLoadError
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboComponentColors
 import org.shirakawatyu.yamibo.novel.ui.state.MinePageState
@@ -110,6 +108,7 @@ fun NativeMinePage(
     ObserveBottomBarScrollState(scrollState, bottomNavBarVM)
     val lastSignStatusRefreshUid = rememberSaveable { mutableStateOf<String?>(null) }
     val lastSignStatusRefreshDate = rememberSaveable { mutableStateOf("") }
+    var showSupportDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(syncedTodaySignStatus) {
         syncedTodaySignStatus?.let { todaySignStatus = it }
@@ -175,14 +174,14 @@ fun NativeMinePage(
                 Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(15.dp, 10.dp)
-                    .height(36.dp),
+                    .padding(horizontal = 16.dp)
+                    .height(56.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     color = headerContent,
                     fontSize = 18.sp,
-                    text = LanguageModeUtil.displayText("我的"),
+                    text = LanguageModeUtil.uiText("我的"),
                     fontWeight = FontWeight.Medium
                 )
             }
@@ -217,10 +216,7 @@ fun NativeMinePage(
                             profile = profile,
                             signStatus = todaySignStatus,
                             onOpenProfile = {
-                                val profileUrl =
-                                    "https://bbs.yamibo.com/home.php?mod=space" +
-                                        "&uid=${profile.uid}&do=profile&mobile=no"
-                                navController.navigate("OtherWebPage/${Uri.encode(profileUrl)}")
+                                navController.navigate("NativeUserProfilePage/${Uri.encode(profile.uid)}")
                             },
                             onManualSign = {
                                 navController.navigate("NativeSignPage")
@@ -236,20 +232,33 @@ fun NativeMinePage(
                                     "reply" -> navController.navigate(
                                         "NativeUserThreadsPage?tab=reply"
                                     )
+                                    "album" -> if (profile.uid.isNotBlank()) {
+                                        navController.navigate("NativeAlbums/${Uri.encode(profile.uid)}")
+                                    } else {
+                                        navController.navigate("NativeAlbums")
+                                    }
+                                    "wall" -> if (profile.uid.isNotBlank()) {
+                                        navController.navigate("NativeWall/${Uri.encode(profile.uid)}")
+                                    } else {
+                                        navController.navigate("NativeWall")
+                                    }
                                     else -> navController.navigate(
-                                        "OtherWebPage/${Uri.encode(ForumActionUrls.userSpace(profile.uid, section))}"
+                                        "OtherWebPage/" + Uri.encode(
+                                            org.shirakawatyu.yamibo.novel.util.reader.ReaderReturnBridge.forceMobileTemplate(
+                                                ForumActionUrls.userSpace(profile.uid, section)
+                                            )
+                                        )
                                     )
                                 }
                             },
                             onOpenCredits = {
-                                navController.navigate("OtherWebPage/${Uri.encode(ForumActionUrls.creditLog)}")
+                                navController.navigate("NativeCreditLogPage")
                             },
                             onOpenMessages = {
                                 navController.navigate("NativeMessageCenterPage")
                             },
                             onOpenUserGroup = {
-                                val userGroupUrl = "https://bbs.yamibo.com/home.php?mod=spacecp&ac=usergroup&mobile=no"
-                                navController.navigate("OtherWebPage/${Uri.encode(userGroupUrl)}")
+                                navController.navigate("NativeUserGroupPage")
                             }
                         )
                     } ?: if (state.isLoggedIn) {
@@ -260,48 +269,46 @@ fun NativeMinePage(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    Text(
-                        LanguageModeUtil.displayText("常用功能"),
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
-                    )
                     MenuItem(
-                        icon = Icons.Default.History,
+                        iconRes = R.drawable.ic_mine_history,
                         title = "历史记录",
                         subtitle = "查看阅读记录与最近浏览内容",
                         onClick = { navController.navigate("HistoryPage") }
                     )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant
+                    )
                     MenuItem(
-                        icon = Icons.Default.Block,
+                        iconRes = R.drawable.ic_mine_blocklist,
                         title = "屏蔽管理",
                         subtitle = "管理屏蔽的帖子与用户",
                         onClick = { navController.navigate("NativeBlocklistPage") }
                     )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant
+                    )
                     MenuItem(
-                        icon = Icons.Default.Settings,
+                        iconRes = R.drawable.ic_mine_settings,
                         title = "应用设置",
                         subtitle = "主题、语言、网络与阅读偏好",
                         onClick = { navController.navigate("NativeSettingsPage") }
                     )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                    MenuItem(
-                        icon = Icons.Default.SystemUpdate,
-                        title = "检查更新",
-                        subtitle = "检查新版本",
-                        onClick = { navController.navigate("NativeUpdatePage") }
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant
                     )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                     MenuItem(
-                        icon = Icons.Default.Info,
-                        title = "反馈建议",
-                        subtitle = "错误日志与提交 GitHub issue",
-                        onClick = { navController.navigate("NativeFeedbackPage") }
+                        iconRes = R.drawable.ic_mine_support,
+                        title = "支持项目",
+                        subtitle = "爱发电、微信赞赏或前往 GitHub 点 Star",
+                        onClick = { showSupportDialog = true }
                     )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant
+                    )
 
                     Spacer(modifier = Modifier.height(24.dp))
 
@@ -315,7 +322,7 @@ fun NativeMinePage(
                                 containerColor = MaterialTheme.colorScheme.primary
                             )
                         ) {
-                            Text(LanguageModeUtil.displayText("退出登录"))
+                            Text(LanguageModeUtil.uiText("退出登录"))
                         }
                     }
 
@@ -323,6 +330,10 @@ fun NativeMinePage(
                 }
             }
         }
+    }
+
+    if (showSupportDialog) {
+        SupportProjectDialog(onDismiss = { showSupportDialog = false })
     }
 }
 
@@ -339,6 +350,7 @@ private fun UserProfileCard(
 ) {
     val totalCredits = profile.totalCredits.takeIf { it > 0 } ?: profile.credits
     val avatarShape = RoundedCornerShape(6.dp)
+    val avatarSize = (LocalConfiguration.current.screenWidthDp.dp - 280.dp).coerceIn(88.dp, 120.dp)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -350,10 +362,10 @@ private fun UserProfileCard(
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    modifier = Modifier.size(120.dp).clickable(onClick = onManualSign),
+                    modifier = Modifier.size(avatarSize).clickable(onClick = onManualSign),
                     shape = avatarShape,
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(
@@ -379,20 +391,46 @@ private fun UserProfileCard(
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         ProfileActionButton(
-                            text = "消息",
+                            text = LanguageModeUtil.uiText("消息"),
+                            iconRes = R.drawable.ic_mine_message,
                             onClick = onOpenMessages,
                             modifier = Modifier.weight(1f),
                             showNewBadge = profile.hasNewMessage
                         )
-                        ProfileActionButton("好友", { onOpenSpaceSection("friend") }, Modifier.weight(1f))
+                        ProfileActionButton(
+                            text = LanguageModeUtil.uiText("好友"),
+                            iconRes = R.drawable.ic_mine_friends,
+                            onClick = { onOpenSpaceSection("friend") },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ProfileActionButton("主题", { onOpenSpaceSection("thread") }, Modifier.weight(1f))
-                        ProfileActionButton("回复", { onOpenSpaceSection("reply") }, Modifier.weight(1f))
+                        ProfileActionButton(
+                            text = LanguageModeUtil.uiText("主题"),
+                            iconRes = R.drawable.ic_mine_threads,
+                            onClick = { onOpenSpaceSection("thread") },
+                            modifier = Modifier.weight(1f)
+                        )
+                        ProfileActionButton(
+                            text = LanguageModeUtil.uiText("回复"),
+                            iconRes = R.drawable.ic_mine_replies,
+                            onClick = { onOpenSpaceSection("reply") },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ProfileActionButton("日志", { onOpenSpaceSection("blog") }, Modifier.weight(1f))
-                        ProfileActionButton("记录", { onOpenSpaceSection("doing") }, Modifier.weight(1f))
+                        ProfileActionButton(
+                            text = LanguageModeUtil.uiText("日志"),
+                            iconRes = R.drawable.ic_mine_blog,
+                            onClick = { onOpenSpaceSection("blog") },
+                            modifier = Modifier.weight(1f)
+                        )
+                        ProfileActionButton(
+                            text = LanguageModeUtil.uiText("记录"),
+                            iconRes = R.drawable.ic_mine_doing,
+                            onClick = { onOpenSpaceSection("doing") },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
@@ -400,7 +438,7 @@ private fun UserProfileCard(
             Row(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier
-                        .width(120.dp)
+                        .width(avatarSize)
                         .alignBy(LastBaseline),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -491,7 +529,7 @@ private fun ProfileStatText(
             maxLines = 1
         )
         Text(
-            text = LanguageModeUtil.displayText(label),
+            text = LanguageModeUtil.uiText(label),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 11.sp,
             maxLines = 1
@@ -500,23 +538,36 @@ private fun ProfileStatText(
 }
 
 @Composable
-private fun ProfileActionButton(
+internal fun ProfileActionButton(
     text: String,
+    @DrawableRes iconRes: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    showNewBadge: Boolean = false
+    showNewBadge: Boolean = false,
+    enabled: Boolean = true
 ) {
-    Box(modifier = modifier.height(34.dp)) {
+    Box(modifier = modifier) {
         Surface(
-            modifier = Modifier.fillMaxSize().clickable(onClick = onClick),
-            shape = RoundedCornerShape(8.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            modifier = Modifier.fillMaxWidth().height(40.dp),
+            onClick = onClick,
+            enabled = enabled,
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLowest
         ) {
-            Box(contentAlignment = Alignment.Center) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+            ) {
+                Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(19.dp)
+                )
                 Text(
-                    text = LanguageModeUtil.displayText(text),
+                    text = text,
                     fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1
                 )
@@ -555,14 +606,14 @@ private fun NotLoggedInCard(onOpenLogin: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = LanguageModeUtil.displayText("未登录"),
+                text = LanguageModeUtil.uiText("未登录"),
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = LanguageModeUtil.displayText("点击登录百合会论坛"),
+                text = LanguageModeUtil.uiText("点击登录百合会论坛"),
                 fontSize = 14.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -587,20 +638,20 @@ private fun LoggedInProfilePendingCard(onRetry: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = LanguageModeUtil.displayText("已登录"),
+                text = LanguageModeUtil.uiText("已登录"),
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = LanguageModeUtil.displayText("个人资料暂未同步"),
+                text = LanguageModeUtil.uiText("个人资料暂未同步"),
                 fontSize = 14.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(12.dp))
             Button(onClick = onRetry) {
-                Text(LanguageModeUtil.displayText("重新同步"))
+                Text(LanguageModeUtil.uiText("重新同步"))
             }
         }
     }
@@ -608,7 +659,7 @@ private fun LoggedInProfilePendingCard(onRetry: () -> Unit) {
 
 @Composable
 private fun MenuItem(
-    icon: ImageVector,
+    @DrawableRes iconRes: Int,
     title: String,
     subtitle: String,
     onClick: () -> Unit
@@ -627,23 +678,23 @@ private fun MenuItem(
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
-                    imageVector = icon,
+                    painter = painterResource(iconRes),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(21.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = LanguageModeUtil.displayText(title),
+                text = LanguageModeUtil.uiText(title),
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = LanguageModeUtil.displayText(subtitle),
+                text = LanguageModeUtil.uiText(subtitle),
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

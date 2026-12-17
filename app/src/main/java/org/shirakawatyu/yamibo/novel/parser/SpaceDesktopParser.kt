@@ -3,6 +3,8 @@ package org.shirakawatyu.yamibo.novel.parser
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
+import org.jsoup.nodes.Node
+import org.jsoup.nodes.TextNode
 import org.shirakawatyu.yamibo.novel.bean.space.BlogComment
 import org.shirakawatyu.yamibo.novel.bean.space.BlogContentBlock
 import org.shirakawatyu.yamibo.novel.bean.space.BlogDetail
@@ -36,11 +38,11 @@ object SpaceDesktopParser {
             items = items,
             previousUrl = pageUrl(document, true),
             nextUrl = pageUrl(document, false),
-            categories = document.select("a[href*='classid=']").mapNotNull { link ->
+            categories = if (kind != SpacePageKind.BLOG) emptyList() else document.select("a[href*='classid=']").mapNotNull { link ->
                 Regex("[?&]classid=(\\d+)").find(link.attr("href"))?.groupValues?.get(1)
                     ?.let { SpaceCategory(it, link.text().trim()) }
             }.filter { it.name.isNotBlank() }.distinctBy { it.id },
-            friendFilters = document.select("select[name=fuidsel] option[value]").mapNotNull { option ->
+            friendFilters = if (kind != SpacePageKind.BLOG) emptyList() else document.select("select[name=fuidsel] option[value]").mapNotNull { option ->
                 val uid = option.attr("value")
                 if (uid.matches(Regex("[1-9]\\d*"))) SpaceFriendFilter(uid, option.text().trim()) else null
             }.filter { it.name.isNotBlank() }.distinctBy { it.uid }
@@ -51,29 +53,31 @@ object SpaceDesktopParser {
      * 点评列表本身没有时间列；从精确楼层页优先匹配点评正文取得发布时间，
      * 找不到点评节点时退回该楼层的发布时间，避免列表长期显示空时间。
      */
-    fun parseUserThreadTargetTime(
+    fun parseUserThreadTargetTimes(
         html: String,
         postId: String,
-        excerpt: String
-    ): String {
-        if (postId.isBlank() || html.isBlank()) return ""
-        val normalizedExcerpt = excerpt.trim().replace(Regex("\\s+"), " ")
-        val commentTime = ForumApiParser.parseComments(html, postId)
-            .firstOrNull { comment ->
-                val message = comment.message.trim().replace(Regex("\\s+"), " ")
-                normalizedExcerpt.isNotBlank() &&
-                    (message.contains(normalizedExcerpt) || normalizedExcerpt.contains(message))
-            }
-            ?.createdAt
-            .orEmpty()
-        datePattern.find(commentTime)?.value?.let { return it }
-
+        excerpts: List<String>
+    ): Map<String, String> {
+        if (postId.isBlank() || html.isBlank() || excerpts.isEmpty()) return emptyMap()
         val document = Jsoup.parse(html, ORIGIN)
-        val publishedText = document.selectFirst(
-            "#authorposton$postId, #authorposton_$postId, " +
-                "#post_$postId .authi em, table#pid$postId .authi em"
-        )?.text().orEmpty()
-        return datePattern.find(publishedText)?.value.orEmpty()
+        val whitespace = Regex("\\s+")
+        val comments = ForumApiParser.parseComments(document, postId).map {
+            it.message.trim().replace(whitespace, " ") to it.createdAt
+        }
+        val publishedTime by lazy(LazyThreadSafetyMode.NONE) {
+            val text = document.selectFirst(
+                "#authorposton$postId, #authorposton_$postId, " +
+                    "#post_$postId .authi em, table#pid$postId .authi em"
+            )?.text().orEmpty()
+            datePattern.find(text)?.value.orEmpty()
+        }
+        return excerpts.associateWith { excerpt ->
+            val normalized = excerpt.trim().replace(whitespace, " ")
+            val time = comments.firstOrNull { (message, _) ->
+                normalized.isNotBlank() && (message.contains(normalized) || normalized.contains(message))
+            }?.second.orEmpty()
+            datePattern.find(time)?.value ?: publishedTime
+        }
     }
 
     private fun parseBlogList(document: Document): List<SpaceListItem> =
@@ -147,7 +151,7 @@ object SpaceDesktopParser {
                         }?.remove()
                     })
             val normalizedContent = content.withoutDoingPrefix()
-            val comments = item.select("dd.cmt > ul > li").mapNotNull(::parseDoingComment)
+            val comments = parseDoingComments(item.select("dd.cmt > ul > li"), uid, user.text().trim())
             val commentBox = item.selectFirst("dd.cmt[id]")
             val doId = commentBox?.id()?.substringAfterLast('_').orEmpty().ifBlank {
                 Regex("dl(\\d+)$").find(item.id())?.groupValues?.getOrNull(1).orEmpty()
@@ -175,22 +179,53 @@ object SpaceDesktopParser {
             )
         }
 
+    private val doingIndent = Regex("""(?:^|;)\s*padding-left\s*:\s*(\d+)em\s*(?:;|$)""", RegexOption.IGNORE_CASE)
+
+    // Discuz 的两个模板均按树的先序输出平铺列表，每层缩进 2em。
+    // dtls / dtll 会循环复用，不能单凭类名认定层数，更不能按相邻昵称配对。
+    internal fun parseDoingComments(rows: List<Element>, ownerUid: String, ownerName: String): List<DoingComment> {
+        val parents = mutableMapOf<Int, DoingComment>()
+        return rows.mapNotNull { item ->
+            val style = item.attr("style")
+            val indent = doingIndent.find(style)?.groupValues?.get(1)?.toIntOrNull()
+            val depth = when {
+                indent != null && indent % 2 == 0 -> indent / 2
+                style.isBlank() && item.hasClass("ptn") && item.hasClass("pbn") &&
+                    !item.hasClass("dtls") && !item.hasClass("dtll") -> 0
+                // 精简模板可能不带 style。仅在树中只有根评论时，紧随的 dtls 才能确定为第一层。
+                style.isBlank() && item.hasClass("dtls") && parents.size == 1 && parents.containsKey(0) -> 1
+                else -> null
+            }
+            if (depth == null) parents.clear() else parents.keys.removeAll { it >= depth }
+            val comment = parseDoingComment(item) ?: return@mapNotNull null
+            val parent = depth?.let { parents[it - 1] }
+            if (depth != null) parents[depth] = comment
+            when {
+                depth == 0 -> comment.copy(replyToName = ownerName, replyToUid = ownerUid, repliesToRecord = true)
+                parent != null -> comment.copy(replyToName = parent.authorName, replyToUid = parent.authorUid)
+                else -> comment
+            }
+        }
+    }
+
     private fun parseDoingComment(item: Element): DoingComment? {
-        val author = item.selectFirst(
-            "a.lit[href*='space-uid-'], a.lit[href*='uid='], " +
-                "a[href*='space-uid-'], a[href*='mod=space'][href*='uid=']"
-        ) ?: return null
+        val author = item.children().firstOrNull()?.takeIf {
+            it.tagName() == "a" && (it.hasClass("lit") || extractUid(it.attr("href")) != null)
+        }
         val content = forumTextWithImages(item.clone().apply {
-            select("a.lit, .xg1, a[onclick*='docomment_form'], " +
+            if (author != null) children().firstOrNull()?.remove()
+            select(".xg1, a[onclick*='docomment_form'], " +
                 "a[href*='ac=doing'][href*='op=delete'], div[id*='_form_']")
                 .remove()
         }).withoutDoingPrefix()
+        if (author == null && content.text.isBlank()) return null
         val replyLink = item.selectFirst("a[onclick*='docomment_form']")
         return DoingComment(
             id = doingReplyArguments(replyLink)?.second.orEmpty(),
-            authorName = author.text().trim(),
+            authorName = author?.text()?.trim().orEmpty(),
+            authorUid = author?.let { extractUid(it.attr("href")) }.orEmpty(),
             time = item.selectFirst(".xg1")?.text()?.trim()?.removeSurrounding("(", ")").orEmpty(),
-            content = content.text.removePrefix(":").removePrefix("：").trim(),
+            content = content.text,
             contentImages = content.images,
             replyUrl = doingReplyUrl(replyLink),
             deleteUrl = item.selectFirst(
@@ -308,9 +343,12 @@ object SpaceDesktopParser {
             )
             val destination = body.select("a[href]").lastOrNull { candidate ->
                 val href = candidate.attr("href")
-                !href.contains("space-uid-") &&
-                    !(href.contains("mod=space") && href.contains("uid=") &&
-                        !href.contains("do=blog") && !href.contains("do=doing"))
+                val isProfileOnly = href.contains("space-uid-", ignoreCase = true) ||
+                    (href.contains("mod=space", ignoreCase = true) &&
+                        href.contains("uid=", ignoreCase = true) &&
+                        !href.contains("do=", ignoreCase = true)) ||
+                    href.contains("do=profile", ignoreCase = true)
+                !isProfileOnly
             } ?: actor ?: return@mapNotNull null
             val bodyText = body.text().trim().removeSuffix("查看").trim()
             val actorName = actor?.text()?.trim().orEmpty()
@@ -391,7 +429,10 @@ object SpaceDesktopParser {
 
     private fun parseFriendList(document: Document): List<SpaceListItem> =
         document.select("#friend_ul li, .buddy li, .xld dl, .imglist li").mapNotNull { item ->
-            val link = item.select("a[href*='space-uid-'], a[href*='uid=']").lastOrNull()
+            val link = item.selectFirst("h4 > a[href*='space-uid-'], h4 > a[href*='uid=']")
+                ?: item.select("a[href*='space-uid-'], a[href*='uid=']").lastOrNull {
+                    extractUid(it.attr("href")) != null
+                }
                 ?: return@mapNotNull null
             val uid = extractUid(link.attr("href")) ?: return@mapNotNull null
             SpaceListItem.Friend(
@@ -434,8 +475,7 @@ object SpaceDesktopParser {
                 replyExcerpt = detailLink?.text()?.trim()
                     ?: detailCell?.text()?.trim().orEmpty(),
                 entryType = entryType,
-                postId = detailLink?.attr("href")
-                    ?.let { Regex("[?&]pid=(\\d+)").find(it)?.groupValues?.getOrNull(1) }
+                postId = Regex("[?&]pid=(\\d+)").find(destinationUrl)?.groupValues?.getOrNull(1)
                     .orEmpty()
             )
         }
@@ -500,8 +540,9 @@ object SpaceDesktopParser {
             ?: Regex("[?&]uid=(\\d+)").find(href)?.groupValues?.get(1)
 
     private fun avatarUrl(image: Element): String? =
-        image.absUrl("src").takeIf(String::isNotBlank)
-            ?: image.absUrl("zsrc").takeIf(String::isNotBlank)
+        (image.absUrl("src").takeIf(String::isNotBlank)
+            ?: image.absUrl("zsrc").takeIf(String::isNotBlank))
+            ?.replaceFirst(Regex("^http://(?=[^/]*yamibo\\.com)", RegexOption.IGNORE_CASE), "https://")
 
     fun parseBlogDetail(html: String, url: String): BlogDetail {
         val document = Jsoup.parse(html, ORIGIN)
@@ -687,28 +728,95 @@ object SpaceDesktopParser {
             .trim()
     }
 
+    fun isPrivateSpace(html: String): Boolean {
+        val document = Jsoup.parse(html, ORIGIN)
+        val targets = document.select("#ct h2, #messagetext, .showmessage, .alert_error")
+        return targets.any { node ->
+            val text = node.text()
+            text.contains("隐私设置") && (text.contains("不能访问") || text.contains("不允许"))
+        }
+    }
+
     private fun parseBlogBlocks(message: Element): List<BlogContentBlock> {
+        val working = message.clone()
+        working.select("script, style, [style*=display:none], [style*=display: none]").remove()
         val blocks = mutableListOf<BlogContentBlock>()
-        message.children().forEach { child ->
-            when (child.tagName().lowercase()) {
-                "img" -> child.attr("abs:src").takeIf(String::isNotBlank)?.let {
-                    blocks += BlogContentBlock.Image(it)
-                }
-                "blockquote" -> child.text().trim().takeIf(String::isNotBlank)?.let {
-                    blocks += BlogContentBlock.Quote(it)
-                }
-                else -> {
-                    child.select("img").forEach { image ->
-                        image.attr("abs:src").takeIf(String::isNotBlank)?.let {
-                            blocks += BlogContentBlock.Image(it)
-                        }
-                    }
-                    child.text().trim().takeIf(String::isNotBlank)?.let {
-                        blocks += BlogContentBlock.Text(it)
-                    }
-                }
+        val textBuffer = StringBuilder()
+
+        fun flushText() {
+            val cleaned = textBuffer.toString()
+                .replace("\r\n", "\n")
+                .replace(Regex("[\\t\\u000B\\f ]+"), " ")
+                .replace(Regex(" *\\n *"), "\n")
+                .replace(Regex("\\n{3,}"), "\n\n")
+                .trim()
+            textBuffer.clear()
+            if (cleaned.isNotEmpty()) {
+                blocks += BlogContentBlock.Text(cleaned)
             }
         }
+
+        fun appendNewline() {
+            if (textBuffer.isNotEmpty() && !textBuffer.endsWith("\n")) {
+                textBuffer.append('\n')
+            }
+        }
+
+        fun extractBlogImageUrl(image: Element): String? {
+            val raw = listOf("zoomfile", "file", "data-src", "src")
+                .firstNotNullOfOrNull { attr ->
+                    val value = image.attr(attr).trim()
+                    if (value.isBlank() || value.startsWith("data:") || value.startsWith("blob:")) return@firstNotNullOfOrNull null
+                    val resolved = image.absUrl(attr).ifBlank { absoluteUrl(value) }
+                    resolved.takeIf { it.startsWith("http", ignoreCase = true) && "/none.gif" !in it }
+                }
+                ?.takeIf { "static/image/common/" !in it && "static/image/filetype/" !in it }
+                ?: return null
+            return raw.replaceFirst(Regex("^http://(?=[^/]*yamibo\\.com)", RegexOption.IGNORE_CASE), "https://")
+        }
+
+        fun walk(node: Node) {
+            when (node) {
+                is TextNode -> {
+                    val value = node.wholeText.replace('\u00A0', ' ').replace(Regex("[\\r\\n\\t]+"), " ")
+                    if (value.isNotEmpty()) textBuffer.append(value)
+                }
+                is Element -> {
+                    val tag = node.normalName()
+                    when {
+                        tag == "blockquote" || node.hasClass("quote") -> {
+                            flushText()
+                            val quoteText = formattedTextWithImages(node)
+                            if (quoteText.isNotBlank()) blocks += BlogContentBlock.Quote(quoteText)
+                        }
+                        tag == "br" -> textBuffer.append('\n')
+                        tag == "img" -> {
+                            extractBlogImageUrl(node)?.let { url ->
+                                if ("/smiley/" in url) {
+                                    val label = node.attr("alt").trim()
+                                        .ifBlank { node.attr("title").trim() }
+                                        .ifBlank { "[表情]" }
+                                    textBuffer.append(label)
+                                } else {
+                                    flushText()
+                                    blocks += BlogContentBlock.Image(url)
+                                }
+                            }
+                        }
+                        tag in setOf("p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "pre", "tr", "table", "ul", "ol") -> {
+                            appendNewline()
+                            node.childNodes().forEach(::walk)
+                            appendNewline()
+                        }
+                        else -> node.childNodes().forEach(::walk)
+                    }
+                }
+                else -> node.childNodes().forEach(::walk)
+            }
+        }
+
+        working.childNodes().forEach(::walk)
+        flushText()
         return blocks
     }
 

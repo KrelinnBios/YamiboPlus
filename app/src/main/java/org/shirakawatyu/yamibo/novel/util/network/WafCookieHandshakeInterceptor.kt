@@ -10,9 +10,9 @@ class WafCookieHandshakeInterceptor(
         val request = chain.request()
         val url = request.url
 
-        val isYamiboHost = url.host == "yamibo.com" || url.host.endsWith(".yamibo.com")
+        val isTrustedForum = ForumImageSessionPolicy.isTrustedForumOrigin(url)
 
-        val modifiedRequest = if (isYamiboHost) {
+        val modifiedRequest = if (isTrustedForum) {
             val wafCookie = wafCookieStore.cookieHeaderFor(url)
             if (wafCookie != null) {
                 val existingCookie = request.header("Cookie").orEmpty()
@@ -28,7 +28,7 @@ class WafCookieHandshakeInterceptor(
         }
 
         val response = chain.proceed(modifiedRequest)
-        if (isYamiboHost) {
+        if (isTrustedForum) {
             wafCookieStore.capture(url, response.headers("Set-Cookie"))
         }
         return response

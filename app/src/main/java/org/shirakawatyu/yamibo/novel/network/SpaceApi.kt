@@ -17,6 +17,7 @@ interface SpaceApi {
         @Query("mod") mod: String = "space",
         @Query("uid") uid: String? = null,
         @Query("do") doParam: String,
+        @Query("doid") doId: String? = null,
         @Query("view") view: String? = null,
         @Query("type") type: String? = null,
         @Query("classid") classId: String? = null,

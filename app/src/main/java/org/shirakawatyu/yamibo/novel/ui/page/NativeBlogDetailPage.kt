@@ -56,6 +56,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -107,7 +109,21 @@ fun NativeBlogDetailPage(
     ObserveBottomBarLazyListScroll(listState, bottomNavBarVM)
     var editorRequest by remember { mutableStateOf<BlogCommentEditorRequest?>(null) }
     var deleteTarget by remember { mutableStateOf<org.shirakawatyu.yamibo.novel.bean.space.BlogComment?>(null) }
+    var deleteBlogConfirm by remember { mutableStateOf(false) }
     var actionMenuVisible by remember { mutableStateOf(false) }
+    val entry = remember(navController) { navController.currentBackStackEntry }
+    fun openEditor(editUrl: String) {
+        navController.openEditor(editUrl)
+    }
+    LaunchedEffect(entry) {
+        if (entry == null) return@LaunchedEffect
+        entry.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (entry.savedStateHandle.remove<Boolean>(BLOG_REFRESH_ON_RETURN) == true) {
+                navController.previousBackStackEntry?.savedStateHandle?.set(BLOG_REFRESH_ON_RETURN, true)
+                vm.load()
+            }
+        }
+    }
 
     // 隐藏底栏时移除其 52dp 占位，但保留系统导航栏安全区。
     val systemNavigationPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -143,7 +159,12 @@ fun NativeBlogDetailPage(
                 )
                 val loaded = detail
                 if (loaded != null && loaded.favoriteUrl.isNotBlank()) {
-                    IconButton(onClick = { onOpenWeb(loaded.favoriteUrl) }) {
+                    IconButton(
+                        enabled = !commentBusy,
+                        onClick = {
+                            vm.favoriteBlog { msg, _ -> YamiboToast.show(message = msg) }
+                        }
+                    ) {
                         Icon(
                             imageVector = Icons.Outlined.FavoriteBorder,
                             contentDescription = "收藏",
@@ -161,7 +182,7 @@ fun NativeBlogDetailPage(
                     }
                 }
                 if (loaded != null && loaded.editUrl.isNotBlank()) {
-                    IconButton(onClick = { onOpenWeb(loaded.editUrl) }) {
+                    IconButton(onClick = { openEditor(loaded.editUrl) }) {
                         Icon(
                             imageVector = Icons.Filled.EditNote,
                             contentDescription = "编辑",
@@ -182,13 +203,19 @@ fun NativeBlogDetailPage(
             }
             detail == null -> {
                 YamiboLoadError(
-                    title = error ?: "日志无法打开",
+                    title = "日志无法打开",
+                    message = error?.takeIf { it.contains("登录") } ?: "日志内容加载失败，请稍后重试",
                     onRetry = vm::load,
                     modifier = Modifier.weight(1f).fillMaxWidth()
                 )
             }
             else -> {
                 val current = detail ?: return@Column
+                if (error != null && !isLoading) {
+                    TextButton(onClick = vm::load, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (error?.contains("登录") == true) "请先登录后再查看日志" else "日志刷新失败，点击重试")
+                    }
+                }
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -317,7 +344,39 @@ fun NativeBlogDetailPage(
             onDismiss = { actionMenuVisible = false },
             onAction = { actionUrl ->
                 actionMenuVisible = false
-                onOpenWeb(actionUrl)
+                when (actionUrl) {
+                    loadedDetail.stickUrl -> vm.stickBlog { msg, _ -> YamiboToast.show(message = msg) }
+                    loadedDetail.deleteUrl -> deleteBlogConfirm = true
+                    loadedDetail.editUrl -> openEditor(actionUrl)
+                    else -> onOpenWeb(actionUrl)
+                }
+            }
+        )
+    }
+    if (deleteBlogConfirm) {
+        AlertDialog(
+            onDismissRequest = { if (!commentBusy) deleteBlogConfirm = false },
+            title = { Text("删除日志") },
+            text = { Text("确定删除这篇日志吗？删除后无法恢复。") },
+            confirmButton = {
+                TextButton(
+                    enabled = !commentBusy,
+                    onClick = {
+                        vm.deleteBlog { msg, success ->
+                            YamiboToast.show(message = msg)
+                            if (success) {
+                                deleteBlogConfirm = false
+                                navController.previousBackStackEntry?.savedStateHandle?.set(BLOG_REFRESH_ON_RETURN, true)
+                                navController.popBackStack()
+                            }
+                        }
+                    }
+                ) { Text("删除", color = yamiboDangerColor()) }
+            },
+            dismissButton = {
+                TextButton(enabled = !commentBusy, onClick = { deleteBlogConfirm = false }) {
+                    Text("取消")
+                }
             }
         )
     }
@@ -626,6 +685,20 @@ private fun BlogReactionPanel(
                     fontSize = 12.sp,
                     modifier = Modifier.fillMaxWidth(),
                     textAlign = TextAlign.Center
+                )
+            }
+            val reactors = snapshot?.reactors.orEmpty()
+            if (reactors.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "表态过的人：" + reactors.joinToString("、") { reactor ->
+                        if (reactor.reaction.isBlank()) reactor.name else "${reactor.name}(${reactor.reaction})"
+                    },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp
                 )
             }
         }

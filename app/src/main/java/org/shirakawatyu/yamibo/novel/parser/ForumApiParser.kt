@@ -25,9 +25,12 @@ import org.shirakawatyu.yamibo.novel.bean.forum.ForumPostRatingSummary
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumPostTextPart
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumRateOption
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumRatePopout
+import org.shirakawatyu.yamibo.novel.bean.forum.ForumSearchItem
+import org.shirakawatyu.yamibo.novel.bean.forum.ForumSearchPage
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumThread
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumThreadDetail
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumThreadPage
+import org.shirakawatyu.yamibo.novel.bean.forum.flattenedImages
 import org.shirakawatyu.yamibo.novel.util.LanguageModeUtil
 import kotlin.math.ceil
 
@@ -37,6 +40,8 @@ data class ForumPageMetadata(
     val threadCount: Int? = null,
     val rank: Int? = null
 )
+
+class DesktopThreadChallengeException(val reason: String) : IllegalStateException(reason)
 
 sealed class ForumReplyResult {
     object Posted : ForumReplyResult()
@@ -65,40 +70,62 @@ object ForumApiParser {
         val categoryArray = variables.getJSONArray("catlist")
             ?: throw IllegalStateException("论坛未返回板块分类")
 
-        val forums = forumArray.objects().map(::parseBoard)
-        val forumsById = forums.associateBy(ForumBoard::id)
-        val categories = categoryArray.objects().mapNotNull { category ->
+        val fields = linkedSetOf<String>()
+        fun collectText(value: String?): String = normalizedText(value).also { fields.add(it) }
+
+        val rawForums = forumArray.objects().map { parseBoardRaw(it, ::collectText) }
+        val rawCategories = categoryArray.objects().mapNotNull { category ->
             val id = category.stringValue("fid") ?: return@mapNotNull null
             val forumIds = category.getJSONArray("forums")
                 ?.mapNotNull { value -> value?.toString()?.takeIf(String::isNotBlank) }
                 .orEmpty()
-            ForumCategory(
-                id = id,
-                name = cleanText(category.getString("name")),
-                forums = forumIds.mapNotNull(forumsById::get)
-            )
-        }.filter { it.forums.isNotEmpty() }
+            Triple(id, collectText(category.getString("name")), forumIds)
+        }
+
+        val translations = LanguageModeUtil.displayLabels(fields)
+        fun display(text: String): String = translations[text] ?: LanguageModeUtil.displayText(text)
+        fun translateBoard(board: ForumBoard): ForumBoard = board.copy(
+            name = display(board.name),
+            description = display(board.description),
+            subforums = board.subforums.map(::translateBoard)
+        )
+
+        val forumsById = rawForums.map(::translateBoard).associateBy(ForumBoard::id)
+        val categories = rawCategories.mapNotNull { (id, rawName, forumIds) ->
+            val mappedForums = forumIds.mapNotNull(forumsById::get)
+            if (mappedForums.isEmpty()) null else ForumCategory(id = id, name = display(rawName), forums = mappedForums)
+        }
 
         return ForumIndex(categories = categories)
     }
 
     fun parseFavoriteForums(rawJson: String): List<ForumBoard> {
         val favoriteArray = variables(rawJson).getJSONArray("list") ?: return emptyList()
-        return favoriteArray.objects().mapNotNull { favorite ->
+        val fields = linkedSetOf<String>()
+        fun collectText(value: String?): String = normalizedText(value).also { fields.add(it) }
+
+        val rawFavorites = favoriteArray.objects().mapNotNull { favorite ->
             val id = favorite.stringValue("id")
                 ?: favorite.stringValue("fid")
                 ?: return@mapNotNull null
-            val name = cleanText(favorite.getString("title") ?: favorite.getString("name"))
+            val name = collectText(favorite.getString("title") ?: favorite.getString("name"))
             if (name.isBlank()) return@mapNotNull null
             ForumBoard(
                 id = id,
                 name = name,
-                description = cleanText(favorite.getString("description")),
+                description = collectText(favorite.getString("description")),
                 threadCount = favorite.intValue("threads"),
                 postCount = favorite.intValue("posts"),
                 todayPostCount = favorite.intValue("todayposts")
             )
         }.distinctBy(ForumBoard::id)
+
+        if (rawFavorites.isEmpty()) return emptyList()
+        val translations = LanguageModeUtil.displayLabels(fields)
+        fun display(text: String): String = translations[text] ?: LanguageModeUtil.displayText(text)
+        return rawFavorites.map { board ->
+            board.copy(name = display(board.name), description = display(board.description))
+        }
     }
 
     fun parseForumBanners(rawHtml: String): List<ForumBanner> {
@@ -144,8 +171,10 @@ object ForumApiParser {
         }.distinctBy(ForumBanner::imageUrl)
     }
 
-    fun parseForumPageMetadata(rawHtml: String): ForumPageMetadata {
-        val document = Jsoup.parse(rawHtml, "$FORUM_ORIGIN/")
+    fun parseForumPageMetadata(rawHtml: String): ForumPageMetadata =
+        parseForumPageMetadata(Jsoup.parse(rawHtml, "$FORUM_ORIGIN/"))
+
+    private fun parseForumPageMetadata(document: org.jsoup.nodes.Document): ForumPageMetadata {
         val image = document.selectFirst(
             "#forum > div.forum-headimg img[src], .forum-headimg img[src], " +
                 "[id^=forum_rules_] .ptn img.zoom[src], " +
@@ -265,9 +294,15 @@ object ForumApiParser {
         }.maxOrNull()?.coerceAtLeast(resolvedPage) ?: resolvedPage
 
         val heading = document.selectFirst(".bm_h h1")
-        val forumName = heading?.selectFirst("a")?.text()?.trim()
-            ?.takeIf(String::isNotBlank)
-            ?: document.select("#pt a").lastOrNull()?.text()?.trim().orEmpty()
+        // 清理后的字段没有换行，可按整页调用一次 OpenCC，避免逐行重复加载转换词典。
+        val fields = linkedSetOf<String>()
+        fun collectText(value: String?): String = normalizedText(value).also { fields.add(it) }
+        val rawForumName = collectText(
+            heading?.selectFirst("a")?.text()
+                ?.takeIf(String::isNotBlank)
+                ?: document.select("#pt a").lastOrNull()?.text()
+        )
+        val rawDescription = collectText(document.selectFirst("#forum_rules_$forumId")?.text())
         val headingText = heading?.text().orEmpty().replace(",", "")
         fun headingCount(label: String): Int = Regex("$label\\s*[:：]\\s*(\\d+)")
             .find(headingText)
@@ -285,11 +320,12 @@ object ForumApiParser {
                 ?: return@forEach
             val nameNode = link.clone()
             nameNode.select("span").remove()
-            cleanText(nameNode.text()).takeIf(String::isNotBlank)?.let { typeNames[typeId] = it }
+            collectText(nameNode.text()).takeIf(String::isNotBlank)?.let { typeNames[typeId] = it }
         }
 
         val threads = document
             .select("tbody[id^=stickthread_], tbody[id^=normalthread_]")
+            .asSequence()
             .mapNotNull { row ->
                 val id = row.id().substringAfter('_', "").takeIf(String::isNotBlank)
                     ?: return@mapNotNull null
@@ -309,12 +345,12 @@ object ForumApiParser {
                 }
                 ForumThread(
                     id = id,
-                    subject = cleanText(subjectLink.text()),
+                    subject = collectText(subjectLink.text()),
                     authorId = authorId,
-                    authorName = cleanText(authorLink?.text()).ifBlank { "匿名" },
-                    createdAt = cleanText(authorCells.getOrNull(0)?.selectFirst("em")?.text()),
-                    lastPostAt = cleanText(lastPostCell?.selectFirst("em")?.text()),
-                    lastPoster = cleanText(lastPostCell?.selectFirst("cite a")?.text()),
+                    authorName = collectText(authorLink?.text()).ifBlank { "匿名" },
+                    createdAt = collectText(authorCells.getOrNull(0)?.selectFirst("em")?.text()),
+                    lastPostAt = collectText(lastPostCell?.selectFirst("em")?.text()),
+                    lastPoster = collectText(lastPostCell?.selectFirst("cite a")?.text()),
                     replyCount = row.selectFirst("td.num a")?.text()?.replace(",", "")
                         ?.toIntOrNull() ?: 0,
                     viewCount = row.selectFirst("td.num em")?.text()?.replace(",", "")
@@ -322,32 +358,366 @@ object ForumApiParser {
                     displayOrder = if (row.id().startsWith("stickthread_")) 1 else 0,
                     typeId = typeId,
                     typeName = typeId?.let(typeNames::get)
-                        ?: cleanText(typeLink?.text()).takeIf(String::isNotBlank)
+                        ?: collectText(typeLink?.text()).takeIf(String::isNotBlank)
                 )
             }
             .take(20)
+            .toList()
+
+        val subforums = parseDesktopSubforums(document, forumId, ::collectText)
 
         if (threads.isEmpty()) {
-            val message = document.selectFirst("#messagetext, .showmessage, .alert_error")
+            val message = document.selectFirst("#messagetext, .showmessage, .alert_error, .nfl .f_c")
                 ?.text()
                 ?.trim()
-            throw IllegalStateException(message?.takeIf(String::isNotBlank) ?: "电脑版版块页未返回主题列表")
+            if (!message.isNullOrBlank()) throw IllegalStateException(message)
+            if (document.selectFirst("#threadlisttableid, .bm_h") == null) {
+                throw IllegalStateException("电脑版版块页未返回主题列表")
+            }
         }
 
+        val translations = LanguageModeUtil.displayLabels(fields)
+        fun display(text: String) = translations[text] ?: LanguageModeUtil.displayText(text)
+        val metadata = parseForumPageMetadata(document)
         return ForumThreadPage(
             forum = ForumBoard(
                 id = forumId,
-                name = forumName,
-                description = document.selectFirst("#forum_rules_$forumId")?.text()?.trim().orEmpty(),
-                threadCount = headingCount("主题"),
-                todayPostCount = headingCount("今日"),
-                rank = headingCount("排名").takeIf { it > 0 }
+                name = display(rawForumName),
+                description = display(rawDescription),
+                headImageUrl = metadata.headImageUrl,
+                threadCount = metadata.threadCount ?: headingCount("主题"),
+                todayPostCount = metadata.todayPostCount ?: headingCount("今日"),
+                rank = metadata.rank ?: headingCount("排名").takeIf { it > 0 },
+                subforums = subforums.map { sub ->
+                    sub.copy(
+                        name = display(sub.name),
+                        description = display(sub.description)
+                    )
+                }
             ),
-            threads = threads,
+            threads = threads.map { thread ->
+                thread.copy(
+                    subject = display(thread.subject),
+                    authorName = display(thread.authorName),
+                    createdAt = display(thread.createdAt),
+                    lastPostAt = display(thread.lastPostAt),
+                    lastPoster = display(thread.lastPoster),
+                    typeName = thread.typeName?.let(::display)
+                )
+            },
             page = resolvedPage,
             totalPages = totalPages,
             hasMore = resolvedPage < totalPages,
-            availableTypes = typeNames
+            availableTypes = typeNames.mapValues { display(it.value) }
+        )
+    }
+
+    private fun parseDesktopSubforums(
+        document: org.jsoup.nodes.Document,
+        forumId: String,
+        collectText: (String?) -> String = ::normalizedText
+    ): List<ForumBoard> {
+        val containers = document.select("#subforum_$forumId, .bm.bmw.fl")
+        if (containers.isEmpty()) return emptyList()
+        return containers.select("a[href]")
+            .mapNotNull { link ->
+                val href = link.attr("href")
+                if (href.contains("typeid=", ignoreCase = true) || href.contains("filter=", ignoreCase = true)) {
+                    return@mapNotNull null
+                }
+                val id = Regex("(?:[?&]fid=|forum-)(\\d+)").find(href)?.groupValues?.getOrNull(1)
+                    ?.takeIf { it.isNotBlank() && it != forumId }
+                    ?: return@mapNotNull null
+                val name = collectText(link.text())
+                if (name.isBlank()) return@mapNotNull null
+                val row = link.closest("tr, dl, li")
+                val xi1Count = row?.selectFirst(".xi1")?.text()?.replace(",", "")?.trim()?.toIntOrNull()
+                val todayText = row?.selectFirst("h2, dt, .xg1, em")?.text().orEmpty()
+                val todayCount = xi1Count
+                    ?: Regex("(?:今日\\s*[:：]?\\s*|\\()(\\d+)").find(todayText)
+                        ?.groupValues?.getOrNull(1)?.toIntOrNull()
+                    ?: 0
+                val description = collectText(row?.selectFirst("p.xg2, dd")?.text())
+                ForumBoard(
+                    id = id,
+                    name = name,
+                    description = description,
+                    todayPostCount = todayCount
+                )
+            }
+            .distinctBy(ForumBoard::id)
+    }
+
+    /**
+     * 解析电脑版 viewthread（mobile=no），供 OkHttp 直连帖子详情使用。
+     * 若页面未返回楼层且检测到 WAF/验证或空白页，抛出 [DesktopThreadChallengeException] 由调用方回退浏览器数据源。
+     */
+    fun parseDesktopPostPage(
+        rawHtml: String,
+        threadId: String,
+        requestedPage: Int
+    ): ForumPostPage {
+        val document = Jsoup.parse(rawHtml, "$FORUM_ORIGIN/")
+        val postContainers = document.select("[id^=post_], .plc[id^=pid]")
+            .filter { node ->
+                (node.id().matches(Regex("post_\\d+")) || node.id().matches(Regex("pid\\d+"))) &&
+                    node.selectFirst("[id^=postmessage_], .message") != null
+            }
+        if (postContainers.isEmpty()) {
+            val hasChallengeScript = document.select("script").any { script ->
+                val sig = script.attr("src") + " " + script.data()
+                Regex("__noxexpire|/nox_|gangplank_", RegexOption.IGNORE_CASE).containsMatchIn(sig)
+            }
+            if (hasChallengeScript) {
+                throw DesktopThreadChallengeException("论坛触发网页验证")
+            }
+            val errorText = document.selectFirst("#messagetext, .showmessage, .alert_error, .nfl .f_c")
+                ?.text()
+                ?.trim()
+                ?.takeIf(String::isNotBlank)
+            if (errorText != null) {
+                throw IllegalStateException(errorText)
+            }
+            throw DesktopThreadChallengeException("电脑版帖子未返回楼层")
+        }
+
+        val resolvedPage = document.selectFirst(".pg strong, .page span")
+            ?.text()
+            ?.trim()
+            ?.toIntOrNull()
+            ?: requestedPage.coerceAtLeast(1)
+        val totalPages = buildList {
+            add(resolvedPage)
+            document.select(".pg a[href], .pg label span, .page option").forEach { element ->
+                Regex("(?:page=|thread-\\d+-)(\\d+)").find(element.attr("href"))
+                    ?.groupValues?.getOrNull(1)?.toIntOrNull()?.let(::add)
+                Regex("(?:共|/)\\s*(\\d+)\\s*页").find(element.attr("title") + " " + element.text())
+                    ?.groupValues?.getOrNull(1)?.toIntOrNull()?.let(::add)
+                element.text().trim().toIntOrNull()?.let(::add)
+            }
+        }.maxOrNull()?.coerceAtLeast(resolvedPage) ?: resolvedPage
+
+        val subjectNode = document.selectFirst("#thread_subject, .view_tit, h1.ts, .thread_subject")
+            ?.clone()
+            ?.apply { select("em").remove() }
+        val subject = cleanText(subjectNode?.text())
+
+        val breadcrumbBoard = document.select("#pt a[href], .z a[href*='mod=forumdisplay']")
+            .filter { link ->
+                val href = link.attr("href")
+                val hasBoardId = Regex("(?:[?&]fid=|forum-)(\\d+)").containsMatchIn(href)
+                hasBoardId && !Regex("[?&](?:typeid|filter)=", RegexOption.IGNORE_CASE).containsMatchIn(href)
+            }
+            .lastOrNull()
+        val forumHref = breadcrumbBoard?.attr("href").orEmpty()
+        val forumId = Regex("(?:[?&]fid=|forum-)(\\d+)").find(forumHref)
+            ?.groupValues?.getOrNull(1).orEmpty()
+        val forumName = cleanText(breadcrumbBoard?.text())
+
+        val statNums = document.select(".pls.ptn.pbn .xi1, .hm.ptn .xi1")
+            .mapNotNull { it.text().replace(",", "").trim().toIntOrNull() }
+        val viewCount = statNums.getOrNull(0)
+            ?: labeledDesktopCount(document, "查看")
+            ?: 0
+        val replyCount = statNums.getOrNull(1)
+            ?: labeledDesktopCount(document, "回复")
+            ?: if (totalPages == 1) (postContainers.size - 1).coerceAtLeast(0) else 0
+
+        val isClosed = document.selectFirst("img[src*='locked'], .fico-lock") != null ||
+            document.select("#postlist .hm, .ts, .bm_h, .pbn, #fastpostform .ptm")
+                .any { it.text().contains("主题已关闭") || it.text().contains("本主题已关闭") }
+
+        val poll = parseForumPoll(document)
+        val ratingSummaries = parseForumPostRatingSummaries(document)
+        val allComments = parseForumPostComments(document)
+        val actionForms = parseAllPostActionForms(document)
+
+        val posts = postContainers.take(20).mapIndexed { index, container ->
+            val messageEl = container.selectFirst("[id^=postmessage_], .message")!!
+            val pid = container.id().removePrefix("post_").removePrefix("pid")
+                .ifBlank { messageEl.id().removePrefix("postmessage_") }
+            val authorLink = container.selectFirst(
+                ".authi a.xw1, .authi a[href*='space-uid-'], .authi a[href*='uid='], .pls .pi .authi a"
+            )
+            val authorId = authorLink?.attr("href")?.let(::extractUidFromSpaceUrl)
+            val anonymous = authorId == null
+            val authorName = cleanText(authorLink?.text())
+                .ifBlank { cleanText(container.selectFirst(".authi .xw1, .author")?.text()) }
+                .ifBlank { "匿名" }
+            val dateEl = container.selectFirst(
+                ".authi em[id^=authorposton], .authi .mtime, .authi em, em[id^=authorposton]"
+            )
+            val rawDate = cleanText(dateEl?.text()).removePrefix("发表于").trim()
+            val createdAt = postEditTimeRegex.find(rawDate)?.groupValues?.getOrNull(1) ?: rawDate
+            val floorText = container.selectFirst(
+                ".pi strong a em, .pi strong a, a[id^=postnum] em, a[id^=postnum], .authi .mtit .y"
+            )?.text().orEmpty()
+            val floor = Regex("\\d+").find(floorText)?.value?.toIntOrNull() ?: (index + 1)
+            val isFirst = floor == 1 || index == 0 && resolvedPage == 1
+
+            val blocks = parsePostBlocks(messageEl).toMutableList()
+            val existingImages = blocks.flattenedImages.toMutableSet()
+            container.select("img[id^=aimg_], .pattl img, .img_one img, .img_list img")
+                .filter { it.closest("[id^=postmessage_], .message") == null }
+                .forEach { img ->
+                    extractImageUrl(img)?.let { imgUrl ->
+                        if (existingImages.add(imgUrl)) {
+                            blocks += ForumPostBlock.Image(imgUrl, img.attr("alt").trim())
+                        }
+                    }
+                }
+
+            val attachments = container.select("a[href*='mod=attachment'][href*='aid=']")
+                .mapIndexedNotNull { attachIndex, link ->
+                    if (isImageTooltipAttachmentLink(link)) return@mapIndexedNotNull null
+                    val href = link.absUrl("href").ifBlank { absoluteUrl(link.attr("href")).orEmpty() }
+                    if (href.isBlank() || href.contains("nothumb=yes", ignoreCase = true)) {
+                        return@mapIndexedNotNull null
+                    }
+                    val aid = Regex("[?&]aid=([^&#]+)").find(href)?.groupValues?.getOrNull(1)
+                        ?: "${pid}_$attachIndex"
+                    val filename = cleanText(link.selectFirst(".link.f_b, .f_b")?.text())
+                        .ifBlank { cleanText(link.text()) }
+                        .ifBlank { "附件 $aid" }
+                    if (isImageTooltipActionLabel(filename)) return@mapIndexedNotNull null
+                    val ext = href.substringBefore('?').substringAfterLast('.', "").lowercase()
+                    val nameExt = filename.substringAfterLast('.', "").lowercase()
+                    val isImage = ext in IMAGE_ATTACHMENT_EXTS || nameExt in IMAGE_ATTACHMENT_EXTS
+                    ForumPostAttachment(aid, filename, href, isImage)
+                }
+                .distinctBy(ForumPostAttachment::id)
+
+            val (rateForm, commentForm) = actionForms[pid] ?: (null to null)
+            val hasActionBar = container.selectFirst(".pob, .threadlist_foot") != null
+            val canRate = if (hasActionBar) {
+                container.selectFirst(".pob a[onclick*='action=rate'], .pob a[href*='action=rate'], .threadlist_foot a[href*='action=rate']") != null || rateForm != null
+            } else true
+            val canComment = if (hasActionBar) {
+                container.selectFirst(".pob a[onclick*='action=reply'][onclick*='comment'], .pob a[href*='action=comment'], .threadlist_foot a[href*='action=comment']") != null || commentForm != null
+            } else true
+
+            ForumPost(
+                id = pid,
+                threadId = threadId,
+                author = ForumPostAuthor(
+                    id = authorId,
+                    name = authorName,
+                    avatarUrl = avatarUrl(authorId).takeUnless { anonymous },
+                    isAnonymous = anonymous
+                ),
+                createdAt = createdAt,
+                editedAt = extractPostEditedAt(messageEl),
+                floor = floor,
+                isOriginalPost = isFirst,
+                blocks = blocks,
+                attachments = attachments,
+                poll = poll.takeIf { isFirst },
+                ratingSummary = ratingSummaries[pid],
+                comments = allComments[pid].orEmpty(),
+                rateForm = rateForm,
+                commentForm = commentForm,
+                canRate = canRate,
+                canComment = canComment
+            )
+        }
+
+        val ownerIdFromLink = document.selectFirst("a[href*='authorid=']")?.attr("href")?.let { href ->
+            Regex("[?&]authorid=(\\d+)").find(href)?.groupValues?.getOrNull(1)
+        }
+        val firstAuthor = posts.firstOrNull()?.author ?: ForumPostAuthor(id = ownerIdFromLink, name = "匿名")
+        val resolvedAuthor = if (firstAuthor.id == null && ownerIdFromLink != null) {
+            firstAuthor.copy(id = ownerIdFromLink, avatarUrl = avatarUrl(ownerIdFromLink))
+        } else firstAuthor
+
+        return ForumPostPage(
+            thread = ForumThreadDetail(
+                id = threadId,
+                forumId = forumId,
+                subject = subject,
+                author = resolvedAuthor,
+                replyCount = replyCount,
+                viewCount = viewCount,
+                isClosed = isClosed,
+                forumName = forumName,
+                lastPoster = posts.lastOrNull()?.author?.name.orEmpty()
+            ),
+            posts = posts,
+            page = resolvedPage,
+            totalPages = totalPages,
+            hasMore = resolvedPage < totalPages,
+            html = rawHtml
+        )
+    }
+
+    private fun labeledDesktopCount(document: org.jsoup.nodes.Document, label: String): Int? =
+        document.select(".hm, .xg1, .xi1, .thread-stat, .viewthread")
+            .asSequence()
+            .mapNotNull { node ->
+                Regex("$label\\s*[:：]?\\s*([0-9,]+)").find(node.text())
+                    ?.groupValues?.getOrNull(1)?.replace(",", "")?.toIntOrNull()
+            }
+            .firstOrNull()
+
+    /** 解析电脑版全站搜索结果页（search.php?mod=forum）。 */
+    fun parseDesktopSearchPage(rawHtml: String, currentUrl: String): ForumSearchPage {
+        val document = Jsoup.parse(rawHtml, "$FORUM_ORIGIN/")
+        val items = document.select("#threadlist li.pbw, .slst li.pbw, .slst li").mapNotNull { row ->
+            val titleLink = row.selectFirst("h3.xs3 a[href], a[href*='mod=viewthread'], a[href*='thread-']")
+                ?: return@mapNotNull null
+            val href = titleLink.absUrl("href").ifBlank { absoluteUrl(titleLink.attr("href")).orEmpty() }
+            val tid = extractThreadId(href) ?: return@mapNotNull null
+            val title = cleanText(titleLink.text())
+            if (title.isBlank()) return@mapNotNull null
+            val paragraphs = row.select("p")
+            val statText = paragraphs.firstOrNull { p ->
+                p.text().contains("回复") || p.text().contains("查看")
+            }?.text().orEmpty()
+            val replyCount = Regex("(\\d+)\\s*个?回复").find(statText)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+            val viewCount = Regex("(\\d+)\\s*次?查看").find(statText)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+            val metaP = paragraphs.lastOrNull()
+            val authorLink = metaP?.selectFirst("a[href*='space-uid-'], a[href*='uid=']")
+            val forumLink = metaP?.selectFirst("a[href*='mod=forumdisplay'], a[href*='forum-'], a.xi1")
+            val createdAt = metaP?.selectFirst("span")?.text()?.let(::cleanText)
+                ?: postEditTimeRegex.find(metaP?.text().orEmpty())?.value.orEmpty()
+            val excerpt = paragraphs.firstOrNull { p ->
+                p != metaP && !p.text().contains("个回复") && p.selectFirst("h3") == null
+            }?.text()?.let(::cleanText).orEmpty()
+            ForumSearchItem(
+                id = tid,
+                title = title,
+                excerpt = excerpt,
+                authorName = cleanText(authorLink?.text()),
+                authorId = authorLink?.attr("href")?.let(::extractUidFromSpaceUrl),
+                forumName = cleanText(forumLink?.text()),
+                createdAt = createdAt,
+                replyCount = replyCount,
+                viewCount = viewCount
+            )
+        }.distinctBy(ForumSearchItem::id)
+
+        val resolvedPage = document.selectFirst(".pg strong")?.text()?.trim()?.toIntOrNull() ?: 1
+        val totalPages = buildList {
+            add(resolvedPage)
+            document.select(".pg a[href], .pg label span").forEach { el ->
+                Regex("[?&]page=(\\d+)").find(el.attr("href"))?.groupValues?.getOrNull(1)?.toIntOrNull()?.let(::add)
+                Regex("(?:共|/)\\s*(\\d+)\\s*页").find(el.attr("title") + " " + el.text())
+                    ?.groupValues?.getOrNull(1)?.toIntOrNull()?.let(::add)
+            }
+        }.maxOrNull()?.coerceAtLeast(resolvedPage) ?: resolvedPage
+
+        val nextUrl = document.selectFirst(".pg a.nxt[href], .pgs a.nxt[href], a[rel=next][href]")
+            ?.absUrl("href")
+            ?.takeIf { it.startsWith("http") }
+        val prevUrl = document.selectFirst(".pg a.prev[href], .pgs a.prev[href], a[rel=prev][href]")
+            ?.absUrl("href")
+            ?.takeIf { it.startsWith("http") }
+
+        return ForumSearchPage(
+            items = items,
+            page = resolvedPage,
+            totalPages = totalPages,
+            nextUrl = nextUrl,
+            previousUrl = prevUrl
         )
     }
 
@@ -404,8 +774,10 @@ object ForumApiParser {
         )
     }
 
-    fun parseForumPostRatingSummaries(rawHtml: String): Map<String, ForumPostRatingSummary> {
-        val document = Jsoup.parse(rawHtml, "$FORUM_ORIGIN/")
+    fun parseForumPostRatingSummaries(rawHtml: String): Map<String, ForumPostRatingSummary> =
+        parseForumPostRatingSummaries(Jsoup.parse(rawHtml, "$FORUM_ORIGIN/"))
+
+    private fun parseForumPostRatingSummaries(document: org.jsoup.nodes.Document): Map<String, ForumPostRatingSummary> {
         return document.select("[id]")
             .filter { it.id().startsWith("ratelog_") }
             .mapNotNull { rateLog ->
@@ -459,7 +831,7 @@ object ForumApiParser {
     /**
      * 解析“查看全部评分”的完整列表（`viewratings` 弹窗）。
      * 优先按桌面版 `table.list`（积分/用户名/时间/理由四列）解析；
-     * 回退到手机版 `li.flex-box.mli`（积分/用户名/时间）。
+     * 回退到无表头行扫描与手机版 `li.flex-box.mli`（积分/用户名/时间）。
      */
     fun parseAllRatings(rawHtml: String): List<ForumPostRating> {
         val body = if (rawHtml.contains("<![CDATA[")) {
@@ -467,8 +839,21 @@ object ForumApiParser {
         } else rawHtml
         val document = Jsoup.parse(body, "$FORUM_ORIGIN/")
 
-        document.selectFirst("table.list")?.let { table ->
-            val rows = table.select("tr")
+        fun isScoreHeader(cell: String): Boolean =
+            cell == "积分" || cell == "積分" || cell == "评分" || cell == "評分" ||
+                cell.contains("积分") || cell.contains("積分") ||
+                cell.contains("评分") || cell.contains("評分") || cell.contains("威望")
+
+        fun isUserHeader(cell: String): Boolean =
+            cell == "用户名" || cell == "用戶名" || cell.contains("用户") || cell.contains("用戶")
+
+        fun isSummaryHeaderValue(userName: String, scoreText: String): Boolean =
+            userName in setOf("用户名", "用戶名", "总计", "總計") ||
+                scoreText in setOf("积分", "積分", "评分", "評分")
+
+        val table = document.selectFirst("table.list") ?: document.selectFirst("table")
+        table?.let { ratingTable ->
+            val rows = ratingTable.select("tr")
             var headerRowIndex = -1
             var scoreIndex = -1
             var userIndex = -1
@@ -476,14 +861,14 @@ object ForumApiParser {
             var reasonIndex = -1
             for ((index, row) in rows.withIndex()) {
                 val cells = row.select("th, td").map { cleanText(it.text()) }
-                val score = cells.indexOfFirst { it == "积分" || it == "評分" }
-                val user = cells.indexOfFirst { it.contains("用户名") || it.contains("用戶") }
-                val time = cells.indexOfFirst { it.contains("时间") || it.contains("時間") }
-                if (user >= 0) {
+                val score = cells.indexOfFirst(::isScoreHeader)
+                val user = cells.indexOfFirst(::isUserHeader)
+                val time = cells.indexOfFirst { it == "时间" || it == "時間" || it.contains("时间") || it.contains("時間") }
+                if (user >= 0 || (score >= 0 && cells.size >= 3)) {
                     headerRowIndex = index
-                    scoreIndex = score
-                    userIndex = user
-                    timeIndex = time
+                    scoreIndex = if (score >= 0) score else 0
+                    userIndex = if (user >= 0) user else if (scoreIndex == 0) 1 else 0
+                    timeIndex = if (time >= 0) time else maxOf(scoreIndex, userIndex) + 1
                     reasonIndex = cells.indexOfFirst { it.contains("理由") }
                     break
                 }
@@ -504,11 +889,7 @@ object ForumApiParser {
                     val scoreText = cells.getOrNull(scoreIndex)
                         ?.let { cleanText(it.text()) }
                         .orEmpty()
-                    // Discuz 某些模板会在表头后再插入一行“积分/用户名/—”摘要，
-                    // 不能把它当作真实评分记录。
-                    if (userName == "用户名" || userName == "用戶名" ||
-                        scoreText == "积分" || scoreText == "評分"
-                    ) return@mapNotNull null
+                    if (isSummaryHeaderValue(userName, scoreText)) return@mapNotNull null
                     val reason = when {
                         reasonIndex >= 0 -> cells.getOrNull(reasonIndex)?.let { cleanText(it.text()) }.orEmpty()
                         timeIndex >= 0 && cells.size > timeIndex + 1 ->
@@ -529,6 +910,38 @@ object ForumApiParser {
                 }
                 if (ratings.isNotEmpty()) return ratings
             }
+
+            // 兜底：部分模板没有可读 th 表头，直接扫描包含用户空间链接与分值的 tr 数据行。
+            val headerlessRatings = rows.mapNotNull { row ->
+                val cells = row.select("td")
+                if (cells.size < 2) return@mapNotNull null
+                val userAnchor = row.select("a[href*='uid='], a[href*='space-uid-'], a[href*='mod=space']")
+                    .firstOrNull { cleanText(it.text()).isNotBlank() }
+                    ?: return@mapNotNull null
+                val userName = cleanText(userAnchor.text())
+                if (userName.isBlank()) return@mapNotNull null
+                val userCellIdx = cells.indexOfFirst { it.selectFirst("a[href]") != null }
+                val scoreCellIdx = cells.indices.firstOrNull { idx ->
+                    idx != userCellIdx && Regex("^[+-]\\s*\\d+").containsMatchIn(cleanText(cells[idx].text()))
+                } ?: cells.indices.firstOrNull { idx ->
+                    idx != userCellIdx && Regex("[+-]\\s*\\d+").containsMatchIn(cleanText(cells[idx].text()))
+                } ?: return@mapNotNull null
+                val scoreText = cleanText(cells[scoreCellIdx].text())
+                if (isSummaryHeaderValue(userName, scoreText)) return@mapNotNull null
+                val remainingIndices = cells.indices.filter { it != userCellIdx && it != scoreCellIdx }
+                val timeCellIdx = remainingIndices.firstOrNull { idx ->
+                    postEditTimeRegex.containsMatchIn(cleanText(cells[idx].text()))
+                } ?: remainingIndices.firstOrNull()
+                val reasonCellIdx = remainingIndices.lastOrNull { it != timeCellIdx }
+                ForumPostRating(
+                    userName = userName,
+                    score = normalizeRatingScore(scoreText),
+                    reason = reasonCellIdx?.let { cleanText(cells[it].text()) }.orEmpty(),
+                    createdAt = timeCellIdx?.let { cleanText(cells[it].text()) }?.takeIf(String::isNotBlank),
+                    authorUid = userAnchor.attr("href").let(::extractUidFromSpaceUrl)
+                )
+            }
+            if (headerlessRatings.isNotEmpty()) return headerlessRatings
         }
 
         // 手机版弹窗结构：表头行（积分/用户名/时间）→ 数据行（积分/用户名/时间）→
@@ -575,7 +988,11 @@ object ForumApiParser {
                         ?.takeIf(String::isNotBlank)
                         ?: continue
                     if (reason == "查看全部评分" ||
+                        reason == "查看全部評分" ||
                         reason.contains("参与人数") ||
+                        reason.contains("參與人數") ||
+                        reason.contains("总计") ||
+                        reason.contains("總計") ||
                         postEditTimeRegex.containsMatchIn(rowText)
                     ) continue
                     val last = result.lastOrNull() ?: continue
@@ -592,52 +1009,129 @@ object ForumApiParser {
     private fun normalizeRatingScore(value: String): String =
         Regex("[+-]?\\s*\\d+").find(value)?.value?.replace(" ", "") ?: value
 
-    fun parseForumPoll(rawHtml: String): ForumPoll? {
-        val document = Jsoup.parse(rawHtml, "$FORUM_ORIGIN/")
+    fun parseForumPoll(rawHtml: String): ForumPoll? =
+        parseForumPoll(Jsoup.parse(rawHtml, "$FORUM_ORIGIN/"))
+
+    private fun parseForumPoll(document: org.jsoup.nodes.Document): ForumPoll? {
         val pollForm = document.selectFirst("form#poll") ?: return null
-        val infoLines = pollForm.select(".poll_txt")
-            .map { cleanText(it.text()) }
-            .filter(String::isNotBlank)
-        val typeLine = infoLines.firstOrNull().orEmpty()
-        val participantCount = Regex("""共有[ ]*([0-9]+)[ ]*人""")
-            .find(typeLine)
-            ?.groupValues
-            ?.getOrNull(1)
-            ?.toIntOrNull()
-        val resultRegex = Regex(
-            """([0-9]+(?:[.][0-9]+)?)%[ ]*[(]([0-9]+)票[)]"""
-        )
-        val statusText = pollForm.selectFirst(".poll_box .xi1")
-            ?.let { cleanText(it.text()) }
+        val formHash = pollForm.selectFirst("input[name=formhash]")
+            ?.attr("value")
+            ?.trim()
             ?.takeIf(String::isNotBlank)
-        val options = pollForm.select(".poll_box p").mapNotNull { option ->
-            val text = cleanText(option.selectFirst("label")?.text())
-            if (text.isBlank()) return@mapNotNull null
-            val result = resultRegex.find(cleanText(option.selectFirst("em")?.text()))
-            ForumPollOption(
-                text = text,
-                percent = result?.groupValues?.getOrNull(1)?.toFloatOrNull(),
-                voteCount = result?.groupValues?.getOrNull(2)?.toIntOrNull(),
-                id = option.selectFirst("input[name='pollanswers[]']")
-                    ?.attr("value")
-                    ?.trim()
-                    ?.takeIf(String::isNotBlank)
+        val actionUrl = pollForm.absUrl("action").takeIf(String::isNotBlank)
+        val resultRegex = Regex(
+            """([0-9]+(?:[.][0-9]+)?)%[ ]*[(（]([0-9]+)\s*票?[)）]"""
+        )
+
+        val mobileOptions = pollForm.select(".poll_box p")
+        if (mobileOptions.isNotEmpty()) {
+            val infoLines = pollForm.select(".poll_txt")
+                .map { cleanText(it.text()) }
+                .filter(String::isNotBlank)
+            val typeLine = infoLines.firstOrNull().orEmpty()
+            val participantCount = Regex("""共有[ ]*([0-9]+)[ ]*人""")
+                .find(typeLine)
+                ?.groupValues
+                ?.getOrNull(1)
+                ?.toIntOrNull()
+            val statusText = pollForm.selectFirst(".poll_box .xi1")
+                ?.let { cleanText(it.text()) }
+                ?.takeIf(String::isNotBlank)
+            val options = mobileOptions.mapNotNull { option ->
+                val text = cleanText(option.selectFirst("label")?.text())
+                if (text.isBlank()) return@mapNotNull null
+                val result = resultRegex.find(cleanText(option.selectFirst("em")?.text()))
+                ForumPollOption(
+                    text = text,
+                    percent = result?.groupValues?.getOrNull(1)?.toFloatOrNull(),
+                    voteCount = result?.groupValues?.getOrNull(2)?.toIntOrNull(),
+                    id = option.selectFirst("input[name='pollanswers[]']")
+                        ?.attr("value")
+                        ?.trim()
+                        ?.takeIf(String::isNotBlank),
+                    imageUrl = option.selectFirst("img")?.let(::extractImageUrl)
+                )
+            }
+            if (options.isEmpty()) return null
+            val isMultiple = typeLine.contains("多选") || typeLine.contains("多選")
+            val maxChoices = if (isMultiple) {
+                Regex("""最多可选\s*(\d+)""").find(typeLine)?.groupValues?.getOrNull(1)?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+            } else 1
+            return ForumPoll(
+                typeText = typeLine.substringBefore(',').trim().ifBlank { "投票" },
+                participantCount = participantCount,
+                remainingText = infoLines.drop(1).firstOrNull(),
+                options = options,
+                statusText = statusText,
+                formHash = formHash,
+                actionUrl = actionUrl,
+                isMultipleChoice = isMultiple,
+                hasVoted = statusText?.contains("投过票") == true || statusText?.contains("投過票") == true,
+                maxChoices = maxChoices
             )
         }
-        if (options.isEmpty()) return null
+
+        val pinfText = cleanText(pollForm.selectFirst(".pinf")?.text())
+        val remainingText = cleanText(pollForm.selectFirst(".ptmr")?.text()).takeIf(String::isNotBlank)
+        val participantCount = Regex("""共有\s*(\d+)\s*人""").find(pinfText)
+            ?.groupValues?.getOrNull(1)?.toIntOrNull()
+        val isMultiple = pinfText.contains("多选") || pinfText.contains("多選")
+        val maxChoices = if (isMultiple) {
+            Regex("""最多可选\s*(\d+)""").find(pinfText)?.groupValues?.getOrNull(1)?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+        } else 1
+        val typeText = when {
+            isMultiple -> "多选投票"
+            pinfText.contains("单选") || pinfText.contains("單選") -> "单选投票"
+            else -> pinfText.substringBefore(',').substringBefore(':').trim().ifBlank { "投票" }
+        }
+
+        val rows = pollForm.select(".pcht table tr")
+        val desktopOptions = mutableListOf<ForumPollOption>()
+        var i = 0
+        while (i < rows.size) {
+            val row = rows[i]
+            val label = row.selectFirst("td.pvt label, label")
+            if (label != null) {
+                val text = cleanText(label.text())
+                val optionId = row.selectFirst("input[name='pollanswers[]']")
+                    ?.attr("value")?.trim()?.takeIf(String::isNotBlank)
+                val optionImage = row.selectFirst("img")?.let(::extractImageUrl)
+                var resultMatch = resultRegex.find(cleanText(row.text()))
+                if (resultMatch == null && i + 1 < rows.size && rows[i + 1].selectFirst("td.pvt label, label") == null) {
+                    val nextRowText = cleanText(rows[i + 1].text())
+                    resultMatch = resultRegex.find(nextRowText)
+                    if (resultMatch != null || rows[i + 1].selectFirst(".pbg, .pbr") != null) {
+                        i++
+                    }
+                }
+                if (text.isNotBlank()) {
+                    desktopOptions += ForumPollOption(
+                        text = text,
+                        percent = resultMatch?.groupValues?.getOrNull(1)?.toFloatOrNull(),
+                        voteCount = resultMatch?.groupValues?.getOrNull(2)?.toIntOrNull(),
+                        id = optionId,
+                        imageUrl = optionImage
+                    )
+                }
+            }
+            i++
+        }
+        if (desktopOptions.isEmpty()) return null
+        val statusText = pollForm.select(".pcht > p, .pcht .xi1, > p")
+            .map { cleanText(it.text()) }
+            .firstOrNull { it.contains("投过票") || it.contains("投過票") || it.contains("结果") }
+        val hasSubmit = pollForm.selectFirst("input[name=pollsubmit], button[name=pollsubmit]") != null
         return ForumPoll(
-            typeText = typeLine.substringBefore(',').trim().ifBlank { "投票" },
+            typeText = typeText,
             participantCount = participantCount,
-            remainingText = infoLines.drop(1).firstOrNull(),
-            options = options,
+            remainingText = remainingText,
+            options = desktopOptions,
             statusText = statusText,
-            formHash = pollForm.selectFirst("input[name=formhash]")
-                ?.attr("value")
-                ?.trim()
-                ?.takeIf(String::isNotBlank),
-            actionUrl = pollForm.absUrl("action").takeIf(String::isNotBlank),
-            isMultipleChoice = typeLine.contains("多选"),
-            hasVoted = statusText?.contains("投过票") == true
+            formHash = formHash,
+            actionUrl = actionUrl,
+            isMultipleChoice = isMultiple,
+            hasVoted = !hasSubmit || statusText?.contains("投过票") == true || statusText?.contains("投過票") == true,
+            maxChoices = maxChoices
         )
     }
 
@@ -656,17 +1150,19 @@ object ForumApiParser {
             ?: throw IllegalStateException("论坛返回数据不完整")
     }
 
-    private fun parseBoard(value: JSONObject): ForumBoard {
+    private fun parseBoard(value: JSONObject): ForumBoard = parseBoardRaw(value, ::cleanText)
+
+    private fun parseBoardRaw(value: JSONObject, textTransform: (String?) -> String): ForumBoard {
         val id = value.stringValue("fid")
             ?: throw IllegalStateException("板块数据缺少 ID")
         val subforums = value.getJSONArray("sublist")
             ?.objects()
-            ?.map(::parseBoard)
+            ?.map { parseBoardRaw(it, textTransform) }
             .orEmpty()
         return ForumBoard(
             id = id,
-            name = cleanText(value.getString("name")),
-            description = cleanText(value.getString("description")),
+            name = textTransform(value.getString("name")),
+            description = textTransform(value.getString("description")),
             iconUrl = absoluteUrl(value.getString("icon")),
             parentId = value.stringValue("fup")?.takeUnless { it == "0" },
             threadCount = value.intValue("threads", value.intValue("threadcount")),
@@ -824,7 +1320,8 @@ object ForumApiParser {
             reason = cells.getOrNull(scoreIndex + 1)?.let { cleanText(it.text()) }.orEmpty(),
             createdAt = cells.getOrNull(scoreIndex + 2)
                 ?.let { cleanText(it.text()) }
-                ?.takeIf(String::isNotBlank)
+                ?.takeIf(String::isNotBlank),
+            authorUid = userAnchor.attr("href").let(::extractUidFromSpaceUrl)
         )
     }
 
@@ -870,91 +1367,274 @@ object ForumApiParser {
     private fun parsePostBlocks(rawHtml: String?): List<ForumPostBlock> {
         if (rawHtml.isNullOrBlank()) return emptyList()
         val document = Jsoup.parseBodyFragment(rawHtml, FORUM_ORIGIN)
-        document.select("script,style,.jammer,.pstatus,[style*=display:none]").remove()
+        return parsePostBlocks(document.body())
+    }
+
+    internal fun parsePostBlocks(root: Element): List<ForumPostBlock> {
+        val working = root.clone()
+        working.select("script,style,.jammer,.pstatus,[style*=display:none],[style*=display: none]").remove()
         val blocks = mutableListOf<ForumPostBlock>()
         val textParts = mutableListOf<ForumPostTextPart>()
 
-        fun appendText(value: String, url: String?) {
-            val normalized = value
-                .replace(160.toChar(), ' ')
-                .replace(Regex("\\s+"), " ")
-            if (normalized.isEmpty()) return
+        fun appendPart(part: ForumPostTextPart) {
+            if (part.text.isEmpty()) return
             val last = textParts.lastOrNull()
-            if (last != null && last.url == url) {
-                textParts[textParts.lastIndex] = last.copy(text = last.text + normalized)
+            if (last != null && part.smileyUrl == null && last.smileyUrl == null &&
+                last.url == part.url && last.bold == part.bold &&
+                last.italic == part.italic && last.strike == part.strike &&
+                last.color == part.color
+            ) {
+                textParts[textParts.lastIndex] = last.copy(text = last.text + part.text)
             } else {
-                textParts += ForumPostTextPart(normalized, url)
+                textParts += part
             }
         }
 
-        fun newline() {
+        fun appendText(value: String, style: ForumPostTextPart) {
+            val normalized = value
+                .replace(160.toChar(), ' ')
+                .replace(Regex("[\\r\\n\\t]+"), " ")
+                .replace(Regex(" {2,}"), " ")
+            if (normalized.isEmpty()) return
+            appendPart(style.copy(text = normalized))
+        }
+
+        fun newline(style: ForumPostTextPart = ForumPostTextPart("")) {
             val current = textParts.lastOrNull() ?: return
             if (!current.text.endsWith("\n")) {
-                textParts[textParts.lastIndex] = current.copy(text = current.text + "\n")
+                if (current.smileyUrl == null && current.url == null) {
+                    textParts[textParts.lastIndex] = current.copy(text = current.text + "\n")
+                } else {
+                    textParts += style.copy(text = "\n", url = null, smileyUrl = null)
+                }
             }
         }
 
         fun flushText() {
             if (textParts.isEmpty()) return
             val mutable = textParts.toMutableList()
-            mutable[0] = mutable.first().copy(text = mutable.first().text.trimStart())
-            mutable[mutable.lastIndex] = mutable.last().copy(text = mutable.last().text.trimEnd())
-            val cleaned = mutable.filter { it.text.isNotEmpty() }
+            while (mutable.isNotEmpty() && mutable.first().smileyUrl == null && mutable.first().text.isBlank()) {
+                mutable.removeAt(0)
+            }
+            while (mutable.isNotEmpty() && mutable.last().smileyUrl == null && mutable.last().text.isBlank()) {
+                mutable.removeAt(mutable.lastIndex)
+            }
+            if (mutable.isEmpty()) {
+                textParts.clear()
+                return
+            }
+            if (mutable.first().smileyUrl == null) {
+                mutable[0] = mutable.first().copy(text = mutable.first().text.trimStart())
+            }
+            if (mutable.last().smileyUrl == null) {
+                mutable[mutable.lastIndex] = mutable.last().copy(text = mutable.last().text.trimEnd())
+            }
+            val cleaned = mutable.filter { it.text.isNotEmpty() || it.smileyUrl != null }
+                .map {
+                    if (it.smileyUrl == null) it.copy(text = it.text.replace(Regex("\n{3,}"), "\n\n"))
+                    else it
+                }
             if (cleaned.isNotEmpty()) blocks += ForumPostBlock.Text(cleaned)
             textParts.clear()
         }
 
-        fun walk(node: Node, inheritedUrl: String?) {
+        fun standalone(block: ForumPostBlock?) {
+            flushText()
+            if (block != null) blocks += block
+        }
+
+        fun walk(node: Node, style: ForumPostTextPart) {
             when (node) {
-                is TextNode -> appendText(node.text(), inheritedUrl)
+                is TextNode -> appendText(node.wholeText, style)
                 is Element -> {
                     val tag = node.normalName()
-                    val link = if (tag == "a") {
-                        node.absUrl("href").ifBlank { absoluteUrl(node.attr("href")).orEmpty() }
-                            .takeIf(String::isNotBlank)
-                    } else {
-                        inheritedUrl
+                    val styleAttr = node.attr("style").replace(" ", "").lowercase()
+                    if (tag in setOf("script", "style", "input", "button", "select") ||
+                        node.hasClass("jammer") || node.hasClass("pstatus") ||
+                        styleAttr.contains("display:none")
+                    ) {
+                        return
                     }
-                    when (tag) {
-                        "br" -> newline()
-                        "img" -> {
-                            flushText()
-                            val source = sequenceOf("file", "zoomfile", "src")
-                                .map(node::attr)
-                                .firstOrNull(String::isNotBlank)
-                            absoluteUrl(source)?.let {
-                                blocks += ForumPostBlock.Image(it, node.attr("alt").trim())
+                    when {
+                        node.hasClass("quote") || tag == "blockquote" -> {
+                            val quoteText = extractLines(node)
+                            standalone(ForumPostBlock.Quote(quoteText).takeIf { it.text.isNotBlank() })
+                        }
+                        node.hasClass("showcollapse_box") -> {
+                            val title = cleanText(node.selectFirst(".showcollapse_title")?.text())
+                                .ifBlank { "展开内容" }
+                            val contentNode = node.selectFirst(".showcollapse_content")?.clone()
+                                ?.apply { select(".showcollapse_gather").remove() }
+                            val inner = contentNode?.let(::parsePostBlocks).orEmpty()
+                            standalone(ForumPostBlock.Collapse(title, inner))
+                        }
+                        node.hasClass("blockcode") -> {
+                            val codeText = node.select("li")
+                                .joinToString("\n") { it.wholeText().trimEnd() }
+                                .ifBlank { node.selectFirst("div")?.wholeText()?.trimEnd().orEmpty() }
+                                .ifBlank { node.wholeText().trim() }
+                            standalone(ForumPostBlock.Code(codeText).takeIf { it.text.isNotBlank() })
+                        }
+                        node.hasClass("locked") -> {
+                            val lockedText = cleanText(node.text())
+                            if (lockedText.isNotBlank()) {
+                                val block = if (node.selectFirst("a[href*='action=reply']") != null ||
+                                    lockedText.contains("回复") && lockedText.contains("查看")
+                                ) {
+                                    ForumPostBlock.Locked(lockedText)
+                                } else {
+                                    ForumPostBlock.Notice(lockedText)
+                                }
+                                standalone(block)
                             }
+                        }
+                        tag in setOf("iframe", "video", "audio", "embed") -> {
+                            val mediaUrl = node.absUrl("src").ifBlank {
+                                node.selectFirst("source")?.absUrl("src").orEmpty()
+                            }.ifBlank {
+                                absoluteUrl(node.attr("src")).orEmpty()
+                            }
+                            if (mediaUrl.startsWith("http", ignoreCase = true)) {
+                                standalone(ForumPostBlock.Media(mediaUrl))
+                            }
+                        }
+                        tag == "br" -> {
+                            val current = textParts.lastOrNull()
+                            if (current != null && current.smileyUrl == null && current.url == null) {
+                                textParts[textParts.lastIndex] = current.copy(text = current.text + "\n")
+                            } else if (textParts.isNotEmpty()) {
+                                textParts += ForumPostTextPart("\n")
+                            }
+                        }
+                        tag == "img" -> {
+                            extractImageUrl(node)?.let { url ->
+                                if ("/smiley/" in url) {
+                                    appendPart(style.copy(text = "\uFFFC", smileyUrl = url))
+                                } else {
+                                    standalone(ForumPostBlock.Image(url, node.attr("alt").trim()))
+                                }
+                            }
+                        }
+                        tag == "a" -> {
+                            val href = node.absUrl("href").ifBlank { absoluteUrl(node.attr("href")).orEmpty() }
+                            val validLink = href.takeIf {
+                                it.isNotBlank() &&
+                                    !it.startsWith("javascript:", ignoreCase = true) &&
+                                    "data/attachment" !in it
+                            }
+                            val next = if (validLink != null) style.copy(url = validLink) else style
+                            node.childNodes().forEach { walk(it, next) }
+                        }
+                        tag in setOf("b", "strong") -> {
+                            val next = style.copy(bold = true)
+                            node.childNodes().forEach { walk(it, next) }
+                        }
+                        tag in setOf("i", "em") -> {
+                            val next = style.copy(italic = true)
+                            node.childNodes().forEach { walk(it, next) }
+                        }
+                        tag in setOf("s", "strike", "del") -> {
+                            val next = style.copy(strike = true)
+                            node.childNodes().forEach { walk(it, next) }
+                        }
+                        tag == "font" && node.hasAttr("color") -> {
+                            val parsedColor = parseHtmlColor(node.attr("color")) ?: style.color
+                            val next = style.copy(color = parsedColor)
+                            node.childNodes().forEach { walk(it, next) }
+                        }
+                        tag == "span" && node.hasAttr("style") -> {
+                            val inlineColor = Regex("""(?:^|;)\s*color\s*:\s*([^;]+)""", RegexOption.IGNORE_CASE)
+                                .find(node.attr("style"))
+                                ?.groupValues?.getOrNull(1)
+                                ?.let(::parseHtmlColor)
+                            val next = if (inlineColor != null) style.copy(color = inlineColor) else style
+                            node.childNodes().forEach { walk(it, next) }
+                        }
+                        tag == "td" -> {
+                            node.childNodes().forEach { walk(it, style) }
+                            appendText("  ", style)
                         }
                         else -> {
                             val isBlock = tag in setOf(
-                                "blockquote", "div", "h1", "h2", "h3", "h4",
-                                "h5", "h6", "li", "p", "pre", "table", "tr"
+                                "div", "h1", "h2", "h3", "h4",
+                                "h5", "h6", "li", "ol", "p", "pre", "table", "tr", "ul"
                             )
-                            if (isBlock) newline()
-                            node.childNodes().forEach { child -> walk(child, link) }
-                            if (isBlock) newline()
+                            if (isBlock) newline(style)
+                            node.childNodes().forEach { walk(it, style) }
+                            if (isBlock) newline(style)
                         }
                     }
                 }
-                else -> node.childNodes().forEach { child -> walk(child, inheritedUrl) }
+                else -> node.childNodes().forEach { walk(it, style) }
             }
         }
 
-        document.body().childNodes().forEach { walk(it, null) }
+        working.childNodes().forEach { walk(it, ForumPostTextPart("")) }
         flushText()
         return blocks
     }
-    private fun cleanText(value: String?): String {
+
+    private fun extractLines(node: Element): String {
+        val copy = node.clone()
+        copy.select("br").forEach { it.replaceWith(TextNode("\u0001")) }
+        return copy.text().split('\u0001')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString("\n")
+    }
+
+    private fun extractImageUrl(image: Element): String? {
+        val url = listOf("zoomfile", "file", "data-src", "src")
+            .firstNotNullOfOrNull { attr ->
+                val raw = image.attr(attr).trim()
+                if (raw.isBlank() || raw.startsWith("data:") || raw.startsWith("blob:")) return@firstNotNullOfOrNull null
+                val resolved = image.absUrl(attr).ifBlank { absoluteUrl(raw).orEmpty() }
+                resolved.takeIf { it.startsWith("http", ignoreCase = true) && "/none.gif" !in it }
+            }
+            ?.takeIf { "static/image/common/" !in it && "static/image/filetype/" !in it }
+            ?: return null
+        return url.replaceFirst(Regex("^http://(?=[^/]*yamibo\\.com)", RegexOption.IGNORE_CASE), "https://")
+    }
+
+    private val namedHtmlColors = mapOf(
+        "red" to 0xFF0000, "green" to 0x008000, "blue" to 0x0000FF, "purple" to 0x800080,
+        "orange" to 0xFFA500, "gray" to 0x808080, "grey" to 0x808080, "pink" to 0xFFC0CB,
+        "magenta" to 0xFF00FF, "deeppink" to 0xFF1493, "hotpink" to 0xFF69B4,
+        "darkorange" to 0xFF8C00, "royalblue" to 0x4169E1, "teal" to 0x008080,
+        "navy" to 0x000080, "sienna" to 0xA0522D, "dimgray" to 0x696969, "lime" to 0x00FF00,
+        "black" to 0x000000, "white" to 0xFFFFFF
+    )
+
+    private fun parseHtmlColor(value: String): Int? {
+        val text = value.trim().lowercase()
+        namedHtmlColors[text]?.let { return it }
+        val hex = text.removePrefix("#")
+        if (hex.length == 6) return hex.toIntOrNull(16)
+        if (hex.length == 3) {
+            val expanded = buildString { hex.forEach { append(it).append(it) } }
+            return expanded.toIntOrNull(16)
+        }
+        val rgb = Regex("""rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)""").find(text)
+        if (rgb != null) {
+            val r = rgb.groupValues[1].toIntOrNull()?.coerceIn(0, 255) ?: return null
+            val g = rgb.groupValues[2].toIntOrNull()?.coerceIn(0, 255) ?: return null
+            val b = rgb.groupValues[3].toIntOrNull()?.coerceIn(0, 255) ?: return null
+            return (r shl 16) or (g shl 8) or b
+        }
+        return null
+    }
+    private fun cleanText(value: String?): String = LanguageModeUtil.displayText(normalizedText(value))
+
+    private fun normalizedText(value: String?): String {
         if (value.isNullOrBlank()) return ""
         val decodedText = Jsoup.parseBodyFragment(value).text().trim()
-        return LanguageModeUtil.displayText(encodedHtmlTag.replace(decodedText) { match ->
+        return encodedHtmlTag.replace(decodedText) { match ->
             when (match.groupValues[1].lowercase()) {
                 in inlineFormattingTags -> ""
                 in blockFormattingTags -> " "
                 else -> match.value
             }
-        }.replace(Regex("\\s+"), " ").trim())
+        }.replace(Regex("\\s+"), " ").trim()
     }
 
     private fun absoluteUrl(value: String?): String? {
@@ -978,32 +1658,99 @@ object ForumApiParser {
 
     /**
      * 解析评分表单弹窗（GET ...action=rate）。返回的 HTML 包含评分下拉、理由下拉与表单 hash。
-     * CDATA 与 HTML 双格式都兼容。
+     * CDATA 与 HTML、手机版（mobile=2 的 select#rate1 / select#reason / 通用 select）与电脑版（ul#scoreoption1 / #reasonselect / 区间提示）都兼容。
      */
     fun parseRatePopout(rawHtml: String): ForumRatePopout? {
         val body = if (rawHtml.contains("<![CDATA[")) {
             rawHtml.substringAfter("<![CDATA[").substringBeforeLast("]]>")
         } else rawHtml
         val document = Jsoup.parse(body, "$FORUM_ORIGIN/")
-        val availableScores = document.select("select#rate1 option").mapNotNull { option ->
-            val raw = option.attr("value").ifEmpty { option.text() }.trim()
-            val score = raw.toIntOrNull() ?: return@mapNotNull null
-            ForumRateOption(score = score, label = option.text().trim().ifBlank { raw })
+
+        fun parseScoreOption(rawText: String, rawValue: String = rawText): ForumRateOption? {
+            val normalizedValue = rawValue.replace(Regex("\\s+"), "").trim()
+            val score = normalizedValue.toIntOrNull() ?: return null
+            if (score == 0) return null
+            val label = if (score > 0) "+$score" else "$score"
+            return ForumRateOption(score = score, label = label)
         }
-        val defaultReasons = document.select("select#reason option")
-            .map { it.attr("value").ifEmpty { it.text() }.trim() }
-            .filter { it.isNotEmpty() }
+
+        val mobileScores = document.select("select#rate1 option").mapNotNull { option ->
+            val rawValue = option.attr("value").ifEmpty { option.text() }
+            parseScoreOption(option.text(), rawValue)
+        }
+        val genericSelectOptions = if (mobileScores.isEmpty()) {
+            document.select("select option").mapNotNull { option ->
+                if (option.hasAttr("value") && option.attr("value").isBlank()) return@mapNotNull null
+                option.attr("value").ifEmpty { option.text() }.trim().takeIf(String::isNotBlank)
+            }
+        } else emptyList()
+        val integerRegex = Regex("^[+-]?\\d+$")
+        val (genericScoreStrings, genericReasonStrings) = genericSelectOptions.partition {
+            integerRegex.matches(it.replace(Regex("\\s+"), ""))
+        }
+        val genericScores = genericScoreStrings.mapNotNull { parseScoreOption(it) }
+
+        val desktopScoreNodes = if (mobileScores.isEmpty() && genericScores.isEmpty()) {
+            document.select("ul#scoreoption1 li").ifEmpty {
+                document.select("ul[id^=scoreoption]").firstOrNull { it.select("li").isNotEmpty() }
+                    ?.select("li")
+                    .orEmpty()
+            }
+        } else emptyList()
+        val desktopScores = desktopScoreNodes.mapNotNull { li ->
+            parseScoreOption(li.text())
+        }
+        val rangeScores = if (mobileScores.isEmpty() && genericScores.isEmpty() && desktopScores.isEmpty()) {
+            val scoreInput = document.selectFirst("input[name=score1], input#score1")
+            val rangeText = scoreInput?.closest("tr")?.text() ?: scoreInput?.parent()?.parent()?.text().orEmpty()
+            val match = Regex("(-?\\d+)\\s*~\\s*(-?\\d+)").find(rangeText)
+            val min = match?.groupValues?.getOrNull(1)?.toIntOrNull()
+            val max = match?.groupValues?.getOrNull(2)?.toIntOrNull()
+            if (min != null && max != null && min <= max) {
+                (min.coerceAtLeast(-20)..max.coerceAtMost(20))
+                    .filter { it != 0 }
+                    .map { ForumRateOption(score = it, label = if (it > 0) "+$it" else "$it") }
+            } else {
+                emptyList()
+            }
+        } else {
+            emptyList()
+        }
+        val availableScores = (mobileScores.ifEmpty { genericScores }.ifEmpty { desktopScores }.ifEmpty { rangeScores })
+            .distinctBy(ForumRateOption::score)
+
+        val desktopReasons = document.select("#reasonselect li").map { cleanText(it.text()) }
+        val mobileReasons = document.select("select#reason option").mapNotNull { option ->
+            if (option.hasAttr("value") && option.attr("value").isBlank()) return@mapNotNull null
+            cleanText(option.attr("value").ifEmpty { option.text() }).takeIf(String::isNotBlank)
+        }
+        val defaultReasons = (desktopReasons + mobileReasons + genericReasonStrings.map(::cleanText))
+            .filter(String::isNotBlank)
+            .distinct()
+
         val formHash = document.selectFirst("input[name=formhash]")
             ?.attr("value")
             ?.trim()
             ?.takeIf(String::isNotBlank)
-        if (availableScores.isEmpty() && defaultReasons.isEmpty() && formHash == null) {
+
+        val errorMessage = if (availableScores.isEmpty()) {
+            document.selectFirst("#messagetext p, #messagetext, .alert_error, .showmessage")
+                ?.clone()
+                ?.apply { select("script").remove() }
+                ?.let { cleanText(it.text()) }
+                ?.takeIf(String::isNotBlank)
+        } else {
+            null
+        }
+
+        if (availableScores.isEmpty() && defaultReasons.isEmpty() && formHash == null && errorMessage == null) {
             return null
         }
         return ForumRatePopout(
             availableScores = availableScores,
             defaultReasons = defaultReasons,
-            formHash = formHash
+            formHash = formHash,
+            errorMessage = errorMessage
         )
     }
 
@@ -1060,9 +1807,20 @@ object ForumApiParser {
      * `repquote` 参数，引用楼层时需把引用块拼进正文提交。
      */
     fun buildReplyMessageWithQuote(quotePost: ForumPost, message: String): String {
-        val quotedText = quotePost.blocks.mapNotNull { block ->
-            (block as? ForumPostBlock.Text)?.parts?.joinToString("") { it.text }
-        }.joinToString("\n").trim()
+        fun extractBlockText(blocks: List<ForumPostBlock>): List<String> = blocks.flatMap { block ->
+            when (block) {
+                is ForumPostBlock.Text -> listOf(
+                    block.parts.filter { it.smileyUrl == null }.joinToString("") { it.text }
+                )
+                is ForumPostBlock.Quote -> listOf(block.text)
+                is ForumPostBlock.Collapse -> extractBlockText(block.blocks)
+                else -> emptyList()
+            }
+        }
+        val quotedText = extractBlockText(quotePost.blocks)
+            .filter(String::isNotBlank)
+            .joinToString("\n")
+            .trim()
         val truncated = if (quotedText.length > QUOTE_MAX_LENGTH) {
             quotedText.take(QUOTE_MAX_LENGTH) + "…"
         } else {
@@ -1087,16 +1845,21 @@ object ForumApiParser {
      * 同时兼容移动版 `commentdetail_` 与桌面版 `.pstl` 两种结构。
      */
     fun parseComments(rawHtml: String, postId: String): List<ForumComment> {
-        val document = Jsoup.parse(rawHtml, "$FORUM_ORIGIN/")
-        val container = document.selectFirst("#comment_$postId") ?: return emptyList()
+        return parseComments(Jsoup.parse(rawHtml, "$FORUM_ORIGIN/"), postId)
+    }
+
+    internal fun parseComments(document: org.jsoup.nodes.Document, postId: String): List<ForumComment> {
+        val container = document.getElementById("comment_$postId") ?: return emptyList()
         return parseCommentContainer(container, postId)
     }
 
     /**
      * 解析整页 HTML 中全部楼层的点评，返回 postId -> 点评列表。
      */
-    fun parseForumPostComments(rawHtml: String): Map<String, List<ForumComment>> {
-        val document = Jsoup.parse(rawHtml, "$FORUM_ORIGIN/")
+    fun parseForumPostComments(rawHtml: String): Map<String, List<ForumComment>> =
+        parseForumPostComments(Jsoup.parse(rawHtml, "$FORUM_ORIGIN/"))
+
+    private fun parseForumPostComments(document: org.jsoup.nodes.Document): Map<String, List<ForumComment>> {
         return document.select("[id^=comment_]")
             .filter { element ->
                 val suffix = element.id().removePrefix("comment_")
@@ -1109,6 +1872,37 @@ object ForumApiParser {
             }
             .toMap()
     }
+
+    private fun extractPostEditedAt(messageEl: Element): String? {
+        val statusText = cleanText(messageEl.selectFirst("i.pstatus")?.text())
+        if (statusText.isNotBlank()) {
+            return postEditTimeRegex.find(statusText)
+                ?.groupValues
+                ?.getOrNull(1)
+                ?.replace(Regex(" +"), " ")
+        }
+        val fullText = messageEl.text()
+        if (!fullText.contains("本帖最后由") && !fullText.contains("本帖最後由")) return null
+        return Regex("""本帖最[后後]由.+?于\s*([0-9]{4}-[0-9]{1,2}-[0-9]{1,2}\s+[0-9]{1,2}:[0-9]{2})""")
+            .find(cleanText(fullText))
+            ?.groupValues
+            ?.getOrNull(1)
+            ?.replace(Regex(" +"), " ")
+    }
+
+    private fun isImageTooltipAttachmentLink(link: Element): Boolean {
+        if (link.closest(".aimg_tip, .tip_4, [id$=_menu], .savephotop") != null) return true
+        val ignoreOp = link.closest("ignore_js_op") ?: return false
+        return ignoreOp.selectFirst("img") != null && isImageTooltipActionLabel(cleanText(link.text()))
+    }
+
+    private fun isImageTooltipActionLabel(label: String): Boolean {
+        val normalized = label.trim()
+        return normalized in IMAGE_TOOLTIP_ACTION_LABELS
+    }
+
+    private val IMAGE_ATTACHMENT_EXTS = setOf("avif", "bmp", "gif", "jpeg", "jpg", "png", "webp")
+    private val IMAGE_TOOLTIP_ACTION_LABELS = setOf("下载附件", "下載附件", "保存到相册", "保存到相冊")
 
     /** 从网页主题页补充各楼层的最后编辑时间，兼容桌面/手机版 postmessage 容器。 */
     fun parseForumPostEditedTimes(rawHtml: String): Map<String, String> {
@@ -1196,8 +1990,10 @@ object ForumApiParser {
      * 一次性解析整页 HTML 中全部评分/点评表单，返回 postId -> (评分表单, 点评表单)。
      * 供主链路合并时使用，避免对同一份 HTML 反复解析。
      */
-    fun parseAllPostActionForms(rawHtml: String): Map<String, Pair<ForumPostActionForm?, ForumPostActionForm?>> {
-        val document = Jsoup.parse(rawHtml, "$FORUM_ORIGIN/")
+    fun parseAllPostActionForms(rawHtml: String): Map<String, Pair<ForumPostActionForm?, ForumPostActionForm?>> =
+        parseAllPostActionForms(Jsoup.parse(rawHtml, "$FORUM_ORIGIN/"))
+
+    private fun parseAllPostActionForms(document: org.jsoup.nodes.Document): Map<String, Pair<ForumPostActionForm?, ForumPostActionForm?>> {
         val rateForms = mutableMapOf<String, ForumPostActionForm?>()
         val commentForms = mutableMapOf<String, ForumPostActionForm?>()
         document.select("form[id^=rateform_]").forEach { form ->

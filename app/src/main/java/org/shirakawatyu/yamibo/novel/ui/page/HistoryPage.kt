@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,6 +77,7 @@ import org.shirakawatyu.yamibo.novel.ui.theme.yamiboDangerColor
 import org.shirakawatyu.yamibo.novel.ui.widget.OnboardingOverlay
 import org.shirakawatyu.yamibo.novel.ui.widget.OnboardingStep
 import org.shirakawatyu.yamibo.novel.util.OnboardingUtil
+import org.shirakawatyu.yamibo.novel.util.YamiboPostLinkUtil
 import org.shirakawatyu.yamibo.novel.util.history.HistoryUtil
 import java.util.Calendar
 
@@ -467,6 +469,7 @@ fun HistoryPage(navController: NavController) {
     var selectedUrls by remember { mutableStateOf(setOf<String>()) }
     var showClearDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     val componentColors = yamiboComponentColors()
     val pageBackground = componentColors.contentBackground
@@ -896,8 +899,23 @@ fun HistoryPage(navController: NavController) {
                                                 selectedUrls + entry.url
                                             }
                                         } else {
+                                            val targetUrl = entry.url
                                             scope.launch {
-                                                openNativeForumPost(navController, entry.url)
+                                                when {
+                                                    YamiboPostLinkUtil.isExternalLink(targetUrl) -> {
+                                                        runCatching {
+                                                            context.startActivity(
+                                                                android.content.Intent(
+                                                                    android.content.Intent.ACTION_VIEW,
+                                                                    android.net.Uri.parse(targetUrl)
+                                                                )
+                                                            )
+                                                        }
+                                                    }
+                                                    !openNativeForumPost(navController, targetUrl) -> {
+                                                        navController.navigate("OtherWebPage/" + android.net.Uri.encode(targetUrl))
+                                                    }
+                                                }
                                             }
                                         }
                                     }

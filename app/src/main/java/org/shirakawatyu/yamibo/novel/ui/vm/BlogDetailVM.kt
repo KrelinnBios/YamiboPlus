@@ -76,6 +76,62 @@ internal class BlogDetailVM(
         }
     }
 
+    fun favoriteBlog(onResult: (String, Boolean) -> Unit) {
+        val current = detail.value ?: return
+        if (current.favoriteUrl.isBlank() || commentBusy.value) return
+        commentBusy.value = true
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    repository.favoriteBlog(current.favoriteUrl, url)
+                }
+                onResult("已收藏日志", true)
+            } catch (e: Exception) {
+                onResult(e.message ?: "收藏失败，请稍后重试", false)
+            } finally {
+                commentBusy.value = false
+            }
+        }
+    }
+
+    fun stickBlog(onResult: (String, Boolean) -> Unit) {
+        val current = detail.value ?: return
+        if (current.stickUrl.isBlank() || commentBusy.value) return
+        commentBusy.value = true
+        viewModelScope.launch {
+            try {
+                val updated = withContext(Dispatchers.IO) {
+                    repository.submitBlogManagementAction(current.stickUrl, url)
+                    repository.getBlogDetail(url)
+                }
+                detail.value = updated
+                onResult("置顶状态已更新", true)
+            } catch (e: Exception) {
+                onResult(e.message ?: "置顶操作失败，请稍后重试", false)
+            } finally {
+                commentBusy.value = false
+            }
+        }
+    }
+
+    fun deleteBlog(onResult: (String, Boolean) -> Unit) {
+        val current = detail.value ?: return
+        if (current.deleteUrl.isBlank() || commentBusy.value) return
+        commentBusy.value = true
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    repository.submitBlogManagementAction(current.deleteUrl, url)
+                }
+                onResult("日志已删除", true)
+            } catch (e: Exception) {
+                onResult(e.message ?: "删除日志失败，请稍后重试", false)
+            } finally {
+                commentBusy.value = false
+            }
+        }
+    }
+
     fun submitComment(message: String, onResult: (String, Boolean) -> Unit) {
         val current = detail.value ?: return
         val text = message.trim()

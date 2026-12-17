@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -40,8 +41,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -61,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -87,6 +87,7 @@ import org.shirakawatyu.yamibo.novel.ui.widget.OnboardingStep
 import org.shirakawatyu.yamibo.novel.ui.widget.ObserveBottomBarLazyListScroll
 
 import org.shirakawatyu.yamibo.novel.util.OnboardingUtil
+import org.shirakawatyu.yamibo.novel.util.localizedUiText
 import org.shirakawatyu.yamibo.novel.util.favorite.FavoriteUtil
 import org.shirakawatyu.yamibo.novel.util.manga.MangaProber
 import org.shirakawatyu.yamibo.novel.util.manga.MangaTitleCleaner
@@ -157,11 +158,7 @@ fun MangaHomePage(
     LaunchedEffect(bottomNavBarVM) {
         bottomNavBarVM.goHomeEvent.collect { route ->
             if (route == "MangaHomePage") {
-                // 只有确实处于搜索态才清空并重新拉取；
-                // 否则单纯切回本页不要触发网络刷新，网络波动时会把好端端的列表刷成错误页。
-                if (mangaHomeVM.uiState.value.query.isNotBlank()) {
-                    mangaHomeVM.clearSearch()
-                }
+                mangaHomeVM.clearSearch()
                 listState.animateScrollToItem(0)
             }
         }
@@ -226,7 +223,7 @@ fun MangaHomePage(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = label,
+                                    text = localizedUiText(label),
                                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 15.sp
@@ -237,71 +234,78 @@ fun MangaHomePage(
                 }
                 var searchFocused by remember { mutableStateOf(false) }
                 val searchFocusColor = yamiboFocusBorderColor()
-                OutlinedTextField(
-                    value = state.query,
-                    onValueChange = mangaHomeVM::updateQuery,
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 8.dp)
-                        .height(52.dp)
-                        .onFocusChanged { searchFocused = it.isFocused }
-                        .then(
-                            if (searchFocused) {
-                                Modifier.border(2.dp, searchFocusColor, RoundedCornerShape(12.dp))
-                            } else {
-                                Modifier
-                            }
-                        ),
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium,
-                    placeholder = {
-                        Text(
-                            text = "搜索当前版区漫画",
-                            maxLines = 1,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    },
-                    leadingIcon = {
+                        .height(46.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(
+                        width = if (searchFocused) 2.dp else 1.dp,
+                        color = if (searchFocused) searchFocusColor else MaterialTheme.colorScheme.outline
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(start = 12.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Icon(
-                            Icons.Default.Search,
+                            imageVector = Icons.Default.Search,
                             contentDescription = null,
+                            tint = if (searchFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
-                    },
-                    trailingIcon = {
+                        Spacer(Modifier.width(8.dp))
+                        BasicTextField(
+                            value = state.query,
+                            onValueChange = mangaHomeVM::updateQuery,
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = MaterialTheme.colorScheme.onSurface,
+                                lineHeight = 20.sp
+                            ),
+                            cursorBrush = SolidColor(searchFocusColor),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { mangaHomeVM.submitSearch() }),
+                            modifier = Modifier
+                                .weight(1f)
+                                .onFocusChanged { searchFocused = it.isFocused },
+                            decorationBox = { innerTextField ->
+                                Box(
+                                    modifier = Modifier.fillMaxHeight(),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    if (state.query.isEmpty()) {
+                                        Text(
+                                            text = localizedUiText("搜索当前版区漫画"),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp)
+                                        )
+                                    }
+                                    innerTextField()
+                                }
+                            }
+                        )
                         if (state.query.isNotBlank()) {
                             IconButton(
                                 onClick = mangaHomeVM::clearSearch,
                                 modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = "清空搜索",
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = localizedUiText("清空搜索"),
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { mangaHomeVM.submitSearch() }),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                        focusedLeadingIconColor = MaterialTheme.colorScheme.primary,
-                        unfocusedLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        focusedTrailingIconColor = MaterialTheme.colorScheme.primary,
-                        unfocusedTrailingIconColor = MaterialTheme.colorScheme.primary,
-                        focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        // 聚焦描边用主题高亮色的提亮版（浅色主题大幅提亮），并叠加 2dp 加粗边框。
-                        focusedBorderColor = searchFocusColor,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                        cursorColor = searchFocusColor
-                    )
-                )
+                    }
+                }
             }
         }
 
@@ -331,6 +335,7 @@ fun MangaHomePage(
                 state.error != null && state.items.isEmpty() -> {
                     YamiboLoadError(
                         title = "漫画首页无法打开",
+                        message = state.error.orEmpty(),
                         onRetry = mangaHomeVM::refresh
                     )
                 }
@@ -388,11 +393,7 @@ fun MangaHomePage(
                                                     openingTid = null
                                                 },
                                                 onFallback = {
-                                                    val encoded =
-                                                        URLEncoder.encode(item.url, "utf-8")
-                                                    navController.navigate(
-                                                        "MangaWebPage/$encoded/$encoded?fastForward=false&initialPage=0"
-                                                    )
+                                                    navController.navigate("NativeThreadPage/${item.tid}")
                                                     openingTid = null
                                                 }
                                             )
@@ -400,10 +401,21 @@ fun MangaHomePage(
                                     }
                                 }
                             )
-                            if (index >= state.items.lastIndex - 4) {
+                            if (index >= state.items.lastIndex - 4 && state.error == null) {
                                 LaunchedEffect(state.page, state.items.size) {
                                     mangaHomeVM.loadMore()
                                 }
+                            }
+                        }
+                        if (state.error != null) {
+                            item {
+                                TextButton(
+                                    onClick = {
+                                        if (state.query.isBlank()) mangaHomeVM.loadMore()
+                                        else mangaHomeVM.refresh()
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("${state.error}，点击重试") }
                             }
                         }
                         if (state.isLoadingMore) {

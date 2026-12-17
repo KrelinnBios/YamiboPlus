@@ -6,6 +6,15 @@ import org.junit.Test
 
 class TodaySignStatusCacheTest {
     @Test
+    fun lateUnsignedPageCannotUndoConfirmedSignInOnSameDay() {
+        val cached = TodaySignStatusCache.encode("2026-12-15", TodaySignStatus.SIGNED)
+        assertEquals(TodaySignStatus.SIGNED,
+            TodaySignStatusCache.merge(cached, "2026-12-15", TodaySignStatus.NOT_SIGNED))
+        assertEquals(TodaySignStatus.NOT_SIGNED,
+            TodaySignStatusCache.merge(cached, "2026-12-16", TodaySignStatus.NOT_SIGNED))
+    }
+
+    @Test
     fun decodeReturnsStatusForSameDay() {
         val cached = TodaySignStatusCache.encode("2026-08-13", TodaySignStatus.SIGNED)
 

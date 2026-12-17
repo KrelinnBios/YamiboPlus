@@ -73,13 +73,33 @@ data class ForumPostAuthor(
 
 data class ForumPostTextPart(
     val text: String,
-    val url: String? = null
+    val url: String? = null,
+    val bold: Boolean = false,
+    val italic: Boolean = false,
+    val strike: Boolean = false,
+    val color: Int? = null,
+    val smileyUrl: String? = null
 )
 
 sealed interface ForumPostBlock {
     data class Text(val parts: List<ForumPostTextPart>) : ForumPostBlock
     data class Image(val url: String, val description: String = "") : ForumPostBlock
+    data class Quote(val text: String) : ForumPostBlock
+    data class Code(val text: String) : ForumPostBlock
+    data class Collapse(val title: String, val blocks: List<ForumPostBlock>) : ForumPostBlock
+    data class Locked(val text: String) : ForumPostBlock
+    data class Notice(val text: String) : ForumPostBlock
+    data class Media(val url: String) : ForumPostBlock
 }
+
+val List<ForumPostBlock>.flattenedImages: List<String>
+    get() = flatMap { block ->
+        when (block) {
+            is ForumPostBlock.Image -> listOf(block.url)
+            is ForumPostBlock.Collapse -> block.blocks.flattenedImages
+            else -> emptyList()
+        }
+    }
 
 data class ForumPostAttachment(
     val id: String,
@@ -107,7 +127,8 @@ data class ForumPollOption(
     val text: String,
     val percent: Float? = null,
     val voteCount: Int? = null,
-    val id: String? = null
+    val id: String? = null,
+    val imageUrl: String? = null
 )
 
 data class ForumPoll(
@@ -119,7 +140,8 @@ data class ForumPoll(
     val formHash: String? = null,
     val actionUrl: String? = null,
     val isMultipleChoice: Boolean = false,
-    val hasVoted: Boolean = false
+    val hasVoted: Boolean = false,
+    val maxChoices: Int = 1
 )
 
 data class ForumRateOption(
@@ -130,7 +152,8 @@ data class ForumRateOption(
 data class ForumRatePopout(
     val availableScores: List<ForumRateOption> = emptyList(),
     val defaultReasons: List<String> = emptyList(),
-    val formHash: String? = null
+    val formHash: String? = null,
+    val errorMessage: String? = null
 )
 
 data class ForumComment(
@@ -164,7 +187,9 @@ data class ForumPost(
     val ratingSummary: ForumPostRatingSummary? = null,
     val comments: List<ForumComment> = emptyList(),
     val rateForm: ForumPostActionForm? = null,
-    val commentForm: ForumPostActionForm? = null
+    val commentForm: ForumPostActionForm? = null,
+    val canRate: Boolean = true,
+    val canComment: Boolean = true
 )
 
 data class ForumThreadDetail(
@@ -186,4 +211,24 @@ data class ForumPostPage(
     val totalPages: Int,
     val hasMore: Boolean,
     val html: String = ""
+)
+
+data class ForumSearchItem(
+    val id: String,
+    val title: String,
+    val excerpt: String = "",
+    val authorName: String = "",
+    val authorId: String? = null,
+    val forumName: String = "",
+    val createdAt: String = "",
+    val replyCount: Int = 0,
+    val viewCount: Int = 0
+)
+
+data class ForumSearchPage(
+    val items: List<ForumSearchItem>,
+    val page: Int = 1,
+    val totalPages: Int = 1,
+    val nextUrl: String? = null,
+    val previousUrl: String? = null
 )

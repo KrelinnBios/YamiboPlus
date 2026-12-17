@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.shirakawatyu.yamibo.novel.bean.space.ReplyCursor
 import org.shirakawatyu.yamibo.novel.bean.space.SpaceListItem
 import org.shirakawatyu.yamibo.novel.bean.space.SpaceListRequest
 import org.shirakawatyu.yamibo.novel.bean.space.SpacePageKind
@@ -31,11 +32,14 @@ class SpaceListVM(
         val isLoading: Boolean = false,
         val isLoadingMore: Boolean = false,
         val error: String? = null,
+        val needsRefresh: Boolean = false,
+        val appendFailed: Boolean = false,
         val hasMore: Boolean = false,
         val previousUrl: String? = null,
         val nextUrl: String? = null,
-        val categories: List<SpaceCategory> = emptyList()
-        , val friendFilters: List<SpaceFriendFilter> = emptyList()
+        val categories: List<SpaceCategory> = emptyList(),
+        val friendFilters: List<SpaceFriendFilter> = emptyList(),
+        val replyCursor: ReplyCursor? = null
     )
 
     val states = mutableStateMapOf<SpaceListRequest, TabState>()
@@ -46,25 +50,33 @@ class SpaceListVM(
     private val blogCategoryJobs = HashMap<SpaceListRequest, Job>()
 
     fun stateFor(request: SpaceListRequest): TabState {
-        return states[requestWithUid(request)] ?: TabState()
+        return states[requestWithUid(request)] ?: TabState(isLoading = true)
     }
 
     private fun requestWithUid(request: SpaceListRequest): SpaceListRequest =
         request.copy(uid = request.uid.ifBlank { uid })
 
+    fun refreshAfterBlogEditor(request: SpaceListRequest) {
+        // 编辑器退出不代表发布成功。保留其它筛选的旧列表，切回时再向论坛确认。
+        states.keys.filter { it.kind == SpacePageKind.BLOG }.forEach { key ->
+            states[key] = states.getValue(key).copy(needsRefresh = true)
+        }
+        load(request, refresh = true)
+    }
+
     fun load(request: SpaceListRequest, refresh: Boolean = false) {
         val baseRequest = requestWithUid(request)
         val current = states[baseRequest] ?: TabState()
-        if (!refresh && (current.isLoading || current.items.isNotEmpty())) return
+        if (!refresh && !current.needsRefresh && (current.isLoading || current.items.isNotEmpty())) return
         jobs[baseRequest]?.cancel()
+        loadMoreJobs.remove(baseRequest)?.cancel()
         jobs[baseRequest] = viewModelScope.launch {
             states[baseRequest] = current.copy(
                 isLoading = true,
-                error = null,
-                hasMore = false,
-                page = 1,
-                previousUrl = null,
-                nextUrl = null
+                isLoadingMore = false,
+                needsRefresh = false,
+                appendFailed = false,
+                error = null
             )
             try {
                 val result = withContext(Dispatchers.IO) {
@@ -75,11 +87,12 @@ class SpaceListVM(
                     items = result.items,
                     page = 1,
                     isLoading = false,
-                    hasMore = result.nextUrl != null,
+                    hasMore = result.hasMore,
+                    replyCursor = result.replyCursor,
                     previousUrl = result.previousUrl,
                     nextUrl = result.nextUrl,
-                    categories = result.categories
-                    , friendFilters = result.friendFilters
+                    categories = result.categories,
+                    friendFilters = result.friendFilters
                 )
                 enrichFriendBlogCategories(baseRequest, result.items)
             } catch (e: CancellationException) {
@@ -97,20 +110,17 @@ class SpaceListVM(
     fun loadMore(request: SpaceListRequest, append: Boolean = false) {
         val baseRequest = requestWithUid(request)
         val current = states[baseRequest] ?: return
-        if (current.isLoading || current.isLoadingMore || current.nextUrl == null) return
+        if (current.isLoading || current.isLoadingMore || !current.hasMore) return
         loadMoreJobs[baseRequest]?.cancel()
         loadMoreJobs[baseRequest] = viewModelScope.launch {
-            val nextUrl = current.nextUrl ?: return@launch
             val nextPage = current.page + 1
-            states[baseRequest] = current.copy(isLoadingMore = true, error = null)
+            states[baseRequest] = current.copy(isLoadingMore = true, appendFailed = false, error = null)
             try {
                 val result = withContext(Dispatchers.IO) {
-                    if (baseRequest.kind == org.shirakawatyu.yamibo.novel.bean.space.SpacePageKind.USER_THREAD &&
-                        baseRequest.type == "reply"
-                    ) {
-                        repository.getList(baseRequest, nextPage)
+                    if (current.replyCursor != null) {
+                        repository.getRepliesWithPostComments(baseRequest, current.replyCursor)
                     } else {
-                        repository.getListByUrl(baseRequest, nextUrl)
+                        repository.getListByUrl(baseRequest, requireNotNull(current.nextUrl))
                     }
                 }
                 val now = states[baseRequest] ?: current
@@ -118,11 +128,12 @@ class SpaceListVM(
                     items = if (append) now.items + result.items else result.items,
                     page = nextPage,
                     isLoadingMore = false,
-                    hasMore = result.nextUrl != null,
+                    hasMore = result.hasMore,
+                    replyCursor = result.replyCursor,
                     previousUrl = result.previousUrl,
                     nextUrl = result.nextUrl,
-                    categories = result.categories
-                    , friendFilters = result.friendFilters
+                    categories = result.categories,
+                    friendFilters = result.friendFilters
                 )
                 enrichFriendBlogCategories(baseRequest, result.items)
             } catch (e: CancellationException) {
@@ -131,6 +142,7 @@ class SpaceListVM(
                 val now = states[baseRequest] ?: current
                 states[baseRequest] = now.copy(
                     isLoadingMore = false,
+                    appendFailed = append,
                     error = e.message ?: "加载失败"
                 )
             }
@@ -148,13 +160,7 @@ class SpaceListVM(
             states[baseRequest] = current.copy(isLoadingMore = true, error = null)
             try {
                 val result = withContext(Dispatchers.IO) {
-                    if (baseRequest.kind == org.shirakawatyu.yamibo.novel.bean.space.SpacePageKind.USER_THREAD &&
-                        baseRequest.type == "reply"
-                    ) {
-                        repository.getList(baseRequest, previousPage)
-                    } else {
-                        repository.getListByUrl(baseRequest, previousUrl)
-                    }
+                    repository.getListByUrl(baseRequest, previousUrl)
                 }
                 val now = states[baseRequest] ?: current
                 states[baseRequest] = now.copy(
@@ -164,8 +170,8 @@ class SpaceListVM(
                     hasMore = result.nextUrl != null,
                     previousUrl = result.previousUrl,
                     nextUrl = result.nextUrl,
-                    categories = result.categories
-                    , friendFilters = result.friendFilters
+                    categories = result.categories,
+                    friendFilters = result.friendFilters
                 )
                 enrichFriendBlogCategories(baseRequest, result.items)
             } catch (e: CancellationException) {
@@ -176,6 +182,39 @@ class SpaceListVM(
                     isLoadingMore = false,
                     error = e.message ?: "加载失败"
                 )
+            }
+        }
+    }
+
+    fun createDoing(
+        request: SpaceListRequest,
+        message: String,
+        onResult: (String, Boolean) -> Unit
+    ) {
+        val baseRequest = requestWithUid(request)
+        if (actionBusy) return
+        actionBusy = true
+        viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    repository.createDoing(baseRequest, message)
+                }
+                val latest = states[baseRequest] ?: TabState()
+                states[baseRequest] = latest.copy(
+                    items = result.items,
+                    page = 1,
+                    error = null,
+                    hasMore = result.nextUrl != null,
+                    previousUrl = result.previousUrl,
+                    nextUrl = result.nextUrl
+                )
+                onResult("记录已发布", true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onResult(e.message ?: "记录发布失败，请稍后重试", false)
+            } finally {
+                actionBusy = false
             }
         }
     }

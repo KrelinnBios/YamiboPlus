@@ -288,35 +288,6 @@ class BBSGlobalWebViewClient(private val context: Context) : YamiboWebViewClient
         val urlStr = request?.url?.toString() ?: ""
         val accept = request?.requestHeaders?.get("Accept") ?: ""
 
-        // 主题模式：拦截主框架 HTML，在渲染前注入主题 CSS，消除白闪
-        if (request?.isForMainFrame == true &&
-            request.method == "GET" &&
-            PageJsScripts.shouldApplyWebTheme(GlobalData.appTheme.value) &&
-            urlStr.contains("bbs.yamibo.com")
-        ) {
-            val html = YamiboRetrofit.proxyHtmlForDarkMode(request)
-            if (html != null) {
-                // 电脑版页面整页缩放到屏宽所需的 initial-scale = 屏宽dp / 1200。
-                val dm = context.resources.displayMetrics
-                val widthPx = (view?.width ?: 0).takeIf { it > 0 } ?: dm.widthPixels
-                val desktopFitScale = PageJsScripts.calculateDesktopFitScale(widthPx, dm.density)
-                val modified = PageJsScripts.injectThemeCssIntoHtml(
-                    html,
-                    GlobalData.isDarkMode.value,
-                    GlobalData.darkModeTheme.value,
-                    GlobalData.lightModeTheme.value,
-                    desktopFitScale,
-                    appTheme = GlobalData.appTheme.value,
-                    pureBlack = GlobalData.pureBlackMode.value
-                )
-                return WebResourceResponse(
-                    "text/html",
-                    "utf-8",
-                    modified.byteInputStream(Charsets.UTF_8)
-                )
-            }
-        }
-
         StaticAssetProxy.tryProxySafeStaticAsset(request)?.let { return it }
 
         val isImage = accept.contains("image/", ignoreCase = true) ||
@@ -366,18 +337,6 @@ class BBSGlobalWebViewClient(private val context: Context) : YamiboWebViewClient
         super.onPageCommitVisible(view, url)
         view?.evaluateJavascript(PageJsScripts.BBS_COMMIT_BOOTSTRAP_JS, null)
         injectForumBlocker(view)
-
-        if (PageJsScripts.shouldApplyWebTheme(GlobalData.appTheme.value)) {
-            view?.evaluateJavascript(
-                PageJsScripts.getThemeSetJs(
-                    GlobalData.isDarkMode.value,
-                    GlobalData.darkModeTheme.value,
-                    GlobalData.lightModeTheme.value,
-                    GlobalData.appTheme.value,
-                    pureBlack = GlobalData.pureBlackMode.value
-                ), null
-            )
-        }
 
         BBSPageState.markMainFrameCommitted(url, view?.title)
         scheduleCommitVisibleFallback(view, url)
@@ -629,19 +588,6 @@ fun BBSPage(
     val pullRefreshBridge = remember { WebViewPullRefreshBridge() }
 
     LaunchedEffect(appTheme, isForumBlocklistEnabled, forumBlockedItems, currentUid) {
-        webView.setBackgroundColor(
-            appTheme.effectiveScheme(GlobalData.pureBlackMode.value).background.toArgb()
-        )
-        webView.evaluateJavascript(
-            PageJsScripts.getThemeSetJs(
-                isDarkMode,
-                GlobalData.darkModeTheme.value,
-                GlobalData.lightModeTheme.value,
-                GlobalData.appTheme.value,
-                pureBlack = GlobalData.pureBlackMode.value
-            ),
-            null
-        )
         webView.evaluateJavascript(
             PageJsScripts.getForumBlockerJs(
                 enabled = isForumBlocklistEnabled,
@@ -670,10 +616,10 @@ fun BBSPage(
     fullscreenApi.onStateChange = { isFullscreen -> isFullscreenState.value = isFullscreen }
     fullscreenApi.onMangaActionDone = { autoOpenMangaMode = false }
     fullscreenApi.onCopyLink = { title, url ->
+        GlobalData.lastClipboardUrl = YamiboPostLinkUtil.extractPostUrl(url) ?: url
         val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
         val clip = android.content.ClipData.newPlainText("yamibo_link", "$title\n$url")
         clipboard.setPrimaryClip(clip)
-        GlobalData.lastClipboardUrl = url
         YamiboToast.show(message = "已复制链接")
     }
 
@@ -694,18 +640,6 @@ fun BBSPage(
             webView.evaluateJavascript(PageJsScripts.REMOVE_TRANSITION_STYLE_JS, null)
             webView.evaluateJavascript(PageJsScripts.RELOAD_BROKEN_IMAGES_JS, null)
             (webView.webViewClient as? BBSGlobalWebViewClient)?.forceInjectMangaJs(webView)
-            // WebView 暂停期间 evaluateJavascript 可能被丢弃；恢复时补一次主题注入，
-            // 否则在别的页切换暗黑模式后回到论坛页会停留在原色。
-            webView.evaluateJavascript(
-                PageJsScripts.getThemeSetJs(
-                    GlobalData.isDarkMode.value,
-                    GlobalData.darkModeTheme.value,
-                    GlobalData.lightModeTheme.value,
-                    GlobalData.appTheme.value,
-                    pureBlack = GlobalData.pureBlackMode.value
-                ),
-                null
-            )
             webView.evaluateJavascript(
                 PageJsScripts.getForumBlockerJs(
                     enabled = ForumBlocklistManager.enabled.value,

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -39,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,19 +61,22 @@ import org.shirakawatyu.yamibo.novel.util.SettingsUtil
 fun NativeThemePage(
     onBack: () -> Unit
 ) {
-    val palette by GlobalData.themePalette.collectAsState()
-    val mode by GlobalData.themeMode.collectAsState()
-    val pureBlack by GlobalData.pureBlackMode.collectAsState()
+    val preference by GlobalData.themePreference.collectAsState()
+    val palette = preference.palette
+    val mode = preference.mode
+    val pureBlack = preference.pureBlack
     val systemDark = isSystemInDarkTheme()
     val componentColors = yamiboComponentColors()
+    val paletteRows = remember { YamiboThemePalette.entries.chunked(4) }
 
     // 纯白固定浅色（模式卡全部禁用）；纯黑默认深色（自动/浅色禁用，仅深色与纯黑可点）。
     val isWhiteFixed = palette == YamiboThemePalette.WHITE
     val isBlackFixed = palette == YamiboThemePalette.BLACK
 
-    fun updateTheme(preference: YamiboThemePreference) {
-        val resolvedTheme = GlobalData.applyThemePreference(preference, systemDark)
-        SettingsUtil.saveThemePreference(preference, resolvedTheme)
+    fun updateTheme(next: YamiboThemePreference) {
+        if (next == preference) return
+        val resolvedTheme = GlobalData.applyThemePreference(next, systemDark)
+        SettingsUtil.saveThemePreference(next, resolvedTheme)
     }
 
     Column(
@@ -99,7 +104,7 @@ fun NativeThemePage(
                     )
                 }
                 Text(
-                    text = LanguageModeUtil.displayText("主题"),
+                    text = LanguageModeUtil.uiText("主题"),
                     modifier = Modifier.weight(1f),
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Medium,
@@ -113,6 +118,7 @@ fun NativeThemePage(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 20.dp)
         ) {
             ThemeSectionTitle(
@@ -173,7 +179,7 @@ fun NativeThemePage(
                 title = "主题色彩"
             )
             Spacer(Modifier.height(14.dp))
-            YamiboThemePalette.entries.chunked(4).forEach { rowPalettes ->
+            paletteRows.forEach { rowPalettes ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -212,7 +218,7 @@ private fun ThemeSectionTitle(
         )
         Spacer(Modifier.width(10.dp))
         Text(
-            text = LanguageModeUtil.displayText(title),
+            text = LanguageModeUtil.uiText(title),
             color = MaterialTheme.colorScheme.onBackground,
             fontSize = 18.sp,
             fontWeight = FontWeight.SemiBold
@@ -267,7 +273,7 @@ private fun ThemeModeCard(
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = LanguageModeUtil.displayText(label),
+                text = LanguageModeUtil.uiText(label),
                 fontWeight = FontWeight.Medium
             )
         }
@@ -341,7 +347,7 @@ private fun ThemePaletteCard(
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                text = LanguageModeUtil.displayText(palette.label),
+                text = LanguageModeUtil.uiText(palette.label),
                 color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 12.sp,
                 maxLines = 1

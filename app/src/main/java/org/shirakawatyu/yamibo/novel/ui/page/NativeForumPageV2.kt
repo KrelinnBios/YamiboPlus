@@ -8,8 +8,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -43,7 +45,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.ClickableText
+import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -67,7 +71,7 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog as AlertDialog
-import androidx.compose.material3.AssistChip
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboChoiceRow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -92,10 +96,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -106,15 +112,27 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.Image
+import org.shirakawatyu.yamibo.novel.R
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -126,8 +144,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
+import coil.size.Precision
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumBanner
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumBoard
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumCategory
@@ -135,6 +158,7 @@ import org.shirakawatyu.yamibo.novel.bean.forum.ForumComment
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumPost
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumPostAttachment
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumPostBlock
+import org.shirakawatyu.yamibo.novel.bean.forum.flattenedImages
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumPostRating
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumPostRatingSummary
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumPoll
@@ -161,8 +185,12 @@ import org.shirakawatyu.yamibo.novel.ui.vm.FavoriteVM
 import org.shirakawatyu.yamibo.novel.ui.vm.ViewModelFactory
 import org.shirakawatyu.yamibo.novel.util.DarkThemeColors
 import org.shirakawatyu.yamibo.novel.util.LanguageModeUtil
+import org.shirakawatyu.yamibo.novel.util.localizedUiText
+import org.shirakawatyu.yamibo.novel.util.network.ForumImageSessionPolicy
+import org.shirakawatyu.yamibo.novel.util.YamiboPostLinkUtil
 import org.shirakawatyu.yamibo.novel.util.forum.ForumBlockedItem
 import org.shirakawatyu.yamibo.novel.util.forum.ForumBlocklistManager
+import org.shirakawatyu.yamibo.novel.util.history.HistoryUtil
 import org.shirakawatyu.yamibo.novel.util.reader.ReaderModeDetector
 import org.shirakawatyu.yamibo.novel.ui.widget.YamiboToast
 
@@ -177,7 +205,7 @@ internal object ForumActionUrls {
     fun board(fid: String) = desktopBoard(fid)
     fun desktopBoard(fid: String) = "$ORIGIN/forum.php?mod=forumdisplay&fid=$fid&mobile=no"
     fun newThread(fid: String) = "$ORIGIN/forum.php?mod=post&action=newthread&fid=$fid&mobile=no"
-    fun thread(tid: String) = desktopThread(tid)
+    fun thread(tid: String) = "$ORIGIN/forum.php?mod=viewthread&tid=$tid&mobile=2"
     fun desktopThread(tid: String) = "$ORIGIN/forum.php?mod=viewthread&tid=$tid&mobile=no"
     fun reply(tid: String, fid: String, pid: String? = null, page: Int = 1) = buildString {
         append(ORIGIN).append("/forum.php?mod=post&action=reply&fid=").append(fid)
@@ -192,7 +220,7 @@ internal object ForumActionUrls {
     fun rate(tid: String, pid: String) =
         "$ORIGIN/forum.php?mod=misc&action=rate&tid=$tid&pid=$pid&mobile=no"
     fun topicAdmin(fid: String, tid: String) =
-        "$ORIGIN/forum.php?mod=topicadmin&action=stick&fid=$fid&tid=$tid&mobile=no"
+        "$ORIGIN/forum.php?mod=topicadmin&action=stick&fid=$fid&tid=$tid&mobile=2"
     fun userSpace(uid: String, section: String) = when (section) {
         "reply" -> "$ORIGIN/home.php?mod=space&uid=$uid&do=thread&view=me&type=reply&mobile=no"
         "thread" -> "$ORIGIN/home.php?mod=space&uid=$uid&do=thread&view=me&mobile=no"
@@ -209,7 +237,7 @@ private data class NativeForumBlockTarget(
     val threadTitle: String = ""
 )
 
-private fun isBlocked(type: String, id: String, authorUid: String?, enabled: Boolean, items: List<ForumBlockedItem>) =
+internal fun isBlocked(type: String, id: String, authorUid: String?, enabled: Boolean, items: List<ForumBlockedItem>) =
     enabled && items.any {
         (it.type == type && it.id == id) ||
             (it.type == ForumBlockedItem.TYPE_USER && it.id == authorUid)
@@ -218,12 +246,21 @@ private fun isBlocked(type: String, id: String, authorUid: String?, enabled: Boo
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NativeForumPageV2(
+    editorResult: androidx.lifecycle.SavedStateHandle,
+    onOpenEditor: (String) -> Unit,
+    onSearch: () -> Unit,
     onThreadClick: (ForumThread) -> Unit,
     onOpenWeb: (String) -> Unit,
     forumVM: ForumVM = viewModel(),
     bottomNavBarVM: BottomNavBarVM
 ) {
     val state by forumVM.uiState.collectAsState()
+    LaunchedEffect(editorResult) {
+        editorResult.remove<String>("linked_board")?.let(YamiboPostLinkUtil::boardLink)?.let { (fid, page) ->
+            forumVM.openLinkedBoard(fid, page)
+        }
+        if (editorResult.remove<Boolean>(EDITOR_SAVED) == true) forumVM.refresh()
+    }
     val blocklistEnabled by ForumBlocklistManager.enabled.collectAsState()
     val blockedItems by ForumBlocklistManager.items.collectAsState()
     val listState = rememberLazyListState()
@@ -274,13 +311,16 @@ fun NativeForumPageV2(
             )
     ) {
         ForumTopBarV2(
-            title = state.selectedForum?.name ?: "论坛",
+            title = state.selectedForum?.name ?: localizedUiText("论坛"),
             forum = state.selectedForum,
             showLogo = state.selectedForum == null,
             headerColor = headerColor,
             contentColor = headerContent,
             onBack = if (state.selectedForum == null) null else forumVM::showForumIndex
         ) {
+            IconButton(onClick = onSearch) {
+                Icon(Icons.Default.Search, "搜索论坛")
+            }
             state.selectedForum?.let { forum ->
                 val forumFavorited = forumVM.isForumFavorited(forum.id)
                 IconButton(onClick = {
@@ -296,15 +336,17 @@ fun NativeForumPageV2(
                         tint = headerContent
                     )
                 }
-                IconButton(onClick = { onOpenWeb(ForumActionUrls.search) }) {
-                    Icon(Icons.Default.Search, "搜索论坛")
-                }
-                IconButton(onClick = { onOpenWeb(ForumActionUrls.newThread(forum.id)) }) {
+                IconButton(onClick = { onOpenEditor(ForumActionUrls.newThread(forum.id)) }) {
                     Icon(Icons.Default.Add, "发表主题")
                 }
             }
         }
         val refreshingWithContent = state.isLoading && !currentItemsEmptyV2(state)
+        if (state.error != null && !currentItemsEmptyV2(state)) {
+            TextButton(onClick = forumVM::refresh, modifier = Modifier.fillMaxWidth()) {
+                Text("${state.error}，点击重试")
+            }
+        }
         PullToRefreshBox(
             isRefreshing = refreshingWithContent,
             onRefresh = forumVM::refresh,
@@ -454,23 +496,45 @@ private fun ForumIndexListV2(
     if (state.categories.isEmpty()) return EmptyForumMessageV2("暂无可浏览板块")
     val banners = state.banners
     val pagerState = rememberPagerState(pageCount = { banners.size })
-    LaunchedEffect(banners.size) {
-        if (banners.size < 2) return@LaunchedEffect
+    val isBannerDragged by pagerState.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(banners.size, isBannerDragged) {
+        if (banners.size < 2 || isBannerDragged) return@LaunchedEffect
         while (true) {
-            delay(5_000L)
-            pagerState.animateScrollToPage((pagerState.currentPage + 1) % banners.size)
+            delay(4_000L)
+            if (!pagerState.isScrollInProgress) {
+                pagerState.animateScrollToPage((pagerState.currentPage + 1) % banners.size)
+            }
         }
     }
     LazyColumn(state = listState, contentPadding = PaddingValues(12.dp)) {
         if (banners.isNotEmpty()) {
             item("forum-home-banner", contentType = "banner") {
-                HorizontalPager(
-                    state = pagerState,
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(2.63f)
-                ) { page ->
-                    ForumHomeBannerV2(banners[page], onBannerClick)
+                ) {
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize()
+                    ) { page ->
+                        ForumHomeBannerV2(banners[page], onBannerClick)
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(8.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color.Black.copy(alpha = 0.55f)
+                    ) {
+                        Text(
+                            text = "${pagerState.currentPage + 1}/${banners.size}",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
                 }
                 Spacer(Modifier.height(10.dp))
             }
@@ -554,7 +618,7 @@ private fun ForumCategoryCardV2(
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     Text(
-                        "${category.forums.size} 个板块",
+                        "${category.forums.size} ${localizedUiText("个板块")}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
@@ -602,11 +666,11 @@ private fun ForumBoardRowV2(
         ).padding(start = 12.dp, end = 10.dp, top = 11.dp, bottom = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Surface(
-            modifier = Modifier.size(38.dp),
-            shape = RoundedCornerShape(10.dp),
-            color = MaterialTheme.colorScheme.primaryContainer
-        ) { Box(contentAlignment = Alignment.Center) { Text(forum.name.take(1), fontWeight = FontWeight.Bold) } }
+        ForumBoardIconV2(
+            forum = forum,
+            size = 38.dp,
+            cornerRadius = 10.dp
+        )
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(forum.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -618,7 +682,7 @@ private fun ForumBoardRowV2(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        if (forum.todayPostCount > 0) SmallTagV2("今日 ${forum.todayPostCount}")
+        if (forum.todayPostCount > 0) SmallTagV2("${localizedUiText("今日")} ${forum.todayPostCount}")
     }
 }
 
@@ -629,17 +693,45 @@ private fun ForumSubBoardRowV2(forum: ForumBoard, onClick: () -> Unit) {
             .padding(start = 38.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Surface(
-            modifier = Modifier.size(28.dp),
-            shape = RoundedCornerShape(8.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer
-        ) { Box(contentAlignment = Alignment.Center) { Text(forum.name.take(1), fontSize = 11.sp, fontWeight = FontWeight.Bold) } }
+        ForumBoardIconV2(
+            forum = forum,
+            size = 28.dp,
+            cornerRadius = 8.dp
+        )
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
             Text(forum.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
         }
-        if (forum.todayPostCount > 0) SmallTagV2("今日 ${forum.todayPostCount}")
+        if (forum.todayPostCount > 0) SmallTagV2("${localizedUiText("今日")} ${forum.todayPostCount}")
     }
+}
+
+private fun forumBoardIconRes(forum: ForumBoard): Int {
+    val name = forum.name
+    return when {
+        name.contains("管理") -> R.drawable.ic_board_admin
+        name.contains("指南") || name.contains("帮助") || name.contains("幫助") -> R.drawable.ic_board_guide
+        name.contains("动漫") || name.contains("動漫") || name.contains("漫画") || name.contains("漫畫") ->
+            R.drawable.ic_board_anime
+        name.contains("文学") || name.contains("文學") || name.contains("小说") || name.contains("小說") ->
+            R.drawable.ic_board_book
+        name.contains("游戏") || name.contains("遊戲") -> R.drawable.ic_board_game
+        name.contains("贴图") || name.contains("貼圖") || name.contains("图源") || name.contains("圖源") ->
+            R.drawable.ic_board_photo
+        name.contains("影视") || name.contains("影視") -> R.drawable.ic_board_movie
+        name.contains("资源") || name.contains("資源") || name.contains("交流") -> R.drawable.ic_board_folder
+        name.contains("海域") || name.contains("水") -> R.drawable.ic_board_sea
+        else -> R.drawable.ic_board_chat
+    }
+}
+
+@Composable
+private fun ForumBoardIconV2(forum: ForumBoard, size: Dp, cornerRadius: Dp) {
+    Image(
+        painter = painterResource(forumBoardIconRes(forum)),
+        contentDescription = null,
+        modifier = Modifier.size(size).clip(RoundedCornerShape(cornerRadius))
+    )
 }
 
 @Composable
@@ -681,15 +773,27 @@ private fun ForumThreadListV2(
             }
             if (f.subforums.isNotEmpty()) {
                 item("subforums") {
-                    Column {
-                        Text("子板块", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = localizedUiText("子板块"),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        LazyRow(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             items(f.subforums, key = { "subforum-${it.id}" }) { sub ->
                                 FilterChip(
                                     selected = false,
                                     onClick = { onForumClick(sub) },
                                     label = {
-                                        Text(if (sub.threadCount > 0) "${sub.name} · ${sub.threadCount} 主题" else sub.name)
+                                        Text(if (sub.threadCount > 0) "${sub.name} · ${sub.threadCount} ${localizedUiText("主题")}" else sub.name)
                                     }
                                 )
                             }
@@ -703,7 +807,7 @@ private fun ForumThreadListV2(
                         FilterChip(
                             selected = state.sortBy == sort,
                             onClick = { onSortChange(sort) },
-                            label = { Text(sort.label) },
+                            label = { Text(localizedUiText(sort.label)) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primary,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimary
@@ -719,7 +823,7 @@ private fun ForumThreadListV2(
                             FilterChip(
                                 selected = state.filterType == null,
                                 onClick = { onFilterChange(null) },
-                                label = { Text("全部") },
+                                label = { Text(localizedUiText("全部")) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = MaterialTheme.colorScheme.primary,
                                     selectedLabelColor = MaterialTheme.colorScheme.onPrimary
@@ -753,7 +857,7 @@ private fun ForumThreadListV2(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "置顶帖子 (${sticky.size})",
+                        "${localizedUiText("置顶帖子")} (${sticky.size})",
                         Modifier.weight(1f),
                         fontWeight = FontWeight.SemiBold
                     )
@@ -867,7 +971,7 @@ private fun ForumPaginationV2(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             colors = forumPaginationButtonColors(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-        ) { Text(forumText(31532) + page + forumText(39029)) }
+        ) { Text(page.toString()) }
         Button(
             enabled = enabled && page < totalPages,
             onClick = { onGoToPage(page + 1) },
@@ -933,7 +1037,7 @@ private fun ForumThreadCardV2(thread: ForumThread, onClick: () -> Unit, onLongCl
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        thread.authorName.ifBlank { "匿名" },
+                        thread.authorName.ifBlank { localizedUiText("匿名") },
                         modifier = Modifier.weight(1f, fill = false),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.labelMedium,
@@ -976,19 +1080,19 @@ private fun ForumThreadCardV2(thread: ForumThread, onClick: () -> Unit, onLongCl
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "查看 ${thread.viewCount}",
+                    "${localizedUiText("查看")} ${thread.viewCount}",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.labelSmall
                 )
                 Spacer(Modifier.width(12.dp))
                 Text(
-                    "回复 ${thread.replyCount}",
+                    "${localizedUiText("回复")} ${thread.replyCount}",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.labelSmall
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
-                    if (thread.lastPoster.isBlank()) "暂无回复" else "最后回复 ${thread.lastPoster}",
+                    if (thread.lastPoster.isBlank()) localizedUiText("暂无回复") else "${localizedUiText("最后回复")} ${thread.lastPoster}",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,
@@ -1010,8 +1114,12 @@ private fun forumPaginationButtonColors() = ButtonDefaults.buttonColors(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NativeThreadPageV2(
+    editorResult: androidx.lifecycle.SavedStateHandle,
+    onOpenEditor: (String) -> Unit,
     threadId: String,
+    onOpenVerification: (String) -> Unit,
     targetPostId: String = "",
+    initialPage: Int = 0,
     forumName: String? = null,
     onBack: () -> Unit,
     onGoHome: () -> Unit,
@@ -1021,11 +1129,14 @@ fun NativeThreadPageV2(
     onOpenReader: (String) -> Unit = {},
     bottomNavBarVM: BottomNavBarVM,
     vm: ForumThreadVM = viewModel(
-        key = "NativeThreadPageV2-$threadId-$targetPostId",
-        factory = ForumThreadVM.factory(threadId, targetPostId)
+        key = "NativeThreadPageV2-$threadId-$targetPostId-$initialPage",
+        factory = ForumThreadVM.factory(threadId, targetPostId, initialPage)
     )
 ) {
     val state by vm.uiState.collectAsState()
+    LaunchedEffect(editorResult) {
+        if (editorResult.remove<Boolean>(EDITOR_SAVED) == true) vm.reloadEditedPage()
+    }
     val cookie by GlobalData.cookieFlow.collectAsState(initial = "")
     val enabled by ForumBlocklistManager.enabled.collectAsState()
     val blockedItems by ForumBlocklistManager.items.collectAsState()
@@ -1044,7 +1155,8 @@ fun NativeThreadPageV2(
     var ratingDialog by remember { mutableStateOf<ForumPost?>(null) }
     var commentDialog by remember { mutableStateOf<ForumPost?>(null) }
     var rateDialog by remember { mutableStateOf<ForumPost?>(null) }
-    var replyRequest by remember { mutableStateOf<ForumReplyRequest?>(null) }
+    var replyTargetKey by rememberSaveable(threadId) { mutableStateOf<String?>(null) }
+    var cachedQuotePost by remember { mutableStateOf<ForumPost?>(null) }
     var imagePreview by remember { mutableStateOf<ForumImagePreview?>(null) }
     val isLoggedIn = GlobalData.currentUid.isNotBlank()
     val forumId = state.thread?.forumId.orEmpty()
@@ -1064,36 +1176,70 @@ fun NativeThreadPageV2(
             post.copy(comments = comments, ratingSummary = ratingSummary)
         }
     }
-    val displayPosts = if (state.reverseOrder) posts.asReversed() else posts
-    var targetPostHandled by rememberSaveable(threadId, targetPostId) {
-        mutableStateOf(targetPostId.isBlank())
-    }
+    val displayPosts = posts
+    val postIds = displayPosts.map(ForumPost::id)
+    var displayedPage by rememberSaveable(threadId, targetPostId) { mutableStateOf(0) }
+    var historyRecorded by remember(threadId) { mutableStateOf(false) }
 
-    DisposableEffect(lifecycleOwner, state.verificationUrl) {
+    var waitingForVerification by rememberSaveable(threadId) { mutableStateOf(false) }
+    val verify = state.verificationUrl?.let { url ->
+        {
+            waitingForVerification = true
+            onOpenVerification(url)
+        }
+    }
+    // 新增观察者会立即收到当前生命周期事件。只有主动打开验证页后才允许重试一次。
+    DisposableEffect(lifecycleOwner, vm) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && state.verificationUrl != null) {
-                vm.refresh()
+            if (event == Lifecycle.Event.ON_RESUME && waitingForVerification) {
+                waitingForVerification = false
+                if (vm.uiState.value.verificationUrl != null) vm.retryFailedLoad()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(state.page, displayPosts.map(ForumPost::id), targetPostId) {
-        if (state.posts.isNotEmpty()) {
-            // 等待列表完成新页布局；首次带 pid 进入时定位该楼，之后正常翻页回到顶部。
+    LaunchedEffect(state.page, postIds, state.canSavePosition, state.isLoading) {
+        val thread = state.thread ?: return@LaunchedEffect
+        if (state.isLoading || state.posts.isEmpty()) return@LaunchedEffect
+        val page = state.page
+        if (displayedPage != page) {
+            // 从子页面返回时保留 LazyListState。只有首次打开时定位，手动翻页回到页首。
             withFrameNanos { }
-            val postIndex = if (!targetPostHandled) {
-                displayPosts.indexOfFirst { it.id == targetPostId }
-            } else {
-                -1
+            val target = if (displayedPage == 0) state.initialPostId else ""
+            listState.scrollToItem(threadPostIndex(displayPosts, target))
+            displayedPage = page
+        }
+        if (thread.subject.isBlank()) return@LaunchedEffect
+        val url = ForumActionUrls.thread(thread.id)
+        if (!historyRecorded) {
+            withContext(Dispatchers.IO) {
+                HistoryUtil.addOrUpdateHistory(url, thread.subject, thread.author.name, thread.forumName)
             }
-            if (postIndex >= 0) {
-                val summaryOffset = if (displayPosts.none(ForumPost::isOriginalPost) && state.thread != null) 1 else 0
-                listState.scrollToItem(postIndex + summaryOffset)
-                targetPostHandled = true
-            } else {
-                listState.scrollToItem(0)
+            historyRecorded = true
+        }
+        if (!state.canSavePosition || postIds.isEmpty() || state.error != null) return@LaunchedEffect
+
+        // 使用实际可见的楼层 key，跳过摘要、分页按钮和错误提示。
+        var visiblePostId: String? = null
+        try {
+            snapshotFlow {
+                val first = listState.firstVisibleItemIndex
+                val id = listState.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { item ->
+                    (item.key as? String)?.takeIf { item.index >= first && it in postIds }
+                }
+                id to listState.isScrollInProgress
+            }.collectLatest { (id, scrolling) ->
+                if (id == null) return@collectLatest
+                visiblePostId = id
+                if (scrolling) return@collectLatest
+                delay(600)
+                HistoryUtil.saveThreadPosition(url, page, id)
+            }
+        } finally {
+            visiblePostId?.let { id ->
+                withContext(NonCancellable) { HistoryUtil.saveThreadPosition(url, page, id) }
             }
         }
     }
@@ -1106,9 +1252,7 @@ fun NativeThreadPageV2(
     // 点击帖子图片：漫画帖直接唤起原生漫画阅读器，普通帖打开原生图片预览
     fun openPostImage(post: ForumPost, url: String) {
         val urls = buildList {
-            post.blocks.forEach { block ->
-                (block as? ForumPostBlock.Image)?.let { add(it.url) }
-            }
+            addAll(post.blocks.flattenedImages)
             post.attachments.filter { it.isImage }.forEach { add(it.url) }
         }.distinct()
         if (urls.isEmpty()) return
@@ -1154,10 +1298,8 @@ fun NativeThreadPageV2(
                 ?: "论坛",
             headerColor = componentColors.topBarContainer,
             contentColor = componentColors.topBarContent,
-            onBack = onBack        ) {
-            if (false) IconButton(onClick = { onOpenWeb(ForumActionUrls.search) }) {
-                Icon(Icons.Default.Search, "搜索论坛")
-            }
+            onBack = onBack
+        ) {
             val threadUrl = ForumActionUrls.thread(threadId)
             val favorites by FavoriteUtil.getFavoriteFlow().collectAsState(initial = emptyList())
             val threadFavoriteUrl = remember(threadUrl) { FavoriteUtil.normalizeUrl(threadUrl) }
@@ -1195,6 +1337,7 @@ fun NativeThreadPageV2(
                 )
             }
             IconButton(onClick = {
+                GlobalData.lastClipboardUrl = YamiboPostLinkUtil.extractPostUrl(threadUrl) ?: threadUrl
                 val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
                     as android.content.ClipboardManager
                 clipboard.setPrimaryClip(
@@ -1230,6 +1373,11 @@ fun NativeThreadPageV2(
             }
         }
         val refreshingWithContent = state.isLoading && state.posts.isNotEmpty()
+        if (state.error != null && state.posts.isNotEmpty()) {
+            TextButton(onClick = verify ?: vm::retryFailedLoad, modifier = Modifier.fillMaxWidth()) {
+                Text(if (verify != null) "在浏览器中验证，返回后重试" else "${state.error}，点击重试")
+            }
+        }
         PullToRefreshBox(
             isRefreshing = refreshingWithContent,
             onRefresh = vm::refresh,
@@ -1247,10 +1395,8 @@ fun NativeThreadPageV2(
                 state.isLoading && state.posts.isEmpty() -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                 state.error != null && state.posts.isEmpty() -> ForumErrorV2(
                     message = state.error.orEmpty(),
-                    onRetry = vm::refresh,
-                    onVerify = state.verificationUrl?.let { url ->
-                        { onOpenWeb(url) }
-                    }
+                    onRetry = vm::retryFailedLoad,
+                    onVerify = verify
                 )
                 else -> ThreadBodyV2(
                     state,
@@ -1275,19 +1421,22 @@ fun NativeThreadPageV2(
                         else YamiboToast.show(message = "请先登录后再使用评分功能")
                     },
                     { post ->
-                        if (isLoggedIn) replyRequest = ForumReplyRequest(post)
-                        else YamiboToast.show(message = "请先登录后再使用回复功能")
+                        if (isLoggedIn) {
+                            cachedQuotePost = post
+                            replyTargetKey = post?.id.orEmpty()
+                        } else YamiboToast.show(message = "请先登录后再使用回复功能")
                     },
                     { post ->
                         val fid = state.thread?.forumId.orEmpty()
                         if (fid.isBlank()) {
                             YamiboToast.show(message = "板块信息缺失，请刷新页面")
                         } else {
-                            onOpenWeb(ForumActionUrls.edit(post.threadId, fid, post.id))
+                            onOpenEditor(ForumActionUrls.edit(post.threadId, fid, post.id))
                         }
                     },
                     { post ->
                         val threadUrl = ForumActionUrls.thread(post.threadId)
+                        GlobalData.lastClipboardUrl = YamiboPostLinkUtil.extractPostUrl(threadUrl) ?: threadUrl
                         val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
                             as android.content.ClipboardManager
                         clipboard.setPrimaryClip(
@@ -1319,13 +1468,15 @@ fun NativeThreadPageV2(
         Surface(Modifier.fillMaxWidth(), shadowElevation = 4.dp) {
             Button(
                 onClick = {
-                    if (isLoggedIn) replyRequest = ForumReplyRequest(null)
-                    else YamiboToast.show(message = "请先登录后再使用回复功能")
+                    if (isLoggedIn) {
+                        cachedQuotePost = null
+                        replyTargetKey = ""
+                    } else YamiboToast.show(message = "请先登录后再使用回复功能")
                 },
                 enabled = forumId.isNotBlank() && state.thread?.isClosed != true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                 shape = RoundedCornerShape(12.dp)
-            ) { Text(if (state.thread?.isClosed == true) "主题已关闭" else "回复主题") }
+            ) { Text(localizedUiText(if (state.thread?.isClosed == true) "主题已关闭" else "回复主题")) }
         }
     }
     blockTarget?.let { NativeBlockMenuV2(it) { blockTarget = null } }
@@ -1359,13 +1510,29 @@ fun NativeThreadPageV2(
             }
         )
     }
-    replyRequest?.let { request ->
+    replyTargetKey?.let { key ->
+        val quotePost = key.takeIf(String::isNotBlank)?.let { targetId ->
+            state.posts.firstOrNull { it.id == targetId }
+                ?: cachedQuotePost?.takeIf { it.id == targetId }
+        }
+        val quoteId = quotePost?.id ?: key.takeIf(String::isNotBlank)
+        var sending by remember(key) { mutableStateOf(false) }
         ForumReplyDialog(
-            quotePost = request.quotePost,
-            onDismiss = { replyRequest = null },
+            quotePost = quotePost,
+            draftKey = "$threadId:${quoteId.orEmpty()}",
+            initialText = vm.getReplyDraft(quoteId),
+            onTextChange = { vm.updateReplyDraft(quoteId, it) },
+            onDiscard = { vm.clearReplyDraft(quoteId) },
+            busy = sending,
+            onDismiss = { replyTargetKey = null },
             onSubmit = { message ->
-                vm.submitReply(message, request.quotePost) { result ->
-                    YamiboToast.show(message = result)
+                if (!sending) {
+                    sending = true
+                    vm.submitReply(message, quotePost) { success, result ->
+                        sending = false
+                        if (success) replyTargetKey = null
+                        YamiboToast.show(message = result)
+                    }
                 }
             }
         )
@@ -1373,6 +1540,13 @@ fun NativeThreadPageV2(
     imagePreview?.let { preview ->
         ForumImagePreviewDialog(preview, cookie) { imagePreview = null }
     }
+}
+
+internal fun threadPostIndex(posts: List<ForumPost>, postId: String): Int {
+    if (postId.isBlank()) return 0
+    val index = posts.indexOfFirst { it.id == postId }
+    if (index < 0) return 0
+    return if (posts.any(ForumPost::isOriginalPost)) index else index + 1
 }
 
 @Composable
@@ -1443,7 +1617,6 @@ private fun ThreadBodyV2(
                 )
             }
         }
-        state.error?.let { item("thread-page-error") { InlineErrorV2(it) } }
     }
 }
 
@@ -1469,13 +1642,13 @@ private fun ThreadSummaryV2(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "查看 ${thread.viewCount} · 回复 ${thread.replyCount}",
+                text = "${localizedUiText("查看")} ${thread.viewCount} · ${localizedUiText("回复")} ${thread.replyCount}",
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.labelSmall
             )
             if (thread.lastPoster.isNotBlank()) {
                 Text(
-                    text = "最后回复 ${thread.lastPoster}",
+                    text = "${localizedUiText("最后回复")} ${thread.lastPoster}",
                     modifier = Modifier.weight(1f),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.labelSmall,
@@ -1531,19 +1704,23 @@ private fun ForumPostCardV2(
                     AuthorAvatarV2(post.author.name, post.author.avatarUrl, 40)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(post.author.name, fontWeight = FontWeight.SemiBold)
+                        val authorId = post.author.id.orEmpty()
+                        Text(post.author.name, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clickable(enabled = authorId.toLongOrNull()?.let { it > 0 } == true) {
+                                onOpenLink(ForumActionUrls.userSpace(authorId, "profile"))
+                            })
                         Text(post.createdAt, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                     }
-                    if (post.author.id == GlobalData.currentUid) {
+                    if (GlobalData.currentUid.isNotBlank() && post.author.id == GlobalData.currentUid) {
                         SmallActionText("编辑", onEdit)
                     }
-                    SmallTagV2(if (post.isOriginalPost) "楼主" else "${post.floor} 楼")
+                    SmallTagV2(if (post.isOriginalPost) "楼主" else "${post.floor} ${localizedUiText("楼")}")
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Column(
                     Modifier.fillMaxWidth().padding(vertical = 6.dp)
                 ) {
-                    ForumPostContentV2(post, cookie, onOpenLink, onOpenImage)
+                    ForumPostContentV2(post, cookie, onOpenLink, onOpenImage, onReply)
                 }
                 post.poll?.let { poll ->
                     Spacer(Modifier.height(6.dp))
@@ -1567,7 +1744,7 @@ private fun ForumPostCardV2(
                 ) {
                     post.editedAt?.let { editedAt ->
                         Text(
-                            text = "修改于 $editedAt",
+                            text = "${localizedUiText("修改于")} $editedAt",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.labelSmall
                         )
@@ -1595,7 +1772,7 @@ private fun PollOptionIndicator(selected: Boolean, multiple: Boolean) {
                 shape = shape
             )
             .then(
-                if (!selected) Modifier.border(2.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                if (!selected) Modifier.border(1.8.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f), shape)
                 else Modifier
             ),
         contentAlignment = Alignment.Center
@@ -1650,6 +1827,17 @@ private fun PollOptionRow(
                     PollOptionIndicator(selected = selected, multiple = multiple)
                     Spacer(Modifier.width(10.dp))
                 }
+                if (!option.imageUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = option.imageUrl,
+                        contentDescription = option.text,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                    )
+                    Spacer(Modifier.width(10.dp))
+                }
                 Text(
                     text = option.text,
                     modifier = Modifier.weight(1f),
@@ -1663,7 +1851,7 @@ private fun PollOptionRow(
                         percent.toString()
                     }
                     Text(
-                        text = percentText + "% (" + (option.voteCount ?: 0) + "票)",
+                        text = percentText + "% (" + (option.voteCount ?: 0) + localizedUiText("票") + ")",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.labelSmall
                     )
@@ -1712,7 +1900,7 @@ private fun ForumPollV2(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "投票",
+                    text = localizedUiText("投票"),
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 15.sp,
                     color = MaterialTheme.colorScheme.onSurface
@@ -1728,7 +1916,7 @@ private fun ForumPollV2(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 poll.participantCount?.let { count ->
                     Text(
-                        text = "共有 " + count + " 人参与",
+                        text = "${localizedUiText("共有")} $count ${localizedUiText("人参与")}",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.labelSmall
                     )
@@ -1757,8 +1945,11 @@ private fun ForumPollV2(
                             selectedOptionIds = if (poll.isMultipleChoice) {
                                 if (selectedOptionIds.contains(id)) {
                                     selectedOptionIds - id
-                                } else {
+                                } else if (selectedOptionIds.size < poll.maxChoices.coerceAtLeast(1)) {
                                     selectedOptionIds + id
+                                } else {
+                                    YamiboToast.show(message = "最多可选 ${poll.maxChoices} 项")
+                                    selectedOptionIds
                                 }
                             } else {
                                 setOf(id)
@@ -1774,11 +1965,11 @@ private fun ForumPollV2(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text("提交投票")
+                    Text(localizedUiText("提交投票"))
                 }
             } else if (!showVoteStats) {
                 Text(
-                    text = "投票后显示结果",
+                    text = localizedUiText("投票后显示结果"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.labelSmall
                 )
@@ -1876,7 +2067,7 @@ private fun ForumPostRatingV2(
                 }
 if (summary.ratings.size > 5) {
                     Text(
-                        text = "查看全部评分",
+                        text = localizedUiText("查看全部评分"),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onOpenRatings(summary) }
@@ -1920,7 +2111,7 @@ private fun ForumCommentsV2(comments: List<ForumComment>) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "点评（${comments.size}）",
+                    text = "${localizedUiText("点评")}（${comments.size}）",
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.weight(1f))
@@ -2017,26 +2208,15 @@ private fun ForumPostContentV2(
     post: ForumPost,
     cookie: String,
     onOpenLink: (String) -> Unit,
-    onOpenImage: (String) -> Unit
+    onOpenImage: (String) -> Unit,
+    onReply: () -> Unit = {}
 ) {
     if (post.blocks.isEmpty() && post.attachments.isEmpty()) {
         Text("该楼层没有可显示的内容", color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
-    post.blocks.forEachIndexed { index, block ->
-        val previous = post.blocks.getOrNull(index - 1)
-        if (previous != null &&
-            ((previous is ForumPostBlock.Text && block is ForumPostBlock.Image) ||
-                (previous is ForumPostBlock.Image && block is ForumPostBlock.Text))
-        ) {
-            Spacer(Modifier.height(12.dp))
-        }
-        when (block) {
-            is ForumPostBlock.Text -> ForumPostTextV2(block, onOpenLink)
-            is ForumPostBlock.Image -> ForumPostImageV2(block.url, block.description, cookie, onOpenImage)
-        }
-    }
-    val inlineImages = post.blocks.filterIsInstance<ForumPostBlock.Image>().mapTo(hashSetOf(), ForumPostBlock.Image::url)
+    ForumPostBlocksV2(post.blocks, cookie, onOpenLink, onOpenImage, onReply)
+    val inlineImages = post.blocks.flattenedImages.toHashSet()
     if (post.blocks.isNotEmpty() && post.attachments.isNotEmpty()) {
         Spacer(Modifier.height(12.dp))
     }
@@ -2045,6 +2225,166 @@ private fun ForumPostContentV2(
             ForumPostImageV2(attachment.url, attachment.filename, cookie, onOpenImage)
         } else if (!attachment.isImage) {
             ForumAttachmentRowV2(attachment, onOpenLink)
+        }
+    }
+}
+
+@Composable
+private fun ForumPostBlocksV2(
+    blocks: List<ForumPostBlock>,
+    cookie: String,
+    onOpenLink: (String) -> Unit,
+    onOpenImage: (String) -> Unit,
+    onReply: () -> Unit
+) {
+    blocks.forEachIndexed { index, block ->
+        val previous = blocks.getOrNull(index - 1)
+        if (previous != null && (previous !is ForumPostBlock.Text || block !is ForumPostBlock.Text)) {
+            Spacer(Modifier.height(10.dp))
+        }
+        when (block) {
+            is ForumPostBlock.Text -> ForumPostTextV2(block, cookie, onOpenLink)
+            is ForumPostBlock.Image -> ForumPostImageV2(block.url, block.description, cookie, onOpenImage)
+            is ForumPostBlock.Quote -> ForumPostQuoteV2(block.text)
+            is ForumPostBlock.Code -> ForumPostCodeV2(block.text)
+            is ForumPostBlock.Collapse -> ForumPostCollapseV2(block, cookie, onOpenLink, onOpenImage, onReply)
+            is ForumPostBlock.Locked -> ForumPostLockedV2(block.text, onReply)
+            is ForumPostBlock.Notice -> ForumPostNoticeV2(block.text)
+            is ForumPostBlock.Media -> ForumPostMediaV2(block.url, onOpenLink)
+        }
+    }
+}
+
+@Composable
+private fun ForumPostQuoteV2(text: String) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+            lineHeight = 22.sp
+        )
+    }
+}
+
+@Composable
+private fun ForumPostCodeV2(text: String) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+            lineHeight = 20.sp
+        )
+    }
+}
+
+@Composable
+private fun ForumPostCollapseV2(
+    block: ForumPostBlock.Collapse,
+    cookie: String,
+    onOpenLink: (String) -> Unit,
+    onOpenImage: (String) -> Unit,
+    onReply: () -> Unit
+) {
+    var expanded by rememberSaveable(block.title) { mutableStateOf(false) }
+    Surface(
+        modifier = Modifier.fillMaxWidth().animateContentSize(),
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = block.title,
+                    modifier = Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Icon(
+                    imageVector = if (expanded) Icons.Default.ExpandMore else Icons.Default.ChevronRight,
+                    contentDescription = if (expanded) "收起" else "展开",
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+            if (expanded && block.blocks.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                ForumPostBlocksV2(block.blocks, cookie, onOpenLink, onOpenImage, onReply)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ForumPostLockedV2(text: String, onReply: () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onReply),
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            style = MaterialTheme.typography.bodyMedium
+        )
+    }
+}
+
+@Composable
+private fun ForumPostNoticeV2(text: String) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall
+        )
+    }
+}
+
+@Composable
+private fun ForumPostMediaV2(url: String, onOpenLink: (String) -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().clickable { onOpenLink(url) },
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Default.AttachFile, null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "媒体内容：$url",
+                modifier = Modifier.weight(1f),
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -2176,9 +2516,21 @@ private fun BlockActionRowV2(
 
 @Composable
 private fun AuthorAvatarV2(name: String, avatarUrl: String?, size: Int) {
+    val context = LocalContext.current
+    val sizePx = with(LocalDensity.current) { size.dp.roundToPx() }
+    val request = remember(context, avatarUrl, sizePx) {
+        avatarUrl?.takeIf(String::isNotBlank)?.let { url ->
+            ImageRequest.Builder(context)
+                .data(url)
+                .size(sizePx, sizePx)
+                .precision(Precision.INEXACT)
+                .crossfade(false)
+                .build()
+        }
+    }
     Surface(Modifier.size(size.dp), CircleShape, MaterialTheme.colorScheme.surfaceVariant) {
-        if (!avatarUrl.isNullOrBlank()) AsyncImage(
-            model = avatarUrl,
+        if (request != null) AsyncImage(
+            model = request,
             contentDescription = name,
             contentScale = ContentScale.Crop,
             modifier = Modifier.clip(CircleShape)
@@ -2196,7 +2548,7 @@ private fun SmallTagV2(text: String) {
             contentAlignment = Alignment.Center
         ) {
             Text(
-                LanguageModeUtil.displayText(text),
+                localizedUiText(text),
                 style = MaterialTheme.typography.labelSmall,
                 textAlign = TextAlign.Center,
                 lineHeight = 14.sp
@@ -2208,7 +2560,7 @@ private fun SmallTagV2(text: String) {
 @Composable
 private fun SmallActionText(text: String, onClick: () -> Unit) {
     Text(
-        LanguageModeUtil.displayText(text),
+        localizedUiText(text),
         modifier = Modifier.clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 4.dp),
         style = MaterialTheme.typography.labelSmall,
@@ -2219,7 +2571,7 @@ private fun SmallActionText(text: String, onClick: () -> Unit) {
 @Composable
 private fun EmptyForumMessageV2(message: String) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(LanguageModeUtil.displayText(message), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        Text(localizedUiText(message), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 }
 
@@ -2232,7 +2584,7 @@ private fun LoadingMoreV2() {
 
 @Composable
 private fun InlineErrorV2(message: String) {
-    Text(LanguageModeUtil.displayText(message), Modifier.fillMaxWidth().padding(14.dp), color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+    Text(localizedUiText(message), Modifier.fillMaxWidth().padding(14.dp), color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
 }
 
 @Composable
@@ -2245,28 +2597,108 @@ private fun ForumErrorV2(
         title = "论坛暂时无法打开",
         message = message,
         onRetry = onVerify ?: onRetry,
-        buttonText = if (onVerify == null) "刷新页面" else "打开网页验证"
+        buttonText = if (onVerify == null) "刷新页面" else "在浏览器中验证"
     )
 }
 
-@Suppress("DEPRECATION")
 @Composable
-private fun ForumPostTextV2(block: ForumPostBlock.Text, onOpenLink: (String) -> Unit) {
+private fun ForumPostTextV2(
+    block: ForumPostBlock.Text,
+    cookie: String,
+    onOpenLink: (String) -> Unit
+) {
+    val context = LocalContext.current
     val linkColor = MaterialTheme.colorScheme.primary
-    val annotated = remember(block, linkColor) { buildAnnotatedString {
-        block.parts.forEach { part ->
-            if (part.url == null) append(part.text) else {
-                pushStringAnnotation("URL", part.url)
-                pushStyle(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline))
-                append(part.text)
-                pop(); pop()
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val surfaceLum = surfaceColor.luminance()
+    val accountScope = remember(GlobalData.sessionGeneration, GlobalData.currentUid, cookie) {
+        ForumImageSessionPolicy.accountCacheScope(
+            uid = GlobalData.currentUid,
+            sessionGeneration = GlobalData.sessionGeneration,
+            cookie = cookie
+        )
+    }
+    val inlineContent = remember(block, cookie, accountScope) {
+        val map = linkedMapOf<String, InlineTextContent>()
+        block.parts.forEachIndexed { index, part ->
+            val smiley = part.smileyUrl ?: return@forEachIndexed
+            val id = "smiley_$index"
+            map[id] = InlineTextContent(
+                Placeholder(width = 20.sp, height = 20.sp, placeholderVerticalAlign = PlaceholderVerticalAlign.Center)
+            ) {
+                AsyncImage(
+                    model = ForumImageSessionPolicy.applyImageRequestPolicy(
+                        builder = ImageRequest.Builder(context)
+                            .data(smiley)
+                            .addHeader("User-Agent", RequestConfig.UA),
+                        url = smiley,
+                        cookie = cookie,
+                        accountScope = accountScope
+                    ).build(),
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
         }
-    } }
-    ClickableText(
+        map
+    }
+    val annotated = remember(block, linkColor, surfaceLum) {
+        buildAnnotatedString {
+            block.parts.forEachIndexed { index, part ->
+                if (part.smileyUrl != null) {
+                    appendInlineContent("smiley_$index", part.text)
+                } else {
+                    val safeColor = part.color?.let { rgb ->
+                        val candidate = Color(0xFF000000L or rgb.toLong())
+                        val l1 = maxOf(candidate.luminance(), surfaceLum) + 0.05f
+                        val l2 = minOf(candidate.luminance(), surfaceLum) + 0.05f
+                        if (l1 / l2 >= 3.0f) candidate else null
+                    }
+                    val decoration = when {
+                        part.url != null && part.strike ->
+                            TextDecoration.combine(listOf(TextDecoration.Underline, TextDecoration.LineThrough))
+                        part.url != null -> TextDecoration.Underline
+                        part.strike -> TextDecoration.LineThrough
+                        else -> null
+                    }
+                    val hasStyle = part.url != null || part.bold || part.italic || decoration != null || safeColor != null
+                    if (part.url != null) pushStringAnnotation("URL", part.url)
+                    if (hasStyle) {
+                        pushStyle(
+                            SpanStyle(
+                                color = when {
+                                    part.url != null -> linkColor
+                                    safeColor != null -> safeColor
+                                    else -> Color.Unspecified
+                                },
+                                fontWeight = if (part.bold) FontWeight.Bold else null,
+                                fontStyle = if (part.italic) FontStyle.Italic else null,
+                                textDecoration = decoration
+                            )
+                        )
+                    }
+                    append(part.text)
+                    if (hasStyle) pop()
+                    if (part.url != null) pop()
+                }
+            }
+        }
+    }
+    var layoutResult by remember(annotated) { mutableStateOf<TextLayoutResult?>(null) }
+    val hasLinks = remember(block) { block.parts.any { it.url != null } }
+    Text(
         text = annotated,
+        inlineContent = inlineContent,
         style = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface, lineHeight = 25.sp),
-        onClick = { offset -> annotated.getStringAnnotations("URL", offset, offset).firstOrNull()?.item?.let(onOpenLink) }
+        onTextLayout = { layoutResult = it },
+        modifier = if (hasLinks) {
+            Modifier.pointerInput(annotated) {
+                detectTapGestures { offset ->
+                    val position = layoutResult?.getOffsetForPosition(offset) ?: return@detectTapGestures
+                    annotated.getStringAnnotations("URL", position, position).firstOrNull()?.item?.let(onOpenLink)
+                }
+            }
+        } else Modifier
     )
 }
 
@@ -2278,11 +2710,22 @@ private fun ForumPostImageV2(
     onOpenImage: (String) -> Unit
 ) {
     val context = LocalContext.current
-    val request = remember(context, url, cookie) {
-        ImageRequest.Builder(context).data(url).crossfade(true)
-            .addHeader("User-Agent", RequestConfig.UA)
-            .apply { if (cookie.isNotBlank()) addHeader("Cookie", cookie) }
-            .bitmapConfig(Bitmap.Config.RGB_565).build()
+    val accountScope = remember(GlobalData.sessionGeneration, GlobalData.currentUid, cookie) {
+        ForumImageSessionPolicy.accountCacheScope(
+            uid = GlobalData.currentUid,
+            sessionGeneration = GlobalData.sessionGeneration,
+            cookie = cookie
+        )
+    }
+    val request = remember(context, url, cookie, accountScope) {
+        ForumImageSessionPolicy.applyImageRequestPolicy(
+            builder = ImageRequest.Builder(context).data(url).crossfade(true)
+                .addHeader("User-Agent", RequestConfig.UA)
+                .bitmapConfig(Bitmap.Config.RGB_565),
+            url = url,
+            cookie = cookie,
+            accountScope = accountScope
+        ).build()
     }
     Surface(
         Modifier.fillMaxWidth(),
@@ -2352,7 +2795,7 @@ private fun ForumRatingsDialog(
                     }
                     // 完整评分接口的部分模板不返回理由，使用帖子预览中已有的理由补齐；
                     // 完整接口有值时优先保留服务端返回值。
-                    ratings = visibleRatings.map { rating ->
+                    val merged = visibleRatings.map { rating ->
                         if (rating.reason.isNotBlank()) {
                             rating
                         } else {
@@ -2364,6 +2807,7 @@ private fun ForumRatingsDialog(
                             )
                         }
                     }
+                    ratings = merged.ifEmpty { summary.ratings }
                 }
                 .onFailure { loadError = it.message ?: "评分明细加载失败" }
         }
@@ -2385,7 +2829,7 @@ private fun ForumRatingsDialog(
         shape = RoundedCornerShape(20.dp),
         title = {
             Text(
-                text = "查看全部评分",
+                text = localizedUiText("查看全部评分"),
                 modifier = Modifier.fillMaxWidth(),
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.titleLarge,
@@ -2406,19 +2850,19 @@ private fun ForumRatingsDialog(
                         .padding(horizontal = 10.dp, vertical = 8.dp)
                 ) {
                     Text(
-                        text = "评分",
+                        text = localizedUiText("评分"),
                         modifier = Modifier.weight(1f),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.labelMedium
                     )
                     Text(
-                        text = "用户名",
+                        text = localizedUiText("用户名"),
                         modifier = Modifier.weight(1.2f),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.labelMedium
                     )
                     Text(
-                        text = "时间",
+                        text = localizedUiText("时间"),
                         modifier = Modifier.weight(1.25f),
                         textAlign = TextAlign.End,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2437,7 +2881,7 @@ private fun ForumRatingsDialog(
                     }
                     displayRatings.isEmpty() -> {
                         Text(
-                            text = loadError ?: "暂无评分明细",
+                            text = localizedUiText(loadError ?: "暂无评分明细"),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 24.dp),
@@ -2462,7 +2906,7 @@ private fun ForumRatingsDialog(
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                                 Text(
-                                    text = rating.userName.ifBlank { "未知用户" },
+                                    text = rating.userName.ifBlank { localizedUiText("未知用户") },
                                     modifier = Modifier.weight(1.2f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -2507,7 +2951,7 @@ private fun ForumRatingsDialog(
                         ) {
                             Text(
                                 text = if (summary.scoreText.isNotBlank()) {
-                                    "总计: " + summary.scoreText
+                                    localizedUiText("总计") + ": " + summary.scoreText
                                 } else {
                                     summary.participantText
                                 },
@@ -2530,7 +2974,7 @@ private fun ForumRatingsDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
+            TextButton(onClick = onDismiss) { Text(localizedUiText("关闭")) }
         }
     )
 }
@@ -2542,7 +2986,7 @@ private fun ForumCommentDialog(
     onSubmit: (String) -> Unit
 ) {
     YamiboTextEditorDialog(
-        title = "点评 #" + post.floor + " 楼",
+        title = "点评 · " + post.floor + " 楼",
         subtitle = "点评内容会显示在该楼层下方",
         placeholder = "请输入点评内容",
         confirmLabel = "发表点评",
@@ -2563,14 +3007,12 @@ private val MANGA_FORUM_IDS = setOf("30", "37")
 /** Discuz 回复最短字数（与论坛 minpostsize 默认一致）。 */
 private const val MIN_REPLY_CHARS = 21
 
-/** 回复请求：quotePost 为 null 表示直接回复主题，非 null 表示引用该楼回复 */
-private data class ForumReplyRequest(val quotePost: ForumPost?)
-
 /** 原生图片预览参数 */
-private data class ForumImagePreview(
+internal data class ForumImagePreview(
     val urls: List<String>,
     val index: Int,
-    val title: String
+    val title: String,
+    val fallbackUrls: List<String> = emptyList()
 )
 
 @Composable
@@ -2583,154 +3025,150 @@ private fun ForumRateDialog(
     var popout by remember { mutableStateOf<ForumRatePopout?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var selectedScore by remember { mutableStateOf<Int?>(null) }
-    var reason by remember { mutableStateOf("") }
-
-    LaunchedEffect(post.id) {
+    var reloadKey by remember { mutableStateOf(0) }
+    LaunchedEffect(post.id, reloadKey) {
+        popout = null
+        loadError = null
         loadPopout { result ->
             result
-                .onSuccess { popout = it }
+                .onSuccess { loaded ->
+                    popout = loaded
+                    val list = loaded.availableScores.sortedBy { it.score }
+                    if (selectedScore == null || list.none { it.score == selectedScore }) {
+                        selectedScore = list.firstOrNull { it.score > 0 }?.score ?: list.firstOrNull()?.score
+                    }
+                }
                 .onFailure { loadError = it.message ?: "评分信息加载失败" }
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        YamiboDialogSurface(
-            modifier = Modifier
-                .widthIn(max = 380.dp)
-                .fillMaxWidth(0.82f)
-        ) {
-            Column(
-                modifier = Modifier.padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = "评分 #${post.floor} 楼",
+    val scores = remember(popout) { popout?.availableScores.orEmpty().sortedBy { it.score } }
+    var selectedReason by remember(post.id) { mutableStateOf("") }
+    YamiboTextEditorDialog(
+        title = "${localizedUiText("评分")} · ${post.floor} ${localizedUiText("楼")}",
+        placeholder = localizedUiText("评分理由（可选）"),
+        confirmLabel = localizedUiText("提交评分"),
+        minimumLength = 0,
+        minLines = 2,
+        maxLines = 4,
+        inputVisible = scores.isNotEmpty(),
+        confirmEnabled = selectedScore != null,
+        onDismiss = onDismiss,
+        onConfirm = { reason ->
+            selectedScore?.let { score ->
+                onSubmit(score, reason, popout?.formHash)
+                onDismiss()
+            }
+        },
+        beforeInput = { setReason ->
+            when {
+                loadError != null -> Row(
                     modifier = Modifier.fillMaxWidth(),
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                when {
-                    popout != null -> {
-                        val scores = remember(popout) {
-                            popout?.availableScores.orEmpty().sortedBy { it.score }
-                        }
-                        if (scores.isNotEmpty()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                scores.forEach { option ->
-                                    FilterChip(
-                                        selected = selectedScore == option.score,
-                                        onClick = {
-                                            selectedScore = if (selectedScore == option.score) null else option.score
-                                        },
-                                        label = { Text(option.label) }
-                                    )
-                                }
-                            }
-                        }
-                        val defaultReasons = popout?.defaultReasons.orEmpty()
-                        if (defaultReasons.isNotEmpty()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                defaultReasons.forEach { item ->
-                                    AssistChip(
-                                        onClick = { reason = item },
-                                        label = { Text(item) },
-                                        modifier = Modifier.height(32.dp)
-                                    )
-                                }
-                            }
-                        }
-                        TextField(
-                            value = reason,
-                            onValueChange = { reason = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text("评分理由（可选）") },
-                            minLines = 2,
-                            maxLines = 4
-                        )
-                    }
-                    loadError != null -> {
-                        Text(
-                            text = loadError.orEmpty(),
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-                    else -> {
-                        Box(
-                            Modifier.fillMaxWidth().height(80.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.dp)
-                        }
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = loadError.orEmpty(),
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { reloadKey++ }) {
+                        Text(localizedUiText("重新加载"))
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(onClick = onDismiss) { Text("取消") }
-                    Spacer(Modifier.width(8.dp))
-                    TextButton(
-                        onClick = {
-                            val score = selectedScore ?: return@TextButton
-                            onSubmit(score, reason, popout?.formHash)
-                            onDismiss()
-                        },
-                        enabled = popout != null && selectedScore != null
-                    ) { Text("提交评分") }
+                popout == null -> Box(Modifier.fillMaxWidth().height(72.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+                scores.isEmpty() -> Text(
+                    text = localizedUiText("今日评分额度已用完或暂无可用分值"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                else -> {
+                    RatingPickerRow(
+                        title = "评分分值",
+                        selectedLabel = scores.firstOrNull { it.score == selectedScore }?.label ?: localizedUiText("请选择"),
+                        options = scores.map { it.label },
+                        selectedIndex = scores.indexOfFirst { it.score == selectedScore },
+                        onSelect = { index -> selectedScore = scores[index].score }
+                    )
+                    val reasons = popout?.defaultReasons.orEmpty()
+                    if (reasons.isNotEmpty()) {
+                        RatingPickerRow(
+                            title = "预设理由",
+                            selectedLabel = selectedReason.ifBlank { localizedUiText("选择理由") },
+                            options = reasons,
+                            selectedIndex = reasons.indexOf(selectedReason),
+                            onSelect = { index ->
+                                selectedReason = reasons[index]
+                                setReason(reasons[index])
+                            }
+                        )
+                    }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun ForumReplyDialog(
-    quotePost: ForumPost?,
-    onDismiss: () -> Unit,
-    onSubmit: (String) -> Unit
-) {
-    YamiboTextEditorDialog(
-        title = if (quotePost == null) {
-            "回复主题"
-        } else {
-            "回复 #" + quotePost.floor + " 楼"
-        },
-        subtitle = if (quotePost == null) {
-            null
-        } else {
-            "将以引用该楼层的形式发表回复"
-        },
-        placeholder = "请输入回复内容",
-        confirmLabel = "发表回复",
-        minimumLength = MIN_REPLY_CHARS,
-        minLines = 5,
-        maxLines = 12,
-        showForumSmilies = true,
-        onDismiss = onDismiss,
-        onConfirm = { message ->
-            onSubmit(message)
-            onDismiss()
         }
     )
 }
 
 @Composable
-private fun ForumImagePreviewDialog(
+private fun RatingPickerRow(
+    title: String,
+    selectedLabel: String,
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit
+) {
+    YamiboChoiceRow(
+        title = title,
+        selectedLabel = selectedLabel,
+        options = options,
+        selectedIndex = selectedIndex,
+        onSelect = onSelect
+    )
+}
+@Composable
+private fun ForumReplyDialog(
+    quotePost: ForumPost?,
+    draftKey: String,
+    initialText: String,
+    onTextChange: (String) -> Unit,
+    onDiscard: () -> Unit,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onSubmit: (String) -> Unit
+) {
+    val quoteSubtitle = quotePost?.let { post ->
+        val authorName = post.author.name.trim()
+        if (authorName.isNotEmpty()) {
+            "引用 #${post.floor} 楼 · $authorName"
+        } else {
+            "将以引用该楼层的形式发表回复"
+        }
+    }
+    YamiboTextEditorDialog(
+        title = if (quotePost == null) {
+            localizedUiText("回复主题")
+        } else {
+            localizedUiText("回复") + " #" + quotePost.floor + " " + localizedUiText("楼")
+        },
+        draftKey = draftKey,
+        initialText = initialText,
+        onTextChange = onTextChange,
+        onDiscard = onDiscard,
+        subtitle = quoteSubtitle,
+        placeholder = localizedUiText("请输入回复内容"),
+        confirmLabel = localizedUiText("发表回复"),
+        busy = busy,
+        minimumLength = if (quotePost == null) MIN_REPLY_CHARS else 1,
+        minLines = 5,
+        maxLines = 12,
+        showForumSmilies = true,
+        onDismiss = onDismiss,
+        onConfirm = onSubmit
+    )
+}
+
+@Composable
+internal fun ForumImagePreviewDialog(
     preview: ForumImagePreview,
     cookie: String,
     onDismiss: () -> Unit
@@ -2756,6 +3194,7 @@ private fun ForumImagePreviewDialog(
             ) { page ->
                 ZoomableForumImage(
                     url = preview.urls[page],
+                    fallbackUrl = preview.fallbackUrls.getOrElse(page) { "" },
                     cookie = cookie,
                     onTap = { showChrome = !showChrome }
                 )
@@ -2831,6 +3270,7 @@ private fun ForumImagePreviewDialog(
 @Composable
 private fun ZoomableForumImage(
     url: String,
+    fallbackUrl: String = "",
     cookie: String,
     onTap: () -> Unit
 ) {
@@ -2838,6 +3278,9 @@ private fun ZoomableForumImage(
     var scale by remember { mutableFloatStateOf(1f) }
     var offsetX by remember { mutableFloatStateOf(0f) }
     var offsetY by remember { mutableFloatStateOf(0f) }
+    var useFallback by remember(url, fallbackUrl) { mutableStateOf(false) }
+    var retryNonce by remember(url, fallbackUrl) { mutableIntStateOf(0) }
+    val activeUrl = if (useFallback && fallbackUrl.isNotBlank()) fallbackUrl else url
     val transformState = rememberTransformableState { zoomChange, panChange, _ ->
         val newScale = (scale * zoomChange).coerceIn(1f, 6f)
         if (newScale > 1f) {
@@ -2849,11 +3292,22 @@ private fun ZoomableForumImage(
         }
         scale = newScale
     }
-    val request = remember(context, url, cookie) {
-        ImageRequest.Builder(context).data(url).crossfade(true)
-            .addHeader("User-Agent", RequestConfig.UA)
-            .apply { if (cookie.isNotBlank()) addHeader("Cookie", cookie) }
-            .build()
+    val accountScope = remember(GlobalData.sessionGeneration, GlobalData.currentUid, cookie) {
+        ForumImageSessionPolicy.accountCacheScope(
+            uid = GlobalData.currentUid,
+            sessionGeneration = GlobalData.sessionGeneration,
+            cookie = cookie
+        )
+    }
+    val request = remember(context, activeUrl, cookie, accountScope, retryNonce) {
+        ForumImageSessionPolicy.applyImageRequestPolicy(
+            builder = ImageRequest.Builder(context).data(activeUrl).crossfade(true)
+                .addHeader("User-Agent", RequestConfig.UA),
+            url = activeUrl,
+            cookie = cookie,
+            accountScope = accountScope,
+            forceNetworkRefresh = retryNonce > 0
+        ).build()
     }
     Box(
         modifier = Modifier
@@ -2874,6 +3328,11 @@ private fun ZoomableForumImage(
                     translationY = offsetY
                 }
                 .transformable(transformState, canPan = { scale > 1f }),
+            onError = {
+                if (!useFallback && fallbackUrl.isNotBlank() && fallbackUrl != url) {
+                    useFallback = true
+                }
+            },
             loading = {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(Modifier.size(30.dp), strokeWidth = 2.dp, color = Color.White)
@@ -2881,9 +3340,15 @@ private fun ZoomableForumImage(
             },
             error = {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Default.Image, null, tint = Color.White)
                         Text("图片加载失败", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = {
+                            useFallback = false
+                            retryNonce++
+                        }) {
+                            Text("点击重试", color = Color.White)
+                        }
                     }
                 }
             }
@@ -2891,5 +3356,6 @@ private fun ZoomableForumImage(
     }
 }
 
+@Composable
 private fun forumText(vararg codePoints: Int): String =
-    codePoints.map(Int::toChar).toCharArray().concatToString()
+    localizedUiText(codePoints.map(Int::toChar).toCharArray().concatToString())

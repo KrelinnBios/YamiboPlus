@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -296,10 +295,15 @@ fun FavoritePage(
                     val openFallback = {
                         if (!navigationHandled) {
                             navigationHandled = true
-                            navController.navigate(
-                                "MangaWebPage/$encodedTarget/$encodedOriginal" +
-                                        "?fastForward=false&initialPage=${favorite.lastPage}"
-                            )
+                            val tid = MangaTitleCleaner.extractTidFromUrl(targetUrl)
+                            if (tid != null) {
+                                navController.navigate("NativeThreadPage/$tid")
+                            } else {
+                                navController.navigate(
+                                    "MangaWebPage/${android.net.Uri.encode(targetUrl)}/${android.net.Uri.encode(favorite.url)}" +
+                                            "?fastForward=false&initialPage=${favorite.lastPage}"
+                                )
+                            }
                             if (probingJob === myJob) {
                                 probingUrl = null
                                 probingJob = null
@@ -518,7 +522,11 @@ fun FavoritePage(
         }
     }
 
+    var lastFilterKey by rememberSaveable { mutableStateOf("$currentCategoryId|$searchQuery") }
     LaunchedEffect(searchQuery, currentCategoryId) {
+        val currentKey = "$currentCategoryId|$searchQuery"
+        if (currentKey == lastFilterKey) return@LaunchedEffect
+        lastFilterKey = currentKey
         if (lazyListState.firstVisibleItemIndex > 0 || lazyListState.firstVisibleItemScrollOffset > 0) {
             lazyListState.scrollToItem(0)
         }
@@ -721,7 +729,7 @@ fun FavoritePage(
                     } else {
                         var categoryMenuExpanded by remember { mutableStateOf(false) }
                         val arrowRotation by androidx.compose.animation.core.animateFloatAsState(
-                            targetValue = if (categoryMenuExpanded) 180f else 0f,
+                            targetValue = if (categoryMenuExpanded) 0f else -90f,
                             animationSpec = tween(
                                 durationMillis = 250,
                                 easing = FastOutSlowInEasing
@@ -754,7 +762,6 @@ fun FavoritePage(
                                     tint = topBarContentColor,
                                     modifier = Modifier
                                         .size(24.dp)
-                                        .offset(y = 2.dp)
                                         .graphicsLayer {
                                             transformOrigin = TransformOrigin(
                                                 pivotFractionX = 0.5f,
@@ -922,7 +929,7 @@ fun FavoritePage(
                                         }
                                         else -> coroutineScope.launch {
                                             if (!openNativeForumPost(navController, item.url)) {
-                                                navController.navigate("OtherWebPage/$encodedUrl")
+                                                navController.navigate("OtherWebPage/" + android.net.Uri.encode(item.url))
                                             }
                                         }
                                     }

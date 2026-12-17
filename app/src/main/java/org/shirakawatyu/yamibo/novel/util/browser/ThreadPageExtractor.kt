@@ -126,17 +126,48 @@ object ThreadPageExtractor {
                 ]);
                 var floor = numberFrom(text(floorNode)) || (index + 1);
                 var attachments = Array.from(container.querySelectorAll('a[href*="mod=attachment"][href*="aid="]'))
+                    .filter(function(link) {
+                        if (link.closest('.aimg_tip, .tip_4, [id$="_menu"], .savephotop')) return false;
+                        var href = String(link.getAttribute('href') || link.href || '');
+                        if (/nothumb=yes/i.test(href)) return false;
+                        var nameNode = first(link, ['.link.f_b', '.f_b']);
+                        var label = text(nameNode) || text(link);
+                        if (label === '下载附件' || label === '下載附件' || label === '保存到相册' || label === '保存到相冊') return false;
+                        var ignoreOp = link.closest('ignore_js_op');
+                        if (ignoreOp && ignoreOp.querySelector('img') && /下载附件|下載附件|保存/.test(label)) return false;
+                        return true;
+                    })
                     .map(function(link, attachmentIndex) {
                         var href = absolute(link.getAttribute('href') || link.href || '');
                         var aid = paramFrom(href, 'aid') || String(attachmentIndex + 1);
                         var nameNode = first(link, ['.link.f_b', '.f_b']);
                         var filename = text(nameNode) || text(link) || ('附件 ' + aid);
+                        var isImg = /\.(?:avif|bmp|gif|jpe?g|png|webp)(?:[?#]|$)/i.test(href) ||
+                            /\.(?:avif|bmp|gif|jpe?g|png|webp)$/i.test(filename);
                         return {
                             aid: aid,
                             filename: filename,
                             attachment: href,
-                            isimage: /\.(?:avif|bmp|gif|jpe?g|png|webp)(?:[?#]|$)/i.test(href) ? 1 : 0
+                            isimage: isImg ? 1 : 0
                         };
+                    });
+                var seenAttachUrls = {};
+                attachments.forEach(function(item) { seenAttachUrls[item.attachment] = true; });
+                Array.from(container.querySelectorAll('.pattl img, img[id^="aimg_"], .img_one img, .img_list img'))
+                    .filter(function(img) { return !img.closest('[id^="postmessage_"], .message'); })
+                    .forEach(function(img, imgIndex) {
+                        var rawSrc = img.getAttribute('zoomfile') || img.getAttribute('file') || img.getAttribute('data-src') || img.getAttribute('src') || '';
+                        if (!rawSrc || rawSrc.indexOf('none.gif') >= 0 || rawSrc.indexOf('static/image/') >= 0) return;
+                        var resolved = absolute(rawSrc);
+                        if (seenAttachUrls[resolved]) return;
+                        seenAttachUrls[resolved] = true;
+                        var imgId = String(img.id || '').replace('aimg_', '') || ('img_' + imgIndex);
+                        attachments.push({
+                            aid: imgId,
+                            filename: img.getAttribute('alt') || ('图片 ' + imgId),
+                            attachment: resolved,
+                            isimage: 1
+                        });
                     });
                 return {
                     pid: pid,

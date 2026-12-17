@@ -316,7 +316,7 @@ private fun ForumThreadList(
                 TextButton(enabled = !state.isLoading && state.page > 1, onClick = { onGoToPage(state.page - 1) }) {
                     Text("上一页")
                 }
-                TextButton(enabled = !state.isLoading, onClick = {}) { Text("第 ${state.page} 页") }
+                TextButton(enabled = !state.isLoading, onClick = {}) { Text("${state.page}") }
                 TextButton(enabled = !state.isLoading && state.page < state.totalPages, onClick = { onGoToPage(state.page + 1) }) {
                     Text("下一页")
                 }
@@ -613,6 +613,37 @@ private fun ForumPostCard(
                         description = block.description,
                         cookie = cookie,
                         onOpenLink = onOpenLink
+                    )
+                    is ForumPostBlock.Quote -> Text(
+                        text = block.text,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    is ForumPostBlock.Code -> Text(
+                        text = block.text,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    is ForumPostBlock.Collapse -> Text(
+                        text = block.title,
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    is ForumPostBlock.Locked -> Text(
+                        text = block.text,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    is ForumPostBlock.Notice -> Text(
+                        text = block.text,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    is ForumPostBlock.Media -> Text(
+                        text = block.url,
+                        modifier = Modifier.clickable { onOpenLink(block.url) },
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.bodyMedium
                     )
                 }
             }

@@ -1,5 +1,11 @@
 package org.shirakawatyu.yamibo.novel.ui.page
 
+import android.net.Uri
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import org.shirakawatyu.yamibo.novel.util.ManualSignResult
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -15,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -24,7 +29,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,10 +53,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import org.shirakawatyu.yamibo.novel.bean.SignCalendarDay
 import org.shirakawatyu.yamibo.novel.bean.SignRecord
-import org.shirakawatyu.yamibo.novel.ui.component.YamiboLoadError
+import org.shirakawatyu.yamibo.novel.repository.SignRepository
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboComponentColors
 import org.shirakawatyu.yamibo.novel.ui.vm.SignPageVM
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NativeSignPage(
     navController: NavController,
@@ -58,8 +65,11 @@ fun NativeSignPage(
     viewModel: SignPageVM = viewModel()
 ) {
     val state by viewModel.state.collectAsState()
+    val signing by viewModel.signing.collectAsState()
+    val manualResult by viewModel.manualResult.collectAsState()
+    val owner = LocalLifecycleOwner.current
+    val context = LocalContext.current
     val colors = yamiboComponentColors()
-    val context = androidx.compose.ui.platform.LocalContext.current
     val returnToMine = {
         navController.previousBackStackEntry
             ?.savedStateHandle
@@ -70,8 +80,10 @@ fun NativeSignPage(
 
     BackHandler(onBack = returnToMine)
 
-    LaunchedEffect(Unit) {
-        viewModel.load(context)
+    LaunchedEffect(owner) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (!viewModel.signing.value) viewModel.load()
+        }
     }
 
     Column(
@@ -105,49 +117,71 @@ fun NativeSignPage(
             }
         }
 
-        when {
-            state.data == null && state.error == null -> Box(
+        PullToRefreshBox(
+            isRefreshing = state.loading,
+            onRefresh = { viewModel.load() },
+            modifier = Modifier.fillMaxSize()
+        ) {
+            LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) { CircularProgressIndicator() }
-
-            state.data == null -> YamiboLoadError(
-                title = state.error ?: "签到页面无法打开",
-                onRetry = { viewModel.load(context) },
-                modifier = Modifier.fillMaxSize()
-            )
-
-            else -> {
-                val data = state.data ?: return@Column
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    item {
-                        Button(
-                            onClick = { viewModel.sign(context) },
-                            enabled = !data.signedToday && !state.signing,
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            if (state.signing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    strokeWidth = 2.dp
-                                )
-                                Spacer(Modifier.size(8.dp))
-                            }
-                            Text(
-                                when {
-                                    state.signing -> "正在签到"
-                                    data.signedToday -> "今日已打卡"
-                                    else -> "点击打卡"
-                                },
-                                fontSize = 16.sp
-                            )
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item {
+                    SignCalendar(
+                        year = state.year,
+                        month = state.month,
+                        days = state.calendar(),
+                        onPrevious = {
+                            val year = if (state.month == 1) state.year - 1 else state.year
+                            val month = if (state.month == 1) 12 else state.month - 1
+                            viewModel.load(year, month)
+                        },
+                        onNext = {
+                            val year = if (state.month == 12) state.year + 1 else state.year
+                            val month = if (state.month == 12) 1 else state.month + 1
+                            viewModel.load(year, month)
+                        }
+                    )
+                }
+                item {
+                    Button(
+                        onClick = { viewModel.sign(context) },
+                        enabled = !state.signedToday && !signing,
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(when {
+                            state.signedToday -> "今日已打卡"
+                            signing -> "正在打卡…"
+                            else -> "点击打卡"
+                        }, fontSize = 16.sp)
+                    }
+                    if (!state.signedToday && !signing &&
+                        (manualResult == ManualSignResult.WAF_BLOCKED || manualResult == ManualSignResult.FAILED ||
+                            state.error != null)) {
+                        Text(
+                            text = if (manualResult == ManualSignResult.WAF_BLOCKED)
+                                "论坛要求验证，请在应用内验证页完成验证并打卡，返回后会自动更新记录。"
+                            else if (manualResult == ManualSignResult.FAILED) "未确认打卡结果。请先刷新记录，避免重复操作。"
+                            else "如需论坛验证，可在应用内验证页完成验证并打卡，返回后会自动核对记录。",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
+                        TextButton(onClick = {
+                            navController.navigate("OtherWebPage/" + Uri.encode(SignRepository.MANUAL_SIGN_URL))
+                        }) {
+                            Text("在应用内验证并打卡")
                         }
                     }
+                }
+                state.error?.let { message ->
+                    item {
+                        Text(message, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+                    }
+                }
+                state.details?.let { data ->
                     if (data.announcement.isNotBlank()) {
                         item {
                             SignSection(title = "打卡公告") {
@@ -159,23 +193,6 @@ fun NativeSignPage(
                                 )
                             }
                         }
-                    }
-                    item {
-                        SignCalendar(
-                            year = data.year,
-                            month = data.month,
-                            days = data.calendar,
-                            onPrevious = {
-                                val year = if (data.month == 1) data.year - 1 else data.year
-                                val month = if (data.month == 1) 12 else data.month - 1
-                                viewModel.load(context, year, month)
-                            },
-                            onNext = {
-                                val year = if (data.month == 12) data.year + 1 else data.year
-                                val month = if (data.month == 12) 1 else data.month + 1
-                                viewModel.load(context, year, month)
-                            }
-                        )
                     }
                     if (data.myStats.isNotEmpty()) {
                         item {
@@ -191,17 +208,19 @@ fun NativeSignPage(
                             }
                         }
                     }
-                    item {
-                        Text(
-                            text = "最近打卡",
-                            color = MaterialTheme.colorScheme.onBackground,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
-                    }
-                    items(data.records, key = { "${it.uid}-${it.lastSignTime}" }) { record ->
-                        SignRecordCard(record)
+                    if (data.records.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "最近打卡",
+                                color = MaterialTheme.colorScheme.onBackground,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+                        items(data.records, key = { "${it.uid}-${it.lastSignTime}" }) { record ->
+                            SignRecordCard(record)
+                        }
                     }
                 }
             }
@@ -211,7 +230,7 @@ fun NativeSignPage(
 
 @Composable
 private fun SignSection(
-    title: String,
+    title: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Surface(
@@ -224,12 +243,14 @@ private fun SignSection(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                text = title,
-                color = MaterialTheme.colorScheme.primary,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            if (!title.isNullOrBlank()) {
+                Text(
+                    text = title,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
             content()
         }
     }
@@ -243,7 +264,7 @@ private fun SignCalendar(
     onPrevious: () -> Unit,
     onNext: () -> Unit
 ) {
-    SignSection(title = "打卡月历") {
+    SignSection {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically

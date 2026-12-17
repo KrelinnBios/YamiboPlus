@@ -3,7 +3,6 @@ package org.shirakawatyu.yamibo.novel.parser
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
-import org.shirakawatyu.yamibo.novel.bean.space.DoingComment
 import org.shirakawatyu.yamibo.novel.bean.space.SpaceListItem
 import org.shirakawatyu.yamibo.novel.bean.space.SpaceListPage
 import org.shirakawatyu.yamibo.novel.bean.space.SpacePageKind
@@ -300,33 +299,31 @@ object SpaceMobileParser {
         }
 
     private fun parseDoingList(doc: Document): List<SpaceListItem> =
-        doc.select(".doing_list_box ul > li.doing_list_li, .doing_list ul > li").mapNotNull { li ->
-            val userLink = li.selectFirst("a[href*='mod=space'], a[href*='uid=']") ?: return@mapNotNull null
+        doc.select(".doing_list_box ul > li.doing_list_li, .doing_list > ul > li").mapNotNull { li ->
+            val userLink = li.selectFirst("a.mmc[href*='uid=']")
+                ?: li.selectFirst("a[href*='mod=space'], a[href*='uid=']") ?: return@mapNotNull null
             val uid = Regex("[?&]uid=(\\d+)").find(userLink.attr("href"))?.groupValues?.get(1).orEmpty()
             val name = li.selectFirst(".mmc")?.text().orEmpty().trim()
             val time = li.selectFirst(".mtime > span, .mtime")?.ownText().orEmpty().trim()
                 .ifBlank { li.selectFirst(".mtime span")?.text().orEmpty().trim() }
             val content = li.selectFirst(".do_comment")?.ownText().orEmpty().trim()
-            val comments = li.select(".do_comment .quote ul > li").mapNotNull { commentLi ->
-                val author = commentLi.selectFirst("a.lit, a[href*='uid=']")?.text().orEmpty().trim()
-                val commentTime = commentLi.selectFirst(".xg1")?.text().orEmpty().trim()
-                val commentText = commentLi.ownText().trim()
-                DoingComment(
-                    id = "",
-                    authorName = author,
-                    time = commentTime,
-                    content = commentText
-                )
-            }
+            val comments = SpaceDesktopParser.parseDoingComments(
+                li.select(".do_comment > .quote > ul > li, .do_comment > ul > li.ptn"), uid, name
+            )
+            val actions = li.select(".doing_listgl a[href*='ac=doing']")
+            val reply = actions.firstOrNull { "op=docomment" in it.attr("href") }?.absUrl("href").orEmpty()
+            val delete = actions.firstOrNull { "op=delete" in it.attr("href") }?.absUrl("href").orEmpty()
             SpaceListItem.Doing(
-                doId = "",
+                doId = Regex("[?&]doid=(\\d+)").find(reply.ifBlank { delete })?.groupValues?.get(1).orEmpty(),
                 uid = uid,
                 name = name,
                 avatarUrl = avatarUrl(li.selectFirst(".avatar img, .mimg img, img"), uid),
                 time = time,
                 content = content,
                 comments = comments,
-                spaceUrl = userLink.attr("abs:href")
+                spaceUrl = userLink.attr("abs:href"),
+                replyUrl = reply,
+                deleteUrl = delete
             )
         }
 

@@ -12,6 +12,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import org.jsoup.Jsoup
 import org.jsoup.nodes.FormElement
+import org.shirakawatyu.yamibo.novel.bean.space.ReplyCursor
 import org.shirakawatyu.yamibo.novel.bean.space.SpaceListPage
 import org.shirakawatyu.yamibo.novel.bean.space.SpaceListItem
 import org.shirakawatyu.yamibo.novel.bean.space.SpaceListRequest
@@ -32,13 +33,14 @@ private const val SPACE_PAGE_SIZE = 20
 
 internal fun mergeUserReplyItems(
     replies: List<SpaceListItem>,
-    comments: List<SpaceListItem>
-): List<SpaceListItem> =
-    (replies + comments)
+    comments: List<SpaceListItem>,
+    cursor: ReplyCursor = ReplyCursor(replyPage = null, commentPage = null)
+): SpaceListPage {
+    val sorted = (cursor.pending + replies + comments)
         .distinctBy { item ->
             val thread = item as? SpaceListItem.UserThread
             if (thread == null) item.toString()
-            else "${thread.entryType}:${thread.postId}:${thread.url}"
+            else "${thread.entryType}:${thread.postId}:${thread.url}:${thread.replyExcerpt}"
         }
         .sortedByDescending { item ->
             val time = (item as? SpaceListItem.UserThread)?.time.orEmpty()
@@ -50,7 +52,14 @@ internal fun mergeUserReplyItems(
                 ?.fold(0L) { value, part -> value * 100L + part }
                 ?: Long.MIN_VALUE
         }
-        .take(SPACE_PAGE_SIZE)
+    val remaining = sorted.drop(SPACE_PAGE_SIZE)
+    return SpaceListPage(
+        items = sorted.take(SPACE_PAGE_SIZE),
+        replyCursor = cursor.copy(pending = remaining).takeIf {
+            remaining.isNotEmpty() || it.replyPage != null || it.commentPage != null
+        }
+    )
+}
 
 class SpaceRepository(
     private val api: SpaceApi = YamiboRetrofit.getInstance().create(SpaceApi::class.java)
@@ -66,7 +75,7 @@ class SpaceRepository(
 
     suspend fun getList(request: SpaceListRequest, page: Int): SpaceListPage {
         if (request.kind == SpacePageKind.USER_THREAD && request.type == "reply") {
-            return getRepliesWithPostComments(request, page)
+            return getRepliesWithPostComments(request, ReplyCursor(replyPage = page, commentPage = page))
         }
         val html = when (request.kind) {
             SpacePageKind.PRIVATE_MESSAGE -> api.getSpacePage(
@@ -87,13 +96,15 @@ class SpaceRepository(
                 perPage = SPACE_PAGE_SIZE
             ).string()
             SpacePageKind.DOING -> api.getSpacePage(
+                uid = request.uid.ifBlank { null },
                 doParam = "doing",
-                view = request.view,
+                doId = request.doId.ifBlank { null },
+                view = if (request.doId.isNotBlank()) request.view.ifBlank { null } else request.view,
                 page = page,
                 perPage = SPACE_PAGE_SIZE
             ).string()
             SpacePageKind.BLOG -> api.getSpacePage(
-                uid = request.uid,
+                uid = request.uid.ifBlank { null },
                 doParam = "blog",
                 view = request.view,
                 classId = request.categoryId.ifBlank { null },
@@ -115,6 +126,9 @@ class SpaceRepository(
             if (SpaceMobileParser.isLoginRequired(html)) {
                 throw IllegalStateException("需要登录后才能查看此页面")
             }
+            if (SpaceDesktopParser.isPrivateSpace(html)) {
+                throw IllegalStateException("对方的隐私设置不允许查看这里")
+            }
             AppErrorLog.record(
                 "空间页解析为空 kind=${request.kind} view=${request.view} page=$page"
             )
@@ -122,39 +136,58 @@ class SpaceRepository(
         return result
     }
 
-    private suspend fun getRepliesWithPostComments(
+    suspend fun getRepliesWithPostComments(
         request: SpaceListRequest,
-        page: Int
-    ): SpaceListPage {
-        suspend fun load(type: String): SpaceListPage {
+        cursor: ReplyCursor
+    ): SpaceListPage = coroutineScope {
+        suspend fun load(type: String, page: Int): SpaceListPage {
             val html = api.getSpacePage(
                 uid = request.uid,
                 doParam = "thread",
                 view = "me",
                 type = type,
-                page = page
+                page = page,
+                perPage = SPACE_PAGE_SIZE
             ).string()
-            return SpaceDesktopParser.parseListPage(SpacePageKind.USER_THREAD, html)
+            val result = SpaceDesktopParser.parseListPage(SpacePageKind.USER_THREAD, html)
+            if (result.items.isEmpty() && SpaceMobileParser.isLoginRequired(html)) {
+                throw IllegalStateException("需要登录后才能查看此页面")
+            }
+            return result
         }
 
-        val replies = load("reply")
-        val comments = runCatching { load("postcomment") }
-            .onFailure { AppErrorLog.record("点评列表加载失败：${it.message}") }
-            .getOrNull()
-        val mergedItems = enrichMissingUserThreadTimes(
-            replies.items + comments?.items.orEmpty()
-        )
-        return SpaceListPage(
-            items = mergeUserReplyItems(
-                mergedItems.filter {
-                    (it as? SpaceListItem.UserThread)?.entryType != "点评"
-                },
-                mergedItems.filter {
-                    (it as? SpaceListItem.UserThread)?.entryType == "点评"
-                }
-            ),
-            previousUrl = replies.previousUrl ?: comments?.previousUrl,
-            nextUrl = replies.nextUrl ?: comments?.nextUrl
+        val pendingComments = cursor.pending.count {
+            (it as? SpaceListItem.UserThread)?.entryType == "点评"
+        }
+        val replyTask = cursor.replyPage?.takeIf {
+            cursor.pending.size - pendingComments < SPACE_PAGE_SIZE
+        }?.let { page -> async { load("reply", page) } }
+        val comments = cursor.commentPage?.takeIf { pendingComments < SPACE_PAGE_SIZE }?.let {
+            try {
+                load("postcomment", it)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (replyTask?.await()?.items.isNullOrEmpty() && cursor.pending.isEmpty()) throw e
+                AppErrorLog.record("点评列表加载失败：${e.message}")
+                null
+            }
+        }
+        fun nextPage(page: Int?, result: SpaceListPage?): Int? = when {
+            result == null -> page
+            result.nextUrl == null -> null
+            else -> page?.plus(1)
+        }
+        val replies = replyTask?.await()
+        val replyItems = replies?.items.orEmpty()
+        val enriched = enrichMissingUserThreadTimes(replyItems + comments?.items.orEmpty())
+        mergeUserReplyItems(
+            enriched.take(replyItems.size),
+            enriched.drop(replyItems.size),
+            cursor.copy(
+                replyPage = nextPage(cursor.replyPage, replies),
+                commentPage = nextPage(cursor.commentPage, comments)
+            )
         )
     }
 
@@ -170,39 +203,36 @@ class SpaceRepository(
             }
             .groupBy { thread -> "${thread.tid}:${thread.postId}" }
         val semaphore = Semaphore(2)
-        val resolvedTimes = unresolvedGroups.values.map { group ->
+        unresolvedGroups.values.map { group ->
             async {
                 val target = group.first()
-                val html = semaphore.withPermit {
-                    runCatching {
+                semaphore.withPermit {
+                    val html = try {
                         api.getPageByUrl(
                             target.url,
                             "https://bbs.yamibo.com/home.php?mod=space&do=thread&view=me&mobile=no"
                         ).string()
-                    }.onFailure {
-                        AppErrorLog.record(
-                            "我的回复发布时间补全失败 pid=${target.postId}：${it.message}"
-                        )
-                    }.getOrDefault("")
-                }
-                group.associate { thread ->
-                    val cacheKey = "${thread.postId}:${thread.replyExcerpt}"
-                    val time = SpaceDesktopParser.parseUserThreadTargetTime(
-                        html = html,
-                        postId = thread.postId,
-                        excerpt = thread.replyExcerpt
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        AppErrorLog.record("我的回复发布时间补全失败 pid=${target.postId}：${e.message}")
+                        return@withPermit
+                    }
+                    val times = SpaceDesktopParser.parseUserThreadTargetTimes(
+                        html, target.postId, group.map { it.replyExcerpt }
                     )
-                    if (time.isNotBlank()) userThreadTimeCache.putIfAbsent(cacheKey, time)
-                    cacheKey to time
+                    times.forEach { (excerpt, time) ->
+                        if (time.isNotBlank()) userThreadTimeCache.putIfAbsent("${target.postId}:$excerpt", time)
+                    }
                 }
             }
-        }.awaitAll().flatMap { it.entries }.associate { it.toPair() }
+        }.awaitAll()
 
         items.map { item ->
             val thread = item as? SpaceListItem.UserThread ?: return@map item
             if (thread.time.isNotBlank()) return@map thread
             val cacheKey = "${thread.postId}:${thread.replyExcerpt}"
-            thread.copy(time = userThreadTimeCache[cacheKey] ?: resolvedTimes[cacheKey].orEmpty())
+            thread.copy(time = userThreadTimeCache[cacheKey].orEmpty())
         }
     }
 
@@ -213,9 +243,42 @@ class SpaceRepository(
             if (SpaceMobileParser.isLoginRequired(html)) {
                 throw IllegalStateException("需要登录后才能查看此页面")
             }
+            if (SpaceDesktopParser.isPrivateSpace(html)) {
+                throw IllegalStateException("对方的隐私设置不允许查看这里")
+            }
             AppErrorLog.record("空间页解析为空 kind=${request.kind} url=$url")
         }
         return result
+    }
+
+    /** 原生发表一条个人记录，提交后重新拉取记录列表。 */
+    suspend fun createDoing(
+        request: SpaceListRequest,
+        message: String
+    ): SpaceListPage {
+        require(request.kind == SpacePageKind.DOING) { "仅记录页面支持此操作" }
+        val text = message.trim()
+        if (text.isBlank()) throw IllegalArgumentException("请输入记录内容")
+
+        val referer = doingReferer(request, 1)
+        val formPageUrl = "https://bbs.yamibo.com/home.php?mod=space&do=doing&view=me&mobile=no"
+        val html = executeDesktopGet(formPageUrl, referer)
+        if (SpaceMobileParser.isLoginRequired(html)) {
+            throw IllegalStateException("请先登录后再发表记录")
+        }
+        val form = parseForm(html, formPageUrl, "form[action*='ac=doing']")
+        val fields = form.fields.toMutableMap()
+        val formHash = fields["formhash"].orEmpty().ifBlank { GlobalData.currentFormHash }
+        if (formHash.isNotBlank()) fields["formhash"] = formHash
+        fields["message"] = text
+        fields.putIfAbsent("addsubmit", "true")
+        verifyActionResponse(executeDesktopPost(form.action, fields, formPageUrl))
+
+        val refreshedHtml = executeDesktopGet(referer, referer)
+        if (SpaceMobileParser.isLoginRequired(refreshedHtml)) {
+            throw IllegalStateException("请先登录后再操作")
+        }
+        return SpaceDesktopParser.parseListPage(SpacePageKind.DOING, refreshedHtml)
     }
 
     /** 使用电脑版 doing 弹窗表单执行回复或删除，并重新加载当前页。 */
@@ -276,6 +339,9 @@ class SpaceRepository(
     suspend fun getBlogDetail(url: String): BlogDetail {
         val desktopUrl = desktopUrl(url)
         val html = executeDesktopGet(desktopUrl, url)
+        if (!html.contains("blog_article") && SpaceMobileParser.isLoginRequired(html)) {
+            throw IllegalStateException("请先登录后再查看日志")
+        }
         return SpaceDesktopParser.parseBlogDetail(html, desktopUrl)
     }
 
@@ -313,6 +379,23 @@ class SpaceRepository(
         BlogBatchActionResult(
             succeeded = results.count { it },
             failed = results.count { !it }
+        )
+    }
+
+    suspend fun favoriteBlog(actionUrl: String, referer: String) {
+        if (actionUrl.isBlank()) throw IllegalStateException("收藏入口不可用，请刷新后重试")
+        val actionPageUrl = desktopAjaxUrl(actionUrl)
+        val form = parseForm(
+            executeDesktopGet(actionPageUrl, referer),
+            actionPageUrl,
+            "form[action*='ac=favorite']"
+        )
+        val fields = form.fields.toMutableMap()
+        val formHash = fields["formhash"].orEmpty().ifBlank { GlobalData.currentFormHash }
+        if (formHash.isNotBlank()) fields["formhash"] = formHash
+        fields.putIfAbsent("favoritesubmit", "true")
+        verifyActionResponse(
+            executeDesktopPost(desktopAjaxUrl(form.action), fields, referer)
         )
     }
 
@@ -517,12 +600,13 @@ class SpaceRepository(
         val fields = linkedMapOf<String, String>()
         form.select("input[name]").forEach { input ->
             val type = input.attr("type").lowercase()
+            if (type == "file" || type == "submit") return@forEach
             if (type != "checkbox" && type != "radio" || input.hasAttr("checked")) {
                 fields[input.attr("name")] = input.attr("value")
             }
         }
         form.select("textarea[name]").forEach { textarea ->
-            fields[textarea.attr("name")] = textarea.text()
+            fields[textarea.attr("name")] = textarea.wholeText()
         }
         form.select("select[name]").forEach { select ->
             val selected = select.selectFirst("option[selected]")
@@ -539,13 +623,25 @@ class SpaceRepository(
     }
 
     private fun verifyActionResponse(body: String) {
-        if (SpaceMobileParser.isLoginRequired(body)) {
+        val unwrapped = if ("<![CDATA[" in body) {
+            body.substringAfter("<![CDATA[").substringBeforeLast("]]>")
+        } else body
+        Regex("""errorhandle_\w*\(\s*'((?:[^'\\]|\\.)*)'""")
+            .find(unwrapped)
+            ?.groupValues
+            ?.getOrNull(1)
+            ?.let { rawMsg ->
+                val clean = Jsoup.parse(rawMsg).text().trim()
+                throw IllegalStateException(clean.ifBlank { "操作失败，请稍后重试" })
+            }
+        if ("succeedhandle_" in unwrapped || "reload=\"1\"" in unwrapped) return
+        if (SpaceMobileParser.isLoginRequired(unwrapped)) {
             throw IllegalStateException("请先登录后再操作")
         }
-        val text = Jsoup.parse(body).text()
+        val text = Jsoup.parse(unwrapped).text()
         val failure = listOf(
             "权限不足", "无权操作", "操作失败", "提交失败", "验证码错误",
-            "请先登录", "尚未登录"
+            "请先登录", "尚未登录", "已收藏", "不能收藏"
         )
             .firstOrNull(text::contains)
         if (failure != null) throw IllegalStateException(failure)
@@ -592,14 +688,22 @@ class SpaceRepository(
         if (conversation.formHash.isBlank() || conversation.touid.isBlank()) {
             throw IllegalStateException("会话信息已失效，请返回重新进入")
         }
-        api.sendPrivateMessage(
+        val response = api.sendPrivateMessage(
             pmid = conversation.pmid,
             formHash = conversation.formHash,
             touid = conversation.touid,
             message = message
         ).string()
-        return getPrivateMessageConversation(
-            "https://bbs.yamibo.com/home.php?mod=space&do=pm&subop=view&touid=${conversation.touid}&mobile=2"
-        )
+        verifyActionResponse(response)
+        try {
+            return getPrivateMessageConversation(
+                "https://bbs.yamibo.com/home.php?mod=space&do=pm&subop=view&touid=${conversation.touid}&mobile=no"
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // 提交已返回，只有后续读取失败。不能把重试绑定到再次发送。
+            throw IllegalStateException("私信请求已提交，会话刷新失败。请刷新核对，避免重复发送。", e)
+        }
     }
 }

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="38dp"
+    android:height="38dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path android:pathData="M0 0H48V48H0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="48"
+                android:endY="48"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#E2EAFF" android:offset="0.0" />
+                <item android:color="#C7D6FF" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- 顶部浅靛肩键 -->
+    <path
+        android:fillColor="#6B84D6"
+        android:pathData="M13 13.5H19V16.5H12.5ZM29 13.5H35L35.5 16.5H29Z" />
+    <!-- 手柄机身 -->
+    <path
+        android:fillColor="#3D57B0"
+        android:pathData="M11.5 16.5C13.5 15.2 17 15.2 19.5 16.5H28.5C31 15.2 34.5 15.2 36.5 16.5C38.6 18 40.5 25.2 40 30.8C39.6 34.5 36.2 35.8 33.8 33.4L30.2 29.5H17.8L14.2 33.4C11.8 35.8 8.4 34.5 8 30.8C7.5 25.2 9.4 18 11.5 16.5Z" />
+    <!-- 左侧十字方向键 -->
+    <path
+        android:pathData="M13.5 22.8H19.5M16.5 19.8V25.8"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.4" />
+    <!-- 右侧菱形排布 ABXY 真圆按键 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M30 18.8A1.45 1.45 0 1 0 30 21.7A1.45 1.45 0 1 0 30 18.8Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M30 24.1A1.45 1.45 0 1 0 30 27A1.45 1.45 0 1 0 30 24.1Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M27.3 21.45A1.45 1.45 0 1 0 27.3 24.35A1.45 1.45 0 1 0 27.3 21.45Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M32.7 21.45A1.45 1.45 0 1 0 32.7 24.35A1.45 1.45 0 1 0 32.7 21.45Z" />
+</vector>

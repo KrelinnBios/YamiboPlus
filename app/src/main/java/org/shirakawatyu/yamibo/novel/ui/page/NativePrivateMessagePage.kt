@@ -34,6 +34,7 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -138,7 +139,8 @@ fun NativePrivateMessagePage(
             }
             conversation == null -> {
                 YamiboLoadError(
-                    title = error ?: "私信无法打开",
+                    title = "私信无法打开",
+                    message = error?.takeIf { it.contains("登录") } ?: "会话加载失败，请稍后重试",
                     onRetry = { vm.load() }
                 )
             }
@@ -196,7 +198,7 @@ fun NativePrivateMessagePage(
                     ) { index, bubble ->
                         MessageBubble(bubble)
                         val nextUrl = current.nextUrl
-                        if (index >= current.messages.lastIndex - 4 && nextUrl != null) {
+                        if (index >= current.messages.lastIndex - 4 && nextUrl != null && error == null) {
                             LaunchedEffect(nextUrl) {
                                 vm.loadMore(nextUrl)
                             }
@@ -224,13 +226,19 @@ fun NativePrivateMessagePage(
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 4.dp)
                     ) {
-                        Text(
-                            text = message,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            fontSize = 12.sp,
-                            lineHeight = 18.sp,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = message,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
+                                modifier = Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                            TextButton(
+                                enabled = !isSending && !isLoading && !isLoadingMore,
+                                onClick = { vm.failedPage?.let(vm::loadMore) ?: vm.load() }
+                            ) { Text(if (vm.failedPage != null) "重试翻页" else "刷新会话") }
+                        }
                     }
                 }
 
@@ -250,7 +258,7 @@ fun NativePrivateMessagePage(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 10.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.Bottom
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             OutlinedTextField(
                                 value = input,

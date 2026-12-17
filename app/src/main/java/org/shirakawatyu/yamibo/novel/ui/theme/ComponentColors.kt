@@ -7,6 +7,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import kotlin.math.abs
@@ -34,9 +35,11 @@ fun yamiboComponentColors(scheme: ColorScheme): YamiboComponentColors {
     )
 }
 
+internal val LocalYamiboComponentColors = compositionLocalOf<YamiboComponentColors?> { null }
+
 @Composable
 fun yamiboComponentColors(): YamiboComponentColors =
-    yamiboComponentColors(MaterialTheme.colorScheme)
+    LocalYamiboComponentColors.current ?: yamiboComponentColors(MaterialTheme.colorScheme)
 
 /**
  * 弹窗/菜单里破坏性操作（删除、清空、移除等）统一使用的警示色。

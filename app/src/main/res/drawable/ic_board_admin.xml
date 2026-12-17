@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="38dp"
+    android:height="38dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path android:pathData="M0 0H48V48H0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="48"
+                android:endY="48"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#DAF7F1" android:offset="0.0" />
+                <item android:color="#BBECE3" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- 柔和投影 -->
+    <path
+        android:fillColor="#0E6B64"
+        android:fillAlpha="0.14"
+        android:pathData="M24 10.5C27.5 13 31.8 14.2 35.8 14.5C36.3 25.5 31.6 33.8 24 38.2C16.4 33.8 11.7 25.5 12.2 14.5C16.2 14.2 20.5 13 24 10.5Z" />
+    <!-- 盾牌主体 -->
+    <path
+        android:fillColor="#118078"
+        android:pathData="M24 9.5C27.5 12 31.8 13.2 35.8 13.5C36.3 24.5 31.6 32.8 24 37.2C16.4 32.8 11.7 24.5 12.2 13.5C16.2 13.2 20.5 12 24 9.5Z" />
+    <!-- 左侧受光面 -->
+    <path
+        android:fillColor="#1FA399"
+        android:pathData="M24 9.5V37.2C16.4 32.8 11.7 24.5 12.2 13.5C16.2 13.2 20.5 12 24 9.5Z" />
+    <!-- 居中对勾 -->
+    <path
+        android:pathData="M17.5 23.2L22 27.7L30.8 18.8"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.9" />
+</vector>

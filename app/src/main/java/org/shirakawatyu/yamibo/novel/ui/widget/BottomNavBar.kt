@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import org.shirakawatyu.yamibo.novel.global.GlobalData
@@ -135,7 +136,7 @@ fun BottomNavBar(
                         )
                     }
                     Icon(
-                        imageVector = icon,
+                        painter = painterResource(if (selected) icon.selectedRes else icon.unselectedRes),
                         contentDescription = null,
                         tint = if (selected) selectedColor else unselectedColor,
                         modifier = Modifier.size(24.dp)

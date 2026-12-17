@@ -11,6 +11,7 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
+import org.shirakawatyu.yamibo.novel.util.reader.ReaderReturnBridge
 import android.widget.FrameLayout
 import com.alibaba.fastjson2.JSON
 import java.io.IOException
@@ -159,20 +160,20 @@ object YamiboBrowserEngine {
                         url = finalUrl,
                         cookie = YamiboSession.cookieFor(finalUrl)
                     )
-                    "verification" -> throw ForumVerificationRequiredException(finalUrl)
+                    "verification" -> throw ForumVerificationRequiredException(ReaderReturnBridge.verificationLink(url, finalUrl))
                     "error" -> throw IOException(
                         envelope.getString("message")?.takeIf(String::isNotBlank)
                             ?: "论坛页面无法解析"
                     )
                     "loading" -> if (mainFrameNeedsVerification) {
-                        throw ForumVerificationRequiredException(finalUrl)
+                        throw ForumVerificationRequiredException(ReaderReturnBridge.verificationLink(url, finalUrl))
                     }
                 }
             }
 
             if (rendererGone.get()) throw IOException("论坛网页渲染进程已退出")
             if (mainFrameNeedsVerification) {
-                throw ForumVerificationRequiredException(finalUrl)
+                throw ForumVerificationRequiredException(ReaderReturnBridge.verificationLink(url, finalUrl))
             }
             throw IOException(mainFrameError ?: "论坛网页数据提取超时")
         } finally {

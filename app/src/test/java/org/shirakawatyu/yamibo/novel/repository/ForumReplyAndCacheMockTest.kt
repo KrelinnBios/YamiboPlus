@@ -1,0 +1,286 @@
+package org.shirakawatyu.yamibo.novel.repository
+
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.shirakawatyu.yamibo.novel.bean.forum.ForumPost
+import org.shirakawatyu.yamibo.novel.bean.forum.ForumPostAuthor
+import org.shirakawatyu.yamibo.novel.network.ForumApi
+import org.shirakawatyu.yamibo.novel.network.ProfileApi
+import org.shirakawatyu.yamibo.novel.ui.vm.ReplyDraftStore
+import retrofit2.Retrofit
+
+class ForumReplyAndCacheMockTest {
+
+    private fun buildServices(
+        handler: (okhttp3.Request) -> String
+    ): Pair<ForumApi, ProfileApi> {
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            Response.Builder()
+                .request(request)
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body(handler(request).toResponseBody())
+                .build()
+        }.build()
+        val retrofit = Retrofit.Builder()
+            .baseUrl("https://bbs.yamibo.com/")
+            .client(client)
+            .build()
+        return retrofit.create(ForumApi::class.java) to retrofit.create(ProfileApi::class.java)
+    }
+
+    private fun fakeProfileJson(formHash: String = "hash123"): String = """
+        {
+          "Variables": {
+            "formhash": "$formHash",
+            "member_uid": "1001",
+            "member_username": "tester"
+          }
+        }
+    """.trimIndent()
+
+    private fun fakeIndexJson(): String = """
+        {
+          "Variables": {
+            "catlist": [
+              {"fid": "1", "name": "江湖", "forums": ["5"]}
+            ],
+            "forumlist": [
+              {"fid": "5", "name": "动漫区", "description": "desc", "todayposts": "10", "threads": "100", "posts": "200"}
+            ]
+          }
+        }
+    """.trimIndent()
+
+    private fun fakeFavoriteForumsJson(): String = """
+        {
+          "Variables": {
+            "list": [
+              {"id": "5", "title": "动漫区"}
+            ]
+          }
+        }
+    """.trimIndent()
+
+    @Test
+    fun replySubmitSuccessSendsRepquoteAndClearsDraftOnlyOnSuccess() = runBlocking {
+        var capturedQueryRepquote: String? = null
+        var capturedBody: String = ""
+        val (forumApi, profileApi) = buildServices { req ->
+            when {
+                req.url.queryParameter("module") == "profile" -> fakeProfileJson("fh_ok")
+                req.method == "POST" && req.url.queryParameter("action") == "reply" -> {
+                    capturedQueryRepquote = req.url.queryParameter("repquote")
+                    val buf = okio.Buffer()
+                    req.body?.writeTo(buf)
+                    capturedBody = buf.readUtf8()
+                    """<root><![CDATA[<div id="messagetext"><p>非常感谢，您的回复已经发布</p></div><script>succeedhandle_fastpost('forum.php', '非常感谢，您的回复已经发布', {})</script>]]></root>"""
+                }
+                else -> ""
+            }
+        }
+        var storedFormHash = ""
+        val repo = ForumRepository(
+            api = forumApi,
+            profileApi = profileApi,
+            accountKeyProvider = { "1:1001" },
+            isLoggedInProvider = { true },
+            formHashProvider = { storedFormHash },
+            onFormHashUpdated = { storedFormHash = it },
+            errorLogger = {}
+        )
+        val drafts = ReplyDraftStore(accountKeyProvider = { "uid:1001" }, storageFileProvider = { null })
+        val quotePost = ForumPost(
+            id = "9988",
+            threadId = "777",
+            author = ForumPostAuthor(id = "2002", name = "被引用作者"),
+            createdAt = "2026-12-17",
+            floor = 2,
+            isOriginalPost = false,
+            blocks = emptyList()
+        )
+        drafts.update("777", quotePost.id, "取消再打开也保留的测试回复")
+        assertEquals("取消再打开也保留的测试回复", drafts.get("777", quotePost.id))
+
+        val message = repo.replyThread("777", "5", drafts.get("777", quotePost.id), quotePost)
+        drafts.clear("777", quotePost.id)
+
+        assertEquals("9988", capturedQueryRepquote)
+        assertTrue(capturedBody.contains("formhash=fh_ok"))
+        assertTrue(message.contains("回复已经发布"))
+        assertEquals("", drafts.get("777", quotePost.id))
+    }
+
+    @Test
+    fun replySubmitFailurePreservesDraftAndPropagatesError() = runBlocking {
+        val (forumApi, profileApi) = buildServices { req ->
+            when {
+                req.url.queryParameter("module") == "profile" -> fakeProfileJson("fh_err")
+                req.method == "POST" -> """<root><![CDATA[抱歉，您的帖子小于 21 个字符的限制]]></root>"""
+                else -> ""
+            }
+        }
+        var storedFormHash = ""
+        val repo = ForumRepository(
+            api = forumApi,
+            profileApi = profileApi,
+            accountKeyProvider = { "1:1001" },
+            isLoggedInProvider = { true },
+            formHashProvider = { storedFormHash },
+            onFormHashUpdated = { storedFormHash = it },
+            errorLogger = {}
+        )
+        val drafts = ReplyDraftStore(accountKeyProvider = { "uid:1001" }, storageFileProvider = { null })
+        drafts.update("777", "55", "太短")
+
+        val err = runCatching {
+            repo.replyThread("777", "5", drafts.get("777", "55"), null)
+        }.exceptionOrNull()
+
+        assertNotNull(err)
+        assertTrue(err!!.message!!.contains("至少需要 21 个字符"))
+        // Failure must NOT discard draft.
+        assertEquals("太短", drafts.get("777", "55"))
+    }
+
+    @Test
+    fun replySubmitLoginExpiredThrowsLoginPromptAndPreservesDraft() = runBlocking {
+        val (forumApi, profileApi) = buildServices { req ->
+            when {
+                req.url.queryParameter("module") == "profile" -> fakeProfileJson("fh_exp")
+                req.method == "POST" -> """<html><form id="loginform" action="member.php?mod=logging">请先登录</form></html>"""
+                else -> ""
+            }
+        }
+        var storedFormHash = ""
+        val repo = ForumRepository(
+            api = forumApi,
+            profileApi = profileApi,
+            accountKeyProvider = { "1:1001" },
+            isLoggedInProvider = { true },
+            formHashProvider = { storedFormHash },
+            onFormHashUpdated = { storedFormHash = it },
+            errorLogger = {}
+        )
+        val drafts = ReplyDraftStore(accountKeyProvider = { "uid:1001" }, storageFileProvider = { null })
+        drafts.update("777", null, "这是一条登录过期后仍应保留的长回复测试内容，确保不会丢失")
+
+        val err = runCatching {
+            repo.replyThread("777", "5", drafts.get("777", null), null)
+        }.exceptionOrNull()
+
+        assertNotNull(err)
+        assertTrue(err!!.message!!.contains("登录"))
+        assertEquals("这是一条登录过期后仍应保留的长回复测试内容，确保不会丢失", drafts.get("777", null))
+    }
+
+    @Test
+    fun forumIndexCacheAndDraftsAreIsolatedByAccountAndCoreDoesNotWaitForFavorites() = runBlocking {
+        var currentAccount = "1:1001"
+        var favoritesShouldFail = true
+        val (forumApi, profileApi) = buildServices { req ->
+            when (req.url.queryParameter("module")) {
+                "forumindex" -> fakeIndexJson()
+                "myfavforum" -> {
+                    if (favoritesShouldFail) throw java.io.IOException("slow/failed favorites")
+                    fakeFavoriteForumsJson()
+                }
+                else -> ""
+            }
+        }
+        val repo = ForumRepository(
+            api = forumApi,
+            profileApi = profileApi,
+            accountKeyProvider = { currentAccount },
+            isLoggedInProvider = { true },
+            formHashProvider = { "" },
+            onFormHashUpdated = {},
+            errorLogger = {}
+        )
+
+        // Core index succeeds even when favorite forums fail.
+        val core = repo.getForumIndexCore()
+        assertEquals(listOf("江湖"), core.categories.map { it.name })
+        assertNotNull(repo.getCachedForumIndex())
+
+        // Merging favorites adds favorite category cleanly.
+        favoritesShouldFail = false
+        val favs = repo.getFavoriteForums()
+        val merged = repo.mergeFavoriteForums(core, favs)
+        repo.cacheForumIndex(merged)
+        assertEquals(listOf("我收藏的版块", "江湖"), repo.getCachedForumIndex()!!.categories.map { it.name })
+
+        // Switching account isolates both forum index cache and reply drafts.
+        val drafts = ReplyDraftStore(accountKeyProvider = { currentAccount }, storageFileProvider = { null })
+        drafts.update("777", "123", "账号A的草稿")
+        currentAccount = "2:2002"
+        assertNull(repo.getCachedForumIndex())
+        assertEquals("", drafts.get("777", "123"))
+    }
+
+    @Test
+    fun threadCacheIsolatesByLanguageAndDigestAndSendsExpectedQueryParams() = runBlocking {
+        val capturedUrls = mutableListOf<String>()
+        var currentLanguage = "zh-hans"
+        val (forumApi, profileApi) = buildServices { req ->
+            capturedUrls += req.url.toString()
+            when {
+                req.url.queryParameter("mod") == "forumdisplay" -> """
+                    <html><head><title>动漫区</title></head><body>
+                      <div class="bm_h"><h1><a href="forum-5-1.html">动漫区</a></h1></div>
+                      <table id="threadlisttableid">
+                        <tbody id="normalthread_101">
+                          <tr>
+                            <th class="new"><a href="thread-101-1-1.html" class="xst">精华主题</a></th>
+                            <td class="by"><cite><a href="space-uid-10.html">作者</a></cite><em>2026-12-17</em></td>
+                            <td class="num"><a href="thread-101-1-1.html">5</a><em>88</em></td>
+                            <td class="by"><cite><a href="space-uid-11.html">回帖人</a></cite><em>2026-12-17</em></td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </body></html>
+                """.trimIndent()
+                req.url.queryParameter("action") == "viewratings" -> """
+                    <root><![CDATA[
+                      <table class="list">
+                        <tr><th>积分</th><th>用户名</th><th>时间</th><th>理由</th></tr>
+                        <tr><td>积分 +2 点</td><td><a href="space-uid-5.html">alice</a></td><td>2026-12-17 12:00</td><td>赞</td></tr>
+                      </table>
+                    ]]></root>
+                """.trimIndent()
+                else -> ""
+            }
+        }
+        val repo = ForumRepository(
+            api = forumApi,
+            profileApi = profileApi,
+            accountKeyProvider = { "1:1001" },
+            isLoggedInProvider = { true },
+            languageModeProvider = { currentLanguage },
+            errorLogger = {}
+        )
+
+        repo.getThreads(forumId = "5", page = 1, orderBy = "lastpost", filter = "digest", digest = 1)
+        assertTrue(capturedUrls.last().contains("filter=digest"))
+        assertTrue(capturedUrls.last().contains("digest=1"))
+        assertNotNull(repo.getCachedThreads("5", 1, "lastpost", "digest", null, 1))
+        assertNull(repo.getCachedThreads("5", 1, "lastpost", null, null, null))
+
+        currentLanguage = "zh-hant"
+        assertNull(repo.getCachedThreads("5", 1, "lastpost", "digest", null, 1))
+
+        val ratings = repo.getAllRatings("101", "555")
+        assertEquals(1, ratings.size)
+        assertTrue(capturedUrls.last().contains("mobile=no"))
+    }
+}

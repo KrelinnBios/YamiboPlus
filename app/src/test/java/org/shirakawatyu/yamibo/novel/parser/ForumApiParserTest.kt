@@ -378,6 +378,56 @@ class ForumApiParserTest {
     }
 
     @Test
+    fun parseAllRatings_readsTraditionalHeadersHeaderlessFallbackAndTraditionalFooters() {
+        val tradTable = ForumApiParser.parseAllRatings(
+            """
+            <root><![CDATA[
+              <table class="list">
+                <tr><th>積分</th><th>用戶名</th><th>時間</th><th>理由</th></tr>
+                <tr><td>積分 +3 點</td><td><a href="space-uid-7.html">祈今i77</a></td><td>2026-12-16 10:00</td><td>我很贊同</td></tr>
+              </table>
+            ]]></root>
+            """.trimIndent()
+        )
+        assertEquals(1, tradTable.size)
+        assertEquals("祈今i77", tradTable[0].userName)
+        assertEquals("+3", tradTable[0].score)
+        assertEquals("2026-12-16 10:00", tradTable[0].createdAt)
+        assertEquals("我很贊同", tradTable[0].reason)
+
+        val headerless = ForumApiParser.parseAllRatings(
+            """
+            <root><![CDATA[
+              <table class="list">
+                <tr><td>+2</td><td><a href="home.php?mod=space&uid=12">alice</a></td><td>2026-12-16 11:00</td><td>支持</td></tr>
+              </table>
+            ]]></root>
+            """.trimIndent()
+        )
+        assertEquals(1, headerless.size)
+        assertEquals("alice", headerless[0].userName)
+        assertEquals("+2", headerless[0].score)
+        assertEquals("12", headerless[0].authorUid)
+        assertEquals("支持", headerless[0].reason)
+
+        val mobileTradFooter = ForumApiParser.parseAllRatings(
+            """
+            <root><![CDATA[
+              <ul class="post_box cl">
+                <li class="flex-box mli"><div class="flex-2 xs1 xg1"><span class="z">積分</span></div><div class="flex-2 xs1 xg1"><span class="z">用戶名</span></div><div class="flex-3 xs1 xg1"><span class="y">時間</span></div></li>
+                <li class="flex-box mli"><div class="flex-2 xs1 xg1"><span class="z">積分 +2 點</span></div><div class="flex-2 xs1 xg1"><span class="z">gnktl</span></div><div class="flex-3 xs1 xg1"><span class="y">2026-12-16 12:00</span></div></li>
+                <li class="flex-box mli"><div class="flex xs1 xg1"><span class="z">參與人數 7</span></div></li>
+                <li class="flex-box mli"><div class="flex xs1 xg1"><span class="z">查看全部評分</span></div></li>
+              </ul>
+            ]]></root>
+            """.trimIndent()
+        )
+        assertEquals(1, mobileTradFooter.size)
+        assertEquals("gnktl", mobileTradFooter[0].userName)
+        assertEquals("", mobileTradFooter[0].reason)
+    }
+
+    @Test
     fun parseForumPostRatingSummaries_readsRealDesktopRatingLogWithAvatarAnchors() {
         val result = ForumApiParser.parseForumPostRatingSummaries(
             """
@@ -889,6 +939,125 @@ class ForumApiParserTest {
         assertEquals(12, result.todayPostCount)
         assertEquals(53777, result.threadCount)
         assertEquals(2, result.rank)
+    }
+
+    @Test
+    fun parseRatePopout_readsDesktopScoreOptionsAndReasons() {
+        val xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <root><![CDATA[
+              <form id="rateform" method="post" action="forum.php?mod=misc&amp;action=rate&amp;ratesubmit=yes">
+                <input type="hidden" name="formhash" value="hash999" />
+                <input type="text" name="score1" id="score1" value="0" />
+                <ul id="scoreoption1">
+                  <li>+ 3</li>
+                  <li>+ 1</li>
+                  <li>0</li>
+                  <li>- 1</li>
+                </ul>
+                <ul id="reasonselect">
+                  <li>我很赞同</li>
+                  <li>精品文章</li>
+                </ul>
+              </form>
+            ]]></root>
+        """.trimIndent()
+
+        val result = ForumApiParser.parseRatePopout(xml)!!
+        assertEquals("hash999", result.formHash)
+        assertEquals(listOf(3, 1, -1), result.availableScores.map { it.score })
+        assertEquals(listOf("+3", "+1", "-1"), result.availableScores.map { it.label })
+        assertEquals(listOf("我很赞同", "精品文章"), result.defaultReasons)
+        assertEquals(null, result.errorMessage)
+    }
+
+    @Test
+    fun parseRatePopout_fallsBackToDesktopScoreRange() {
+        val html = """
+            <form id="rateform">
+              <input type="hidden" name="formhash" value="hashrange" />
+              <table>
+                <tr>
+                  <td>积分</td>
+                  <td><input type="text" name="score1" id="score1" /></td>
+                  <td>-2 ~ 5</td>
+                </tr>
+              </table>
+            </form>
+        """.trimIndent()
+
+        val result = ForumApiParser.parseRatePopout(html)!!
+        assertEquals("hashrange", result.formHash)
+        assertEquals(listOf(-2, -1, 1, 2, 3, 4, 5), result.availableScores.map { it.score })
+    }
+
+    @Test
+    fun parseRatePopout_extractsMessageWhenDisallowed() {
+        val xml = """
+            <root><![CDATA[
+              <div id="messagetext" class="alert_error">
+                <p>抱歉，您不能对自己发表的帖子评分</p>
+                <script type="text/javascript">hideWindow('rate');</script>
+              </div>
+            ]]></root>
+        """.trimIndent()
+
+        val result = ForumApiParser.parseRatePopout(xml)!!
+        assertTrue(result.availableScores.isEmpty())
+        assertEquals("抱歉，您不能对自己发表的帖子评分", result.errorMessage)
+    }
+
+    @Test
+    fun parseRatePopout_readsMobileSelectOptions() {
+        val html = """
+            <form id="rateform">
+              <input type="hidden" name="formhash" value="mobhash" />
+              <select id="rate1">
+                <option value="0">0</option>
+                <option value="1">+1</option>
+                <option value="2">+2</option>
+              </select>
+              <select id="reason">
+                <option value="">常用理由</option>
+                <option value="支持一下">支持一下</option>
+              </select>
+            </form>
+        """.trimIndent()
+
+        val result = ForumApiParser.parseRatePopout(html)!!
+        assertEquals("mobhash", result.formHash)
+        assertEquals(listOf(1, 2), result.availableScores.map { it.score })
+        assertEquals(listOf("支持一下"), result.defaultReasons)
+    }
+
+    @Test
+    fun parseRatePopout_readsGenericSelectScoreOptionsWithoutNegativeValues() {
+        val xml = """
+            <root><![CDATA[
+              <form id="rateform">
+                <input type="hidden" name="formhash" value="yamibohash" />
+                <select name="score1">
+                  <option value="0">0</option>
+                  <option value="5">5</option>
+                  <option value="4">4</option>
+                  <option value="3">3</option>
+                  <option value="2">2</option>
+                  <option value="1">1</option>
+                </select>
+                <select name="reason_select">
+                  <option value="">常用理由</option>
+                  <option value="你太可爱">你太可爱</option>
+                  <option value="好萌好萌好萌">好萌好萌好萌</option>
+                </select>
+              </form>
+            ]]></root>
+        """.trimIndent()
+
+        val result = ForumApiParser.parseRatePopout(xml)!!
+        assertEquals("yamibohash", result.formHash)
+        assertEquals(listOf(5, 4, 3, 2, 1), result.availableScores.map { it.score })
+        assertEquals(listOf("+5", "+4", "+3", "+2", "+1"), result.availableScores.map { it.label })
+        assertEquals(listOf("你太可爱", "好萌好萌好萌"), result.defaultReasons)
     }
 
 }

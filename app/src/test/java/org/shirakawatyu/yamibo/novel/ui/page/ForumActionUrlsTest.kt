@@ -2,8 +2,66 @@ package org.shirakawatyu.yamibo.novel.ui.page
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.shirakawatyu.yamibo.novel.util.YamiboPostLinkUtil
+import org.shirakawatyu.yamibo.novel.util.reader.ReaderReturnBridge
+import org.shirakawatyu.yamibo.novel.repository.SpaceAccountRepository
+import org.shirakawatyu.yamibo.novel.repository.SignRepository
+import org.shirakawatyu.yamibo.novel.util.favorite.FavoriteUtil
 
 class ForumActionUrlsTest {
+    @Test fun userFacingActionsDefaultToMobileWithoutChangingNativeFormRequests() {
+        val desktop = SpaceAccountRepository.LOGIN_URL
+        assertEquals(true, desktop.endsWith("mobile=no"))
+        assertEquals(true, ForumActionUrls.desktopThread("21").endsWith("mobile=no"))
+        listOf(
+            ForumActionUrls.thread("21"), ForumActionUrls.topicAdmin("30", "21"),
+            SignRepository.MANUAL_SIGN_URL, ReaderReturnBridge.forceMobileTemplate(desktop),
+            ReaderReturnBridge.forceMobileTemplate(ForumActionUrls.newThread("30")),
+            ReaderReturnBridge.forceMobileTemplate(ForumActionUrls.edit("21", "30", "7")),
+            ReaderReturnBridge.forceMobileTemplate("https://bbs.yamibo.com/home.php?mod=spacecp&ac=blog&mobile=no")
+        ).forEach { assertEquals(it, true, it.endsWith("mobile=2")) }
+    }
+
+    @Test fun externalClicksDoNotResolveEmbeddedForumUrlsOrModifySignedUrls() {
+        listOf(
+            "https://notyamibo.com/thread-31-1-1.html?mobile=no&x=a%2Bb#post",
+            "https://example.org/?do=blog&return=https://bbs.yamibo.com/home.php?mod=space&do=pm&touid=6",
+            "https://bbs.yamibo.com.example.org/?mobile=no#anchor",
+            "https://example.org/?next=https://bbs.yamibo.com/thread-55-1-1.html&sig=1+2%2F%3D#x",
+            "https://bbs.yamibo.com@example.org/?mobile=no",
+            "//example.org/path?x=%252F&mobile=no#title"
+        ).forEach { url ->
+            assertEquals(url, true, YamiboPostLinkUtil.isExternalLink(url))
+            assertEquals(url, null, YamiboPostLinkUtil.extractThreadId(url))
+            assertEquals(url, null, YamiboPostLinkUtil.nativeSpaceRoute(url))
+            assertEquals(url, ReaderReturnBridge.forceMobileTemplate(url))
+        }
+        assertEquals(false, YamiboPostLinkUtil.isExternalLink("forum.php?mod=viewthread&tid=21"))
+        assertEquals(false, YamiboPostLinkUtil.isExternalLink(ForumActionUrls.thread("21")))
+    }
+
+    @Test fun verificationOnlyConvertsTheOriginalAppRequest() {
+        val url = "https://bbs.yamibo.com/forum.php?mod=viewthread&tid=21&page=2&ppp=20&mobile=no#pid7"
+        assertEquals(url.replace("mobile=no", "mobile=2"), ReaderReturnBridge.verificationLink(url, url))
+        listOf(
+            url.replace("page=2", "page=3"),
+            "https://bbs.yamibo.com/member.php?mod=logging&action=login&mobile=no&token=a+b%23#end",
+            "https://bbs.yamibo.com/verify?mobile=no&signature=a%2Bb%2F#anchor"
+        ).forEach { assertEquals(it, ReaderReturnBridge.verificationLink(url, it)) }
+        listOf("sig=abc", "mobile=2", "key=a%2Fb", "token=a+b", "challenge=xyz").forEach { param ->
+            val signed = url.replace("#pid7", "&$param#pid7")
+            assertEquals(signed, ReaderReturnBridge.forceMobileTemplate(signed))
+        }
+    }
+
+    @Test
+    fun nativeThreadCanBeReopenedFromItsStoredHistoryKey() {
+        val url = ForumActionUrls.thread("572320")
+        val key = FavoriteUtil.normalizeUrl(url)
+        assertEquals("forum.php?mod=viewthread&tid=572320", key)
+        assertEquals("572320", YamiboPostLinkUtil.extractThreadId(key))
+    }
+
     @Test
     fun buildsAuthenticatedForumActionUrls() {
         assertEquals(

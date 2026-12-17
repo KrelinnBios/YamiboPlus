@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Same icon geometry as PrismSelf SupportDialog.astro. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="19dp"
+    android:height="19dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M15.65 6.35C14.32 4.38 11.92 3.05 9.15 3.05C5.02 3.05 1.7 5.75 1.7 9.07C1.7 10.77 2.56 12.27 3.95 13.39L3.43 15.83L6.3 14.37C6.61 14.48 6.94 14.57 7.27 14.63"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M16.05 8.65C19.56 8.65 22.3 10.95 22.3 13.86C22.3 15.25 21.65 16.52 20.5 17.49L21.02 19.82L18.36 18.54C17.64 18.86 16.86 19.04 16.05 19.04C12.53 19.04 9.7 16.73 9.7 13.86C9.7 10.95 12.53 8.65 16.05 8.65Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M6.45 7.55a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8ZM10.35 7.549999999999999a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8ZM14.15 12.75a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8ZM18.05 12.75a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8Z"
+        android:fillColor="#FFFFFFFF" />
+</vector>

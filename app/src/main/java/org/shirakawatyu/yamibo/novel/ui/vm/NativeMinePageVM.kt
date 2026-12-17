@@ -10,6 +10,7 @@ import coil.imageLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -50,12 +51,15 @@ class NativeMinePageVM(application: Application) : AndroidViewModel(application)
             _uiState.update { it.copy(isLoggedIn = true, isLoading = true, error = null) }
             try {
                 val profile = withContext(Dispatchers.IO) {
-                    val mobileProfile = runCatching {
-                        ProfileApiParser.parseProfile(profileApi.getUserProfile().string())
-                    }.getOrNull()
+                    val mobile = async {
+                        runCatching {
+                            ProfileApiParser.parseProfile(profileApi.getUserProfile().string())
+                        }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+                    }
                     val htmlProfile = runCatching {
                         ProfileApiParser.parseProfileHtml(profileApi.getUserProfileHtml().string())
-                    }.getOrNull()
+                    }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+                    val mobileProfile = mobile.await()
                     when {
                         htmlProfile != null && mobileProfile != null ->
                             ProfileApiParser.mergeProfile(htmlProfile, mobileProfile)

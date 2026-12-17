@@ -4,9 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -14,61 +16,195 @@ import org.shirakawatyu.yamibo.novel.bean.forum.ForumBoard
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumCategory
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumPoll
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumPost
+import org.shirakawatyu.yamibo.novel.bean.forum.ForumPostBlock
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumPostRating
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumRatePopout
 import org.shirakawatyu.yamibo.novel.global.GlobalData
 import org.shirakawatyu.yamibo.novel.repository.ForumRepository
+import org.shirakawatyu.yamibo.novel.repository.loadThreadStart
 import org.shirakawatyu.yamibo.novel.ui.state.ForumSort
 import org.shirakawatyu.yamibo.novel.ui.state.ForumState
 import org.shirakawatyu.yamibo.novel.ui.state.ForumThreadState
 import org.shirakawatyu.yamibo.novel.util.AppErrorLog
+import org.shirakawatyu.yamibo.novel.util.LanguageModeUtil
 import org.shirakawatyu.yamibo.novel.util.browser.ForumVerificationRequiredException
 import org.shirakawatyu.yamibo.novel.util.favorite.FavoriteAddUtil
+import org.shirakawatyu.yamibo.novel.util.history.HistoryUtil
 import java.io.IOException
 
 class ForumVM(
     private val repository: ForumRepository = ForumRepository()
 ) : ViewModel() {
+    private data class LoadTarget(
+        val forumId: String?,
+        val page: Int,
+        val sortBy: ForumSort,
+        val filterType: String?
+    )
+
     private val _uiState = MutableStateFlow(ForumState())
     val uiState = _uiState.asStateFlow()
     private var requestVersion = 0L
+    private var listJob: Job? = null
+    private var favoriteForumsJob: Job? = null
+    private var inFlightTarget: LoadTarget? = null
 
     init {
         refresh()
+        viewModelScope.launch {
+            GlobalData.languageMode.drop(1).collect { mode ->
+                retranslateState(mode)
+            }
+        }
+    }
+
+    private suspend fun retranslateState(mode: String) {
+        val snapshot = _uiState.value
+        if (snapshot.categories.isEmpty() && snapshot.selectedForum == null && snapshot.threads.isEmpty()) {
+            return
+        }
+        val fields = linkedSetOf<String>()
+        fun collectBoard(board: ForumBoard) {
+            fields += board.name
+            if (board.description.isNotBlank()) fields += board.description
+            board.subforums.forEach(::collectBoard)
+        }
+        snapshot.categories.forEach { cat ->
+            fields += cat.name
+            cat.forums.forEach(::collectBoard)
+        }
+        snapshot.selectedForum?.let(::collectBoard)
+        snapshot.threads.forEach { thread ->
+            fields += thread.subject
+            fields += thread.authorName
+            if (thread.createdAt.isNotBlank()) fields += thread.createdAt
+            if (thread.lastPostAt.isNotBlank()) fields += thread.lastPostAt
+            if (thread.lastPoster.isNotBlank()) fields += thread.lastPoster
+            thread.typeName?.let { fields += it }
+        }
+        snapshot.availableTypes.values.forEach { fields += it }
+        val normalized = LanguageModeUtil.normalize(mode)
+        LanguageModeUtil.setDisplayMode(normalized)
+        val translations = withContext(Dispatchers.Default) {
+            LanguageModeUtil.displayLabels(fields)
+        }
+        fun tr(value: String): String = translations[value] ?: LanguageModeUtil.displayText(value)
+        fun translateBoard(board: ForumBoard): ForumBoard = board.copy(
+            name = tr(board.name),
+            description = if (board.description.isBlank()) board.description else tr(board.description),
+            subforums = board.subforums.map(::translateBoard)
+        )
+        _uiState.update { state ->
+            state.copy(
+                categories = state.categories.map { cat ->
+                    val name = if (cat.id == FAVORITE_FORUMS_CATEGORY_ID) {
+                        LanguageModeUtil.uiText("我收藏的版块")
+                    } else {
+                        tr(cat.name)
+                    }
+                    cat.copy(name = name, forums = cat.forums.map(::translateBoard))
+                },
+                selectedForum = state.selectedForum?.let(::translateBoard),
+                threads = state.threads.map { thread ->
+                    thread.copy(
+                        subject = tr(thread.subject),
+                        authorName = tr(thread.authorName),
+                        createdAt = if (thread.createdAt.isBlank()) thread.createdAt else tr(thread.createdAt),
+                        lastPostAt = if (thread.lastPostAt.isBlank()) thread.lastPostAt else tr(thread.lastPostAt),
+                        lastPoster = if (thread.lastPoster.isBlank()) thread.lastPoster else tr(thread.lastPoster),
+                        typeName = thread.typeName?.let(::tr)
+                    )
+                },
+                availableTypes = state.availableTypes.mapValues { (_, name) -> tr(name) }
+            )
+        }
     }
 
     fun openForum(forum: ForumBoard) {
         if (_uiState.value.selectedForum?.id == forum.id) return
-        _uiState.update { it.copy(selectedForum = forum, threads = emptyList(), page = 1) }
-        refresh()
+        val q = _uiState.value.sortBy.resolveQuery(null)
+        val cached = repository.getCachedThreads(forum.id, 1, q.orderBy, q.filter, q.typeId, q.digest)
+        _uiState.update { state ->
+            val reset = state.forBoard(forum)
+            if (cached == null) {
+                reset
+            } else {
+                reset.copy(
+                    selectedForum = cached.forum.copy(
+                        headImageUrl = cached.forum.headImageUrl ?: forum.headImageUrl,
+                        todayPostCount = cached.forum.todayPostCount,
+                        rank = cached.forum.rank ?: forum.rank
+                    ),
+                    threads = cached.threads.distinctBy { it.id },
+                    page = cached.page,
+                    totalPages = cached.totalPages,
+                    hasMore = cached.hasMore,
+                    availableTypes = cached.availableTypes
+                )
+            }
+        }
+        refreshPage(1, showLoading = cached == null)
     }
 
     fun showForumIndex() {
         requestVersion++
-        _uiState.update {
-            it.copy(
-                selectedForum = null,
-                threads = emptyList(),
-                page = 1,
-                hasMore = false,
-                isLoading = false,
-                isLoadingMore = false,
-                error = null
-            )
-        }
+        inFlightTarget = null
+        listJob?.cancel()
+        _uiState.update { it.forBoard(null) }
         if (_uiState.value.categories.isEmpty()) refresh()
     }
 
     fun setSort(sort: ForumSort) {
-        if (_uiState.value.sortBy == sort) return
-        _uiState.update { it.copy(sortBy = sort, threads = emptyList(), page = 1) }
-        refresh()
+        val state = _uiState.value
+        if (state.sortBy == sort) return
+        val forum = state.selectedForum
+        val q = sort.resolveQuery(state.filterType)
+        val cached = forum?.let {
+            repository.getCachedThreads(it.id, 1, q.orderBy, q.filter, q.typeId, q.digest)
+        }
+        _uiState.update {
+            if (cached != null) {
+                it.copy(
+                    sortBy = sort,
+                    threads = cached.threads.distinctBy { thread -> thread.id },
+                    page = cached.page,
+                    totalPages = cached.totalPages,
+                    hasMore = cached.hasMore,
+                    availableTypes = cached.availableTypes.ifEmpty { it.availableTypes },
+                    error = null,
+                    isLoading = false
+                )
+            } else {
+                it.copy(sortBy = sort, threads = emptyList(), page = 1, error = null)
+            }
+        }
+        refreshPage(1, showLoading = cached == null)
     }
 
     fun setFilterType(typeId: String?) {
-        if (_uiState.value.filterType == typeId) return
-        _uiState.update { it.copy(filterType = typeId, threads = emptyList(), page = 1) }
-        refresh()
+        val state = _uiState.value
+        if (state.filterType == typeId) return
+        val forum = state.selectedForum
+        val q = state.sortBy.resolveQuery(typeId)
+        val cached = forum?.let {
+            repository.getCachedThreads(it.id, 1, q.orderBy, q.filter, q.typeId, q.digest)
+        }
+        _uiState.update {
+            if (cached != null) {
+                it.copy(
+                    filterType = typeId,
+                    threads = cached.threads.distinctBy { thread -> thread.id },
+                    page = cached.page,
+                    totalPages = cached.totalPages,
+                    hasMore = cached.hasMore,
+                    error = null,
+                    isLoading = false
+                )
+            } else {
+                it.copy(filterType = typeId, threads = emptyList(), page = 1, error = null)
+            }
+        }
+        refreshPage(1, showLoading = cached == null)
     }
 
     /**
@@ -154,33 +290,71 @@ class ForumVM(
         private const val FAVORITE_FORUMS_CATEGORY_ID = "favorite-forums"
     }
 
-    fun refresh() {
+    fun openLinkedBoard(fid: String, page: Int) {
+        _uiState.update { it.forBoard(ForumBoard(fid, "论坛")).copy(page = page) }
+        refreshPage(page)
+    }
+
+    fun refresh() = refreshPage(_uiState.value.let { if (it.error != null && it.threads.isEmpty()) it.page else 1 })
+
+    private fun refreshPage(page: Int, showLoading: Boolean = true) {
         val state = _uiState.value
         val selectedForum = state.selectedForum
+        val target = LoadTarget(selectedForum?.id, page, state.sortBy, state.filterType)
+        // 同目标已在加载中则直接复用在途请求，避免网络波动时取消重发并叠加请求量。
+        if (listJob?.isActive == true && inFlightTarget == target) return
+        inFlightTarget = target
         val version = ++requestVersion
-        _uiState.update { it.copy(isLoading = true, isLoadingMore = false, error = null, page = 1) }
-        if (selectedForum == null) refreshBanners(version)
-        viewModelScope.launch(Dispatchers.IO) {
+        val cachedHome = if (selectedForum == null && state.categories.isEmpty()) {
+            repository.getCachedForumIndex()
+        } else {
+            null
+        }
+        _uiState.update {
+            if (cachedHome != null && cachedHome.categories.isNotEmpty()) {
+                it.copy(
+                    categories = cachedHome.categories,
+                    isLoading = false,
+                    isLoadingMore = false,
+                    error = null
+                )
+            } else {
+                it.copy(isLoading = showLoading, isLoadingMore = false, error = null)
+            }
+        }
+        if (selectedForum == null) {
+            refreshBanners(version)
+            refreshFavoriteForums(version)
+        } else {
+            favoriteForumsJob?.cancel()
+        }
+        listJob?.cancel()
+        val query = state.sortBy.resolveQuery(state.filterType)
+        listJob = viewModelScope.launch {
             runCatching {
-                if (selectedForum == null) {
-                    repository.getForumIndex()
-                } else {
-                    val filter = if (state.filterType != null) "typeid" else null
-                    repository.getThreads(
-                        forumId = selectedForum.id,
-                        page = 1,
-                        orderBy = state.sortBy.apiValue,
-                        filter = filter,
-                        typeId = state.filterType
-                    )
+                withContext(Dispatchers.IO) {
+                    if (selectedForum == null) {
+                        repository.getForumIndexCore()
+                    } else {
+                        repository.getThreads(
+                            forumId = selectedForum.id,
+                            page = page,
+                            orderBy = query.orderBy,
+                            filter = query.filter,
+                            typeId = query.typeId,
+                            digest = query.digest
+                        )
+                    }
                 }
             }.onSuccess { result ->
                 if (version != requestVersion) return@onSuccess
+                inFlightTarget = null
                 _uiState.update { state ->
                     when (result) {
                         is org.shirakawatyu.yamibo.novel.bean.forum.ForumIndex -> state.copy(
                             categories = result.categories,
-                            isLoading = false
+                            isLoading = false,
+                            error = null
                         )
                         is org.shirakawatyu.yamibo.novel.bean.forum.ForumThreadPage -> state.copy(
                             selectedForum = result.forum.copy(
@@ -193,6 +367,7 @@ class ForumVM(
                             totalPages = result.totalPages,
                             hasMore = result.hasMore,
                             isLoading = false,
+                            error = null,
                             availableTypes = result.availableTypes
                         )
                         else -> state.copy(isLoading = false)
@@ -201,6 +376,7 @@ class ForumVM(
             }.onFailure { error ->
                 if (error is CancellationException) throw error
                 if (version != requestVersion) return@onFailure
+                inFlightTarget = null
                 _uiState.update {
                     it.copy(isLoading = false, error = friendlyError(error))
                 }
@@ -208,9 +384,28 @@ class ForumVM(
         }
     }
 
+    private fun refreshFavoriteForums(version: Long) {
+        favoriteForumsJob?.cancel()
+        favoriteForumsJob = viewModelScope.launch {
+            val favorites = runCatching {
+                withContext(Dispatchers.IO) { repository.getFavoriteForums() }
+            }.getOrNull().orEmpty()
+            if (favorites.isEmpty() || version != requestVersion) return@launch
+            _uiState.update { state ->
+                if (state.selectedForum != null || state.categories.isEmpty()) return@update state
+                val merged = repository.mergeFavoriteForums(
+                    org.shirakawatyu.yamibo.novel.bean.forum.ForumIndex(state.categories),
+                    favorites
+                )
+                repository.cacheForumIndex(merged)
+                state.copy(categories = merged.categories)
+            }
+        }
+    }
+
     private fun refreshBanners(version: Long) {
-        viewModelScope.launch(Dispatchers.IO) {
-            runCatching { repository.getForumBanners() }.onSuccess { banners ->
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { repository.getForumBanners() } }.onSuccess { banners ->
                 if (version == requestVersion) {
                     _uiState.update { it.copy(banners = banners) }
                 }
@@ -228,16 +423,20 @@ class ForumVM(
         if (state.isLoading || (page == state.page && state.threads.isNotEmpty())) return
         val version = ++requestVersion
         _uiState.update { it.copy(isLoading = true, isLoadingMore = false, error = null) }
-        viewModelScope.launch(Dispatchers.IO) {
+        listJob?.cancel()
+        val query = state.sortBy.resolveQuery(state.filterType)
+        listJob = viewModelScope.launch {
             runCatching {
-                val filter = if (state.filterType != null) "typeid" else null
-                repository.getThreads(
-                    forumId = forum.id,
-                    page = page,
-                    orderBy = state.sortBy.apiValue,
-                    filter = filter,
-                    typeId = state.filterType
-                )
+                withContext(Dispatchers.IO) {
+                    repository.getThreads(
+                        forumId = forum.id,
+                        page = page,
+                        orderBy = query.orderBy,
+                        filter = query.filter,
+                        typeId = query.typeId,
+                        digest = query.digest
+                    )
+                }
             }.onSuccess { result ->
                 if (version != requestVersion || _uiState.value.selectedForum?.id != forum.id) return@onSuccess
                 _uiState.update {
@@ -280,20 +479,187 @@ private fun translateDiscuzError(raw: String): String {
     val code = raw.removePrefix("mobile:").trim()
     return discuzErrorTranslations[code] ?: raw
 }
+internal const val FORUM_MIN_REPLY_CHARS = 21
+
+internal suspend fun executeReplySubmission(
+    repository: ForumRepository,
+    draftStore: ReplyDraftStore,
+    threadId: String,
+    forumId: String,
+    message: String,
+    quotePost: ForumPost?
+): Result<String> {
+    if (quotePost == null && message.trim().length < FORUM_MIN_REPLY_CHARS) {
+        return Result.failure(
+            IllegalArgumentException("回复内容至少需要 $FORUM_MIN_REPLY_CHARS 个字符（当前 ${message.trim().length} 个）")
+        )
+    }
+    val submittedRevision = draftStore.revision(threadId, quotePost?.id)
+    return runCatching {
+        repository.replyThread(
+            threadId = threadId,
+            forumId = forumId,
+            message = message,
+            quotePost = quotePost
+        )
+    }.onSuccess {
+        draftStore.clearIfRevisionMatches(threadId, quotePost?.id, submittedRevision)
+    }
+}
+
 class ForumThreadVM(
     private val threadId: String,
     private val initialPostId: String = "",
-    private val repository: ForumRepository = ForumRepository()
+    private val initialPage: Int = 0,
+    private val repository: ForumRepository = ForumRepository(),
+    private val draftStore: ReplyDraftStore = ReplyDraftStore.shared
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(ForumThreadState())
     val uiState = _uiState.asStateFlow()
     private var requestVersion = 0L
+    private var retryRead: () -> Unit = ::refresh
 
-    init {
-        if (initialPostId.isBlank()) refresh() else refreshToPost(initialPostId)
+    fun getReplyDraft(quotePostId: String?): String = draftStore.get(threadId, quotePostId)
+
+    fun updateReplyDraft(quotePostId: String?, text: String) {
+        draftStore.update(threadId, quotePostId, text)
     }
 
-    private fun refreshToPost(postId: String) {
+    fun clearReplyDraft(quotePostId: String?) = draftStore.clear(threadId, quotePostId)
+
+    fun retryFailedLoad() {
+        val state = _uiState.value
+        if (state.error != null && !state.isLoading && !state.isLoadingMore) retryRead()
+    }
+
+    init {
+        refresh()
+        viewModelScope.launch {
+            GlobalData.languageMode.drop(1).collect { mode ->
+                retranslateThreadState(mode)
+            }
+        }
+    }
+
+    private suspend fun retranslateThreadState(mode: String) {
+        val snapshot = _uiState.value
+        if (snapshot.thread == null && snapshot.posts.isEmpty()) return
+        val fields = linkedSetOf<String>()
+        fun collectBlock(block: ForumPostBlock) {
+            when (block) {
+                is ForumPostBlock.Text -> block.parts.forEach { if (it.text.isNotBlank()) fields += it.text }
+                is ForumPostBlock.Image -> if (block.description.isNotBlank()) fields += block.description
+                is ForumPostBlock.Quote -> if (block.text.isNotBlank()) fields += block.text
+                is ForumPostBlock.Collapse -> {
+                    if (block.title.isNotBlank()) fields += block.title
+                    block.blocks.forEach(::collectBlock)
+                }
+                is ForumPostBlock.Locked -> if (block.text.isNotBlank()) fields += block.text
+                is ForumPostBlock.Notice -> if (block.text.isNotBlank()) fields += block.text
+                is ForumPostBlock.Code, is ForumPostBlock.Media -> Unit
+            }
+        }
+        snapshot.thread?.let { thread ->
+            fields += thread.subject
+            if (thread.forumName.isNotBlank()) fields += thread.forumName
+            fields += thread.author.name
+            if (thread.lastPoster.isNotBlank()) fields += thread.lastPoster
+        }
+        snapshot.posts.forEach { post ->
+            fields += post.author.name
+            if (post.createdAt.isNotBlank()) fields += post.createdAt
+            post.blocks.forEach(::collectBlock)
+            post.poll?.let { poll ->
+                fields += poll.typeText
+                poll.remainingText?.let { fields += it }
+                poll.statusText?.let { fields += it }
+                poll.options.forEach { fields += it.text }
+            }
+            post.ratingSummary?.let { summary ->
+                if (summary.participantText.isNotBlank()) fields += summary.participantText
+                if (summary.scoreText.isNotBlank()) fields += summary.scoreText
+                summary.ratings.forEach { rating ->
+                    if (rating.userName.isNotBlank()) fields += rating.userName
+                    if (rating.reason.isNotBlank()) fields += rating.reason
+                }
+            }
+            post.comments.forEach { comment ->
+                fields += comment.authorName
+                if (comment.createdAt.isBlank().not()) fields += comment.createdAt
+                if (comment.message.isNotBlank()) fields += comment.message
+            }
+        }
+        val normalized = LanguageModeUtil.normalize(mode)
+        LanguageModeUtil.setDisplayMode(normalized)
+        val translations = withContext(Dispatchers.Default) {
+            LanguageModeUtil.displayLabels(fields)
+        }
+        fun tr(value: String): String = translations[value] ?: LanguageModeUtil.displayText(value)
+        fun translateBlock(block: ForumPostBlock): ForumPostBlock = when (block) {
+            is ForumPostBlock.Text -> block.copy(
+                parts = block.parts.map { part ->
+                    if (part.text.isBlank()) part else part.copy(text = tr(part.text))
+                }
+            )
+            is ForumPostBlock.Image -> if (block.description.isBlank()) block else block.copy(description = tr(block.description))
+            is ForumPostBlock.Quote -> if (block.text.isBlank()) block else block.copy(text = tr(block.text))
+            is ForumPostBlock.Collapse -> block.copy(
+                title = if (block.title.isBlank()) block.title else tr(block.title),
+                blocks = block.blocks.map(::translateBlock)
+            )
+            is ForumPostBlock.Locked -> if (block.text.isBlank()) block else block.copy(text = tr(block.text))
+            is ForumPostBlock.Notice -> if (block.text.isBlank()) block else block.copy(text = tr(block.text))
+            is ForumPostBlock.Code, is ForumPostBlock.Media -> block
+        }
+        _uiState.update { state ->
+            state.copy(
+                thread = state.thread?.let { t ->
+                    t.copy(
+                        subject = tr(t.subject),
+                        forumName = if (t.forumName.isBlank()) t.forumName else tr(t.forumName),
+                        author = t.author.copy(name = tr(t.author.name)),
+                        lastPoster = if (t.lastPoster.isBlank()) t.lastPoster else tr(t.lastPoster)
+                    )
+                },
+                posts = state.posts.map { post ->
+                    post.copy(
+                        author = post.author.copy(name = tr(post.author.name)),
+                        createdAt = if (post.createdAt.isBlank()) post.createdAt else tr(post.createdAt),
+                        blocks = post.blocks.map(::translateBlock),
+                        poll = post.poll?.let { poll ->
+                            poll.copy(
+                                typeText = tr(poll.typeText),
+                                remainingText = poll.remainingText?.let(::tr),
+                                statusText = poll.statusText?.let(::tr),
+                                options = poll.options.map { it.copy(text = tr(it.text)) }
+                            )
+                        },
+                        ratingSummary = post.ratingSummary?.let { summary ->
+                            summary.copy(
+                                participantText = if (summary.participantText.isBlank()) summary.participantText else tr(summary.participantText),
+                                scoreText = if (summary.scoreText.isBlank()) summary.scoreText else tr(summary.scoreText),
+                                ratings = summary.ratings.map { rating ->
+                                    rating.copy(
+                                        userName = if (rating.userName.isBlank()) rating.userName else tr(rating.userName),
+                                        reason = if (rating.reason.isBlank()) rating.reason else tr(rating.reason)
+                                    )
+                                }
+                            )
+                        },
+                        comments = post.comments.map { comment ->
+                            comment.copy(
+                                authorName = tr(comment.authorName),
+                                createdAt = if (comment.createdAt.isBlank()) comment.createdAt else tr(comment.createdAt),
+                                message = if (comment.message.isBlank()) comment.message else tr(comment.message)
+                            )
+                        }
+                    )
+                }
+            )
+        }
+    }
+
+    private fun loadInitialPage() {
         val version = ++requestVersion
         _uiState.update {
             it.copy(
@@ -304,14 +670,31 @@ class ForumThreadVM(
             )
         }
         viewModelScope.launch(Dispatchers.IO) {
+            val explicitPage = initialPage.takeIf { it > 0 }
+            val saved = if (initialPostId.isBlank() && explicitPage == null) {
+                HistoryUtil.getEntry(repository.threadReferer(threadId))
+            } else null
+            val postId = initialPostId.ifBlank { saved?.lastPostId.orEmpty() }
             runCatching {
-                val page = repository.resolvePostPage(threadId, postId)
-                repository.getPosts(threadId, page)
+                loadThreadStart(
+                    postId = postId,
+                    savedPage = saved?.lastPage,
+                    resolvePage = { repository.resolvePostPage(threadId, it) },
+                    loadPage = {
+                        repository.getPosts(
+                            threadId = threadId,
+                            page = it,
+                            reverseOrder = _uiState.value.reverseOrder
+                        )
+                    },
+                    explicitPage = explicitPage
+                )
             }.onSuccess { result ->
                 if (version != requestVersion) return@onSuccess
                 _uiState.update {
                     it.copy(
                         thread = result.thread,
+                        initialPostId = postId,
                         posts = result.posts.distinctBy { post -> post.id },
                         page = result.page,
                         totalPages = result.totalPages,
@@ -336,19 +719,25 @@ class ForumThreadVM(
     }
 
     fun refresh() {
+        // 首次定位失败或完成网页验证后，重试仍应打开原来的楼层。
+        retryRead = ::refresh
+        if (_uiState.value.thread == null) {
+            loadInitialPage()
+            return
+        }
         val version = ++requestVersion
         _uiState.update {
             it.copy(
                 isLoading = true,
                 isLoadingMore = false,
                 error = null,
-                verificationUrl = null,
-                page = 1
+                verificationUrl = null
             )
         }
         viewModelScope.launch(Dispatchers.IO) {
-            val authorId = _uiState.value.takeIf { it.onlyOriginalPoster }?.thread?.author?.id
-            runCatching { repository.getPosts(threadId, 1, authorId) }
+            val current = _uiState.value
+            val authorId = current.takeIf { it.onlyOriginalPoster }?.thread?.author?.id
+            runCatching { repository.getPosts(threadId, 1, authorId, current.reverseOrder) }
                 .onSuccess { result ->
                     if (version != requestVersion) return@onSuccess
                     _uiState.update {
@@ -386,12 +775,18 @@ class ForumThreadVM(
 
     fun toggleReverseOrder() {
         _uiState.update { it.copy(reverseOrder = !it.reverseOrder) }
+        refresh()
     }
 
-    fun goToPage(targetPage: Int) {
+    fun goToPage(targetPage: Int) = loadPage(targetPage, force = false)
+
+    fun reloadEditedPage() = loadPage(_uiState.value.page, force = true)
+
+    private fun loadPage(targetPage: Int, force: Boolean) {
         val state = _uiState.value
         val page = targetPage.coerceIn(1, state.totalPages.coerceAtLeast(1))
-        if (state.isLoading || (page == state.page && state.posts.isNotEmpty())) return
+        if (state.isLoading || (!force && page == state.page && state.posts.isNotEmpty())) return
+        retryRead = { loadPage(page, force) }
         val version = ++requestVersion
         _uiState.update {
             it.copy(
@@ -403,7 +798,7 @@ class ForumThreadVM(
         }
         viewModelScope.launch(Dispatchers.IO) {
             val authorId = state.takeIf { it.onlyOriginalPoster }?.thread?.author?.id
-            runCatching { repository.getPosts(threadId, page, authorId) }
+            runCatching { repository.getPosts(threadId, page, authorId, state.reverseOrder) }
                 .onSuccess { result ->
                     if (version != requestVersion) return@onSuccess
                     _uiState.update {
@@ -441,9 +836,10 @@ class ForumThreadVM(
         _uiState.update {
             it.copy(isLoadingMore = true, error = null, verificationUrl = null)
         }
+        retryRead = ::loadMore
         viewModelScope.launch(Dispatchers.IO) {
             val authorId = state.takeIf { it.onlyOriginalPoster }?.thread?.author?.id
-            runCatching { repository.getPosts(threadId, nextPage, authorId) }
+            runCatching { repository.getPosts(threadId, nextPage, authorId, state.reverseOrder) }
                 .onSuccess { result ->
                     if (version != requestVersion) return@onSuccess
                     _uiState.update {
@@ -553,29 +949,34 @@ class ForumThreadVM(
         }
     }
 
-    fun submitReply(message: String, quotePost: ForumPost?, onResult: (String) -> Unit) {
+    fun submitReply(message: String, quotePost: ForumPost?, onResult: (Boolean, String) -> Unit) {
         // 直接回复主题时提前校验最小字数（论坛普遍要求 21 字符），
         // 避免白跑一次网络请求；引用回复最终会拼上引用内容，交给服务端判定。
         if (quotePost == null && message.trim().length < MIN_REPLY_CHARS) {
-            onResult("回复内容至少需要 $MIN_REPLY_CHARS 个字符（当前 ${message.trim().length} 个）")
+            onResult(false, "回复内容至少需要 $MIN_REPLY_CHARS 个字符（当前 ${message.trim().length} 个）")
             return
         }
+        val forumId = _uiState.value.thread?.forumId.orEmpty()
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching {
-                repository.replyThread(
-                    threadId = threadId,
-                    forumId = _uiState.value.thread?.forumId.orEmpty(),
-                    message = message,
-                    quotePost = quotePost
-                )
-            }
+            executeReplySubmission(
+                repository = repository,
+                draftStore = draftStore,
+                threadId = threadId,
+                forumId = forumId,
+                message = message,
+                quotePost = quotePost
+            )
                 .onSuccess { result ->
-                    onResult(result)
-                    refreshToLastPage()
+                    withContext(Dispatchers.Main) {
+                        onResult(true, result)
+                        refreshToLastPage()
+                    }
                 }
                 .onFailure { error ->
                     if (error is CancellationException) throw error
-                    onResult(error.message ?: "回复失败，请稍后重试")
+                    withContext(Dispatchers.Main) {
+                        onResult(false, error.message ?: "回复失败，请稍后重试")
+                    }
                 }
         }
     }
@@ -584,16 +985,19 @@ class ForumThreadVM(
      * 回复成功后新楼层位于主题末页，直接跳到末页展示，避免回到首页看不到刚发的回复。
      */
     fun refreshToLastPage() {
+        retryRead = ::refreshToLastPage
         val version = ++requestVersion
         _uiState.update {
             it.copy(isLoading = true, isLoadingMore = false, error = null, verificationUrl = null)
         }
         viewModelScope.launch(Dispatchers.IO) {
-            val authorId = _uiState.value.takeIf { it.onlyOriginalPoster }?.thread?.author?.id
-            runCatching { repository.getPosts(threadId, 1, authorId) }
+            val current = _uiState.value
+            val authorId = current.takeIf { it.onlyOriginalPoster }?.thread?.author?.id
+            val targetPage = if (current.reverseOrder) 1 else null
+            runCatching { repository.getPosts(threadId, 1, authorId, current.reverseOrder) }
                 .onSuccess { firstPage ->
                     if (version != requestVersion) return@onSuccess
-                    val lastPage = firstPage.totalPages.coerceAtLeast(1)
+                    val lastPage = targetPage ?: firstPage.totalPages.coerceAtLeast(1)
                     if (lastPage <= 1) {
                         _uiState.update {
                             it.copy(
@@ -608,7 +1012,7 @@ class ForumThreadVM(
                             )
                         }
                     } else {
-                        runCatching { repository.getPosts(threadId, lastPage, authorId) }
+                        runCatching { repository.getPosts(threadId, lastPage, authorId, current.reverseOrder) }
                             .onSuccess { last ->
                                 if (version != requestVersion) return@onSuccess
                                 _uiState.update {
@@ -628,7 +1032,7 @@ class ForumThreadVM(
                                 if (error is CancellationException) throw error
                                 if (version != requestVersion) return@onFailure
                                 _uiState.update {
-                                    it.copy(isLoading = false, error = threadError(error))
+                                    it.copy(isLoading = false, error = threadError(error), verificationUrl = verificationUrl(error))
                                 }
                             }
                     }
@@ -637,7 +1041,7 @@ class ForumThreadVM(
                     if (error is CancellationException) throw error
                     if (version != requestVersion) return@onFailure
                     _uiState.update {
-                        it.copy(isLoading = false, error = threadError(error))
+                        it.copy(isLoading = false, error = threadError(error), verificationUrl = verificationUrl(error))
                     }
                 }
         }
@@ -657,15 +1061,20 @@ class ForumThreadVM(
 
     companion object {
         /** Discuz 回复最短字数（与论坛 minpostsize 默认一致，服务端仍会兜底校验）。 */
-        private const val MIN_REPLY_CHARS = 21
+        private const val MIN_REPLY_CHARS = FORUM_MIN_REPLY_CHARS
 
-        fun factory(threadId: String, initialPostId: String = ""): ViewModelProvider.Factory =
+        fun factory(
+            threadId: String,
+            initialPostId: String = "",
+            initialPage: Int = 0
+        ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T =
                     ForumThreadVM(
                         threadId = threadId,
                         initialPostId = initialPostId,
+                        initialPage = initialPage,
                         repository = ForumRepository()
                     ) as T
             }

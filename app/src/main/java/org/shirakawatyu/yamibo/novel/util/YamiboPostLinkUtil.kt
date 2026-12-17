@@ -2,6 +2,7 @@ package org.shirakawatyu.yamibo.novel.util
 
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.shirakawatyu.yamibo.novel.util.reader.ReaderReturnBridge
 
 object YamiboPostLinkUtil {
     private val candidateRegex = Regex(
@@ -19,6 +20,18 @@ object YamiboPostLinkUtil {
         "www.yamibo.com",
         "yamibo.com"
     )
+
+    /** 以实际主机分流。外链的参数中也可能包含完整的论坛帖子地址。 */
+    internal fun isForumUrl(url: String): Boolean {
+        val parsed = url.toHttpUrlOrNull() ?: return false
+        return parsed.host in validHosts && parsed.username.isEmpty() && parsed.password.isEmpty() &&
+            parsed.port == (if (parsed.isHttps) 443 else 80)
+    }
+
+    internal fun isExternalLink(url: String): Boolean {
+        val absolute = if (url.startsWith("//")) "https:$url" else url
+        return Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:").containsMatchIn(absolute) && !isForumUrl(absolute)
+    }
     private val trailingPunctuation = setOf(
         '.', ',', ';', ':', '!', '?',
         '。', '，', '；', '：', '！', '？',
@@ -32,8 +45,31 @@ object YamiboPostLinkUtil {
             .firstOrNull()
     }
 
+    private fun resolveForumRelativeUrl(url: String?): String? {
+        val raw = url?.trim()?.replace("&amp;", "&").orEmpty()
+        if (raw.isBlank()) return null
+        if (isExternalLink(raw)) return null
+        return when {
+            raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true) -> raw
+            raw.startsWith("//") -> "https:$raw"
+            raw.startsWith("bbs.yamibo.com/", ignoreCase = true) ||
+                raw.startsWith("m.yamibo.com/", ignoreCase = true) ||
+                raw.startsWith("www.yamibo.com/", ignoreCase = true) ||
+                raw.startsWith("yamibo.com/", ignoreCase = true) -> "https://$raw"
+            raw.startsWith("/") -> "https://bbs.yamibo.com$raw"
+            raw.startsWith("forum.php", ignoreCase = true) ||
+                raw.startsWith("home.php", ignoreCase = true) ||
+                raw.startsWith("thread-", ignoreCase = true) ||
+                raw.startsWith("forum-", ignoreCase = true) ||
+                raw.startsWith("space-uid-", ignoreCase = true) ||
+                raw.startsWith("blog-", ignoreCase = true) -> "https://bbs.yamibo.com/$raw"
+            else -> raw
+        }
+    }
+
     fun extractThreadId(url: String?): String? {
-        val normalized = normalizePostUrl(url) ?: return null
+        val target = resolveForumRelativeUrl(url) ?: return null
+        val normalized = normalizePostUrl(target) ?: return null
         val parsed = normalized.toHttpUrlOrNull() ?: return null
         Regex("""^/thread-([1-9]\d*)""", RegexOption.IGNORE_CASE)
             .find(parsed.encodedPath)
@@ -47,7 +83,8 @@ object YamiboPostLinkUtil {
     }
 
     fun extractPostId(url: String?): String? {
-        val normalized = normalizePostUrl(url) ?: return null
+        val target = resolveForumRelativeUrl(url) ?: return null
+        val normalized = normalizePostUrl(target) ?: return null
         val parsed = normalized.toHttpUrlOrNull() ?: return null
         return parsed.queryParameter("pid")
             ?.takeIf { it.matches(Regex("""[1-9]\d*""")) }
@@ -55,6 +92,21 @@ object YamiboPostLinkUtil {
                 ?.let { Regex("^pid([1-9]\\d*)$", RegexOption.IGNORE_CASE).find(it) }
                 ?.groupValues
                 ?.getOrNull(1)
+    }
+
+    fun extractPage(url: String?): Int? {
+        val target = resolveForumRelativeUrl(url) ?: return null
+        val normalized = normalizePostUrl(target) ?: return null
+        val parsed = normalized.toHttpUrlOrNull() ?: return null
+        Regex("""^/thread-[1-9]\d*-([1-9]\d*)(?:-\d+)?\.html$""", RegexOption.IGNORE_CASE)
+            .find(parsed.encodedPath)
+            ?.groupValues
+            ?.getOrNull(1)
+            ?.toIntOrNull()
+            ?.let { return it }
+        return parsed.queryParameter("page")
+            ?.toIntOrNull()
+            ?.takeIf { it > 0 }
     }
     fun normalizePostUrl(url: String?): String? {
         return extractPostUrl(url)
@@ -80,6 +132,97 @@ object YamiboPostLinkUtil {
             }
             .build()
             .toString()
+    }
+
+    internal fun boardLink(url: String): Pair<String, Int>? {
+        val parsed = url.toHttpUrlOrNull() ?: return null
+        if (parsed.host !in validHosts) return null
+        val seo = Regex("""^/forum-([1-9]\d*)(?:-([1-9]\d*))?\.html$""").matchEntire(parsed.encodedPath)
+        if (seo != null && parsed.queryParameterNames.all { it == "mobile" }) {
+            val page = seo.groupValues[2].ifEmpty { "1" }.toIntOrNull() ?: return null
+            return seo.groupValues[1] to page
+        }
+        if (parsed.encodedPath != "/forum.php" || parsed.queryParameter("mod") != "forumdisplay" ||
+            parsed.queryParameterNames.any { it !in setOf("mod", "fid", "page", "mobile") }) return null
+        val fid = parsed.queryParameter("fid")?.takeIf { it.isPositiveId() } ?: return null
+        val page = (parsed.queryParameter("page") ?: "1").toIntOrNull()?.takeIf { it > 0 } ?: return null
+        return fid to page
+    }
+
+    internal fun nativeSpaceRoute(url: String): String? {
+        val resolved = resolveForumRelativeUrl(url) ?: return null
+        val parsed = resolved.toHttpUrlOrNull() ?: return null
+        if (parsed.host !in validHosts) return null
+        val path = parsed.encodedPath
+        Regex("""^/space-uid-([1-9]\d*)\.html$""").matchEntire(path)?.let {
+            return "NativeUserProfilePage/${it.groupValues[1]}"
+        }
+        val action = parsed.queryParameter("do")
+        val isSpace = path == "/home.php" && parsed.queryParameter("mod") == "space"
+        val params = parsed.queryParameterNames
+        if (path == "/home.php" && parsed.queryParameter("mod") == "spacecp" &&
+            parsed.queryParameter("ac") == "credit" && parsed.queryParameter("op") == "log" &&
+            params.all { it in setOf("mod", "ac", "op", "mobile") }) return "NativeCreditLogPage"
+        if (isSpace && action == "pm" && params.all { it in setOf("mod", "do", "page", "mobile") } &&
+            parsed.queryParameter("page") in listOf(null, "1")) return "NativeMessageCenterPage"
+        if (isSpace && action == "pm" && parsed.queryParameter("touid").isPositiveId() &&
+            parsed.queryParameter("subop") == "view") {
+            return "NativePrivateMessagePage/" + ReaderReturnBridge.encodeRouteArg(parsed.newBuilder().scheme("https").build().toString())
+        }
+        fun id(name: String) = parsed.queryParameter(name)?.takeIf { it.matches(Regex("[1-9][0-9]*")) }
+        if (Regex("""^/blog-\d+-\d+\.html$""").matches(path) ||
+            (isSpace && action == "blog" && id("id") != null)) {
+            return "NativeBlogDetailPage/" + ReaderReturnBridge.encodeRouteArg(parsed.newBuilder().scheme("https").build().toString())
+        }
+        if (isSpace && action == "notice" && params.all { it in setOf("mod", "do", "view", "type", "page", "mobile") } &&
+            parsed.queryParameter("page") in listOf(null, "1")) {
+            return "NativeMessageCenterPage"
+        }
+        if (!isSpace || parsed.queryParameter("page") != null) return null
+        val uid = id("uid")
+        val doId = id("doid")
+        if (action == "doing") {
+            val queryParts = buildList {
+                uid?.let { add("uid=$it") }
+                doId?.let { add("doid=$it") }
+            }
+            return if (queryParts.isEmpty()) "NativeDoingPage" else "NativeDoingPage?" + queryParts.joinToString("&")
+        }
+        if (action == "friend" && parsed.queryParameter("ac") == null && parsed.queryParameter("op") == null) {
+            return "NativeFriendPage"
+        }
+        if (action == "blog") {
+            return if (uid == null) "NativeBlogPage" else "NativeBlogPage?uid=$uid"
+        }
+        if (uid == null) {
+            return when (action) {
+                "wall" -> "NativeWall"
+                "album" -> when {
+                    parsed.queryParameter("picid") != null -> null
+                    parsed.queryParameter("id") == null -> "NativeAlbums"
+                    else -> id("id")?.let { "NativeAlbums?albumId=$it" }
+                }
+                else -> null
+            }
+        }
+        return when (action) {
+            null, "profile" -> "NativeUserProfilePage/$uid"
+            "thread" -> if (parsed.queryParameter("view") == "me" &&
+                params.all { it in setOf("mod", "do", "uid", "type", "view", "mobile") }) {
+                when (parsed.queryParameter("type")) {
+                    null, "thread" -> "NativeUserThreadsPage?tab=thread&uid=$uid"
+                    "reply" -> "NativeUserThreadsPage?tab=reply&uid=$uid"
+                    else -> null
+                }
+            } else null
+            "wall" -> "NativeWall/$uid"
+            "album" -> when {
+                parsed.queryParameter("picid") != null -> null
+                parsed.queryParameter("id") == null -> "NativeAlbums/$uid"
+                else -> id("id")?.let { "NativeAlbums/$uid?albumId=$it" }
+            }
+            else -> null
+        }
     }
 
     /**

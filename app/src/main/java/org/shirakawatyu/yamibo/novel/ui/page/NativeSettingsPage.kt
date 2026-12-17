@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -19,7 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -72,11 +73,14 @@ import org.shirakawatyu.yamibo.novel.util.reader.LocalCacheUtil
 fun NativeSettingsPage(
     onBack: () -> Unit,
     onOpenTheme: () -> Unit,
-    onOpenBackup: () -> Unit
+    onOpenBackup: () -> Unit,
+    onOpenUpdate: () -> Unit,
+    onOpenFeedback: () -> Unit
 ) {
-    val themePalette by GlobalData.themePalette.collectAsState()
-    val themeMode by GlobalData.themeMode.collectAsState()
-    val pureBlack by GlobalData.pureBlackMode.collectAsState()
+    val themePreference by GlobalData.themePreference.collectAsState()
+    val themePalette = themePreference.palette
+    val themeMode = themePreference.mode
+    val pureBlack = themePreference.pureBlack
     val languageMode by GlobalData.languageMode.collectAsState()
     val isDnsOptimizationEnabled by GlobalData.isDnsOptimizationEnabled.collectAsState()
     val isAutoClearCacheEnabled by GlobalData.isAutoClearCacheEnabled.collectAsState()
@@ -99,10 +103,18 @@ fun NativeSettingsPage(
     fun setLanguageMode(mode: String) {
         val normalized = LanguageModeUtil.normalize(mode)
         if (LanguageModeUtil.normalize(languageMode) == normalized) return
-        GlobalData.languageMode.value = normalized
-        SettingsUtil.saveLanguageMode(normalized)
-        LanguageModeUtil.applyForumCookies(normalized, null)
+        LanguageModeUtil.setDisplayMode(normalized)
         LanguageModeUtil.applyLocale(context, normalized)
+        scope.launch {
+            withContext(Dispatchers.Default) {
+                LanguageModeUtil.prewarmCommonUiLabels(context, normalized)
+            }
+            GlobalData.languageMode.value = normalized
+            withContext(Dispatchers.IO) {
+                SettingsUtil.saveLanguageMode(normalized)
+                LanguageModeUtil.applyForumCookies(normalized, null)
+            }
+        }
     }
 
     fun restoreDefaultSettings() {
@@ -164,7 +176,7 @@ fun NativeSettingsPage(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = headerContent)
                 }
                 Text(
-                    LanguageModeUtil.displayText("设置"),
+                    LanguageModeUtil.uiText("设置"),
                     Modifier.weight(1f),
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Medium,
@@ -185,6 +197,7 @@ fun NativeSettingsPage(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
         ) {
             // Theme
             SettingActionItem(
@@ -193,7 +206,10 @@ fun NativeSettingsPage(
                 enabled = true,
                 onClick = onOpenTheme
             )
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
 
             // Language
             SettingSwitchItem(
@@ -207,7 +223,10 @@ fun NativeSettingsPage(
                     )
                 }
             )
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
 
             // DNS Optimization
             SettingSwitchItem(
@@ -219,7 +238,10 @@ fun NativeSettingsPage(
                     SettingsUtil.saveDnsOptimizationEnabled(enabled)
                 }
             )
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
 
             SettingSwitchItem(
                 title = "自定义 DNS",
@@ -237,7 +259,10 @@ fun NativeSettingsPage(
                     }
                 }
             )
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
 
             SettingActionItem(
                 title = "自定义 DNS 地址",
@@ -248,7 +273,10 @@ fun NativeSettingsPage(
                     showCustomDnsDialog = true
                 }
             )
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
 
             // Forum Blocklist
             SettingSwitchItem(
@@ -257,7 +285,10 @@ fun NativeSettingsPage(
                 checked = isForumBlocklistEnabled,
                 onCheckedChange = ForumBlocklistManager::setEnabled
             )
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
 
             // Auto Sign-In
             SettingSwitchItem(
@@ -278,7 +309,10 @@ fun NativeSettingsPage(
                     }
                 }
             )
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
 
             // Auto Clear Cache
             SettingSwitchItem(
@@ -293,12 +327,35 @@ fun NativeSettingsPage(
                 onItemClick = { showClearCacheDialog = true }
             )
 
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
             SettingActionItem(
                 title = "备份管理",
                 subtitle = "导出与导入应用数据",
                 enabled = true,
                 onClick = onOpenBackup
+            )
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+            SettingActionItem(
+                title = "检查更新",
+                subtitle = "检查新版本",
+                enabled = true,
+                onClick = onOpenUpdate
+            )
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+            SettingActionItem(
+                title = "反馈建议",
+                subtitle = "错误日志与提交 GitHub issue",
+                enabled = true,
+                onClick = onOpenFeedback
             )
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -327,14 +384,10 @@ fun NativeSettingsPage(
     if (showClearCacheDialog) {
         AlertDialog(
             onDismissRequest = { showClearCacheDialog = false },
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.primary,
-            textContentColor = MaterialTheme.colorScheme.onSurface,
-            title = { Text(LanguageModeUtil.displayText("清理缓存"), fontSize = 18.sp) },
+            title = { Text(LanguageModeUtil.uiText("清理缓存")) },
             text = {
                 Text(
-                    LanguageModeUtil.displayText("当前缓存 ${formatFileSize(cacheSizeBytes)}，确定要清除吗？此操作不可恢复。"),
-                    fontSize = 15.sp
+                    LanguageModeUtil.uiText("当前缓存 ${formatFileSize(cacheSizeBytes)}，确定要清除吗？此操作不可恢复。")
                 )
             },
             confirmButton = {
@@ -349,15 +402,14 @@ fun NativeSettingsPage(
                     }
                 }) {
                     Text(
-                        LanguageModeUtil.displayText("确认"),
-                        color = yamiboDangerColor(),
-                        fontSize = 15.sp
+                        LanguageModeUtil.uiText("确认"),
+                        color = yamiboDangerColor()
                     )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearCacheDialog = false }) {
-                    Text(LanguageModeUtil.displayText("取消"), fontSize = 15.sp)
+                    Text(LanguageModeUtil.uiText("取消"))
                 }
             }
         )
@@ -366,16 +418,15 @@ fun NativeSettingsPage(
     if (showCustomDnsDialog) {
         AlertDialog(
             onDismissRequest = { showCustomDnsDialog = false },
-            containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text(LanguageModeUtil.displayText("自定义 DNS 地址")) },
+            title = { Text(LanguageModeUtil.uiText("自定义 DNS 地址")) },
             text = {
                 OutlinedTextField(
                     value = customDnsDraft,
                     onValueChange = { customDnsDraft = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    placeholder = { Text(LanguageModeUtil.displayText("例如 223.5.5.5")) },
-                    supportingText = { Text(LanguageModeUtil.displayText("填写 IP 地址或 DoH 地址，留空则恢复默认")) }
+                    placeholder = { Text(LanguageModeUtil.uiText("例如 223.5.5.5")) },
+                    supportingText = { Text(LanguageModeUtil.uiText("填写 IP 地址或 DoH 地址，留空则恢复默认")) }
                 )
             },
             confirmButton = {
@@ -390,11 +441,11 @@ fun NativeSettingsPage(
                         SettingsUtil.saveDnsOptimizationMode("auto")
                     }
                     showCustomDnsDialog = false
-                }) { Text(LanguageModeUtil.displayText("保存")) }
+                }) { Text(LanguageModeUtil.uiText("保存")) }
             },
             dismissButton = {
                 TextButton(onClick = { showCustomDnsDialog = false }) {
-                    Text(LanguageModeUtil.displayText("取消"))
+                    Text(LanguageModeUtil.uiText("取消"))
                 }
             }
         )
@@ -413,13 +464,13 @@ private fun SettingSwitchItem(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (onItemClick == null) Modifier else Modifier.clickable(onClick = onItemClick))
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(LanguageModeUtil.displayText(title), fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Text(LanguageModeUtil.uiText(title), fontSize = 16.sp, fontWeight = FontWeight.Medium)
             Text(
-                LanguageModeUtil.displayText(subtitle),
+                LanguageModeUtil.uiText(subtitle),
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -443,19 +494,19 @@ private fun SettingActionItem(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                LanguageModeUtil.displayText(title),
+                LanguageModeUtil.uiText(title),
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Medium,
                 color = if (enabled) MaterialTheme.colorScheme.onSurface
                 else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
             )
             Text(
-                LanguageModeUtil.displayText(subtitle),
+                LanguageModeUtil.uiText(subtitle),
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
                     alpha = if (enabled) 1f else 0.45f
@@ -463,7 +514,7 @@ private fun SettingActionItem(
             )
         }
         Icon(
-            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(
                 alpha = if (enabled) 1f else 0.45f

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="38dp"
+    android:height="38dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path android:pathData="M0 0H48V48H0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="48"
+                android:endY="48"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#DCF4FF" android:offset="0.0" />
+                <item android:color="#BAE6FC" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- 后层浅天蓝浪峰 -->
+    <path
+        android:fillColor="#58B4E6"
+        android:pathData="M11 31C15.5 23 22 14.5 30 16.5C34.2 17.5 36.8 20.8 36.5 24.5C34 21.5 29.5 21 26.8 23.8C24.8 25.8 25.5 29 28.5 31Z" />
+    <!-- 主层深海蓝卷浪 -->
+    <path
+        android:fillColor="#1B77B2"
+        android:pathData="M9.5 32.5C15 31.2 18.5 25.8 19.5 20.5C20.7 14 25.2 10.5 30.8 11.2C35.8 11.8 38.5 16.2 37.8 21C35.2 17.2 30.8 16.5 28 19.2C25.5 21.5 26 26.2 29.8 28.2C32.4 29.6 35.8 29.5 38.5 28.5V34.5C31.5 37.2 17.5 37.2 9.5 32.5Z" />
+    <!-- 浪花内弧白色高光 -->
+    <path
+        android:pathData="M21 26.5C22.2 20.5 25.5 15.5 30.8 15"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.1" />
+    <!-- 底部柔波纹 -->
+    <path
+        android:pathData="M13 33.8C19.5 35.6 28.5 35.6 35.5 33.5"
+        android:strokeColor="#E8F8FF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.0" />
+    <!-- 细腻水珠 -->
+    <path
+        android:fillColor="#1B77B2"
+        android:pathData="M15.2 16A1.5 1.5 0 1 0 15.2 19A1.5 1.5 0 1 0 15.2 16Z" />
+    <path
+        android:fillColor="#58B4E6"
+        android:pathData="M19.8 12A1.2 1.2 0 1 0 19.8 14.4A1.2 1.2 0 1 0 19.8 12Z" />
+</vector>

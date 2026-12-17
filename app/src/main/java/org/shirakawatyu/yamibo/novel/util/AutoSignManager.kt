@@ -54,6 +54,9 @@ enum class ManualSignResult {
 internal object TodaySignStatusCache {
     fun encode(date: String, status: TodaySignStatus): String = "$date:${status.name}"
 
+    fun merge(previous: String, today: String, status: TodaySignStatus): TodaySignStatus =
+        if (decode(previous, today) == TodaySignStatus.SIGNED) TodaySignStatus.SIGNED else status
+
     fun decode(value: String, today: String): TodaySignStatus? {
         val parts = value.split(":", limit = 2)
         if (parts.size != 2 || parts[0] != today) return null
@@ -71,6 +74,8 @@ internal data class CapturedSignPage(
 
 internal fun parseCapturedSignPage(html: String): CapturedSignPage {
     val document = Jsoup.parse(html)
+    // 排行中的“今日已打卡”属于其他用户，不能当成自己的成功提示。
+    document.select("#tblist").remove()
     val pageText = document.text()
     val signControlText = document
         .selectFirst(".signbtn a, .signbtn button, .signbtn input")
@@ -110,7 +115,7 @@ private val ACTION_ALREADY_MARKERS = listOf(
 )
 
 /** 简化版的挑战页识别：CF Turnstile / nox 中间件响应体里常见的标记。 */
-private fun looksLikeChallengePage(body: String): Boolean {
+internal fun looksLikeChallengePage(body: String): Boolean {
     val normalized = body.lowercase(Locale.ROOT)
     return normalized.contains("cf-chl-") ||
             normalized.contains("challenge-platform") ||
@@ -157,7 +162,7 @@ object AutoSignManager {
         return sdf.format(Date())
     }
 
-    private fun getCurrentAccountHash(): Int? {
+    internal fun getCurrentAccountHash(): Int? {
         val cookie = GlobalData.currentCookie
         val authMatch = Regex("EeqY_2132_auth=([^;]+)").find(cookie)
         return authMatch?.groupValues?.get(1)?.hashCode()
@@ -191,17 +196,22 @@ object AutoSignManager {
         updateQuota(hash, date, MAX_DAILY_RETRIES, 0)
     }
 
-    private suspend fun getCachedTodaySignStatus(hash: Int, today: String): TodaySignStatus? {
+    internal suspend fun getCachedTodaySignStatus(hash: Int, today: String): TodaySignStatus? {
         val rawStatus = GlobalData.dataStore?.data?.first()?.get(getSignStatusKey(hash))
         return rawStatus?.let { TodaySignStatusCache.decode(it, today) }
     }
 
-    private suspend fun saveTodaySignStatus(hash: Int, date: String, status: TodaySignStatus) {
-        if (status == TodaySignStatus.UNKNOWN) return
+    internal suspend fun saveTodaySignStatus(hash: Int, date: String, status: TodaySignStatus) {
+        if (status == TodaySignStatus.UNKNOWN || hash != getCurrentAccountHash() || date != getServerToday()) return
+        val key = getSignStatusKey(hash)
+        // 积分流水和网页可先后返回，迟到的未签到页面不能覆盖当天已确认的打卡。
         GlobalData.dataStore?.edit {
-            it[getSignStatusKey(hash)] = TodaySignStatusCache.encode(date, status)
+            val confirmed = TodaySignStatusCache.merge(it[key].orEmpty(), date, status)
+            it[key] = TodaySignStatusCache.encode(date, confirmed)
         }
-        _todaySignStatus.value = status
+        if (hash == getCurrentAccountHash() && date == getServerToday()) {
+            _todaySignStatus.value = getCachedTodaySignStatus(hash, date) ?: status
+        }
     }
 
     suspend fun resetQuota(hash: Int? = getCurrentAccountHash()) {
@@ -238,6 +248,7 @@ object AutoSignManager {
         val snapshot = html
         captureScope.launch {
             val captured = parseCapturedSignPage(snapshot)
+            if (accountHash != getCurrentAccountHash()) return@launch
             val today = getServerToday()
             if (captured.status != TodaySignStatus.UNKNOWN) {
                 saveTodaySignStatus(accountHash, today, captured.status)
@@ -262,7 +273,7 @@ object AutoSignManager {
         val accountHash = getCurrentAccountHash() ?: return@withContext TodaySignStatus.UNKNOWN
         val today = getServerToday()
         val cached = getCachedTodaySignStatus(accountHash, today)
-        if (!forceRefresh) {
+        if (!forceRefresh || cached == TodaySignStatus.SIGNED) {
             cached?.let {
                 _todaySignStatus.value = it
                 return@withContext it
@@ -274,32 +285,12 @@ object AutoSignManager {
                 .create(SignApi::class.java)
                 .fetchHtml("${BASE_URL}plugin.php?id=zqlj_sign")
                 .string()
-            val document = Jsoup.parse(html)
-            val pageText = document.text()
-            if (SIGNED_MARKERS.any(pageText::contains)) {
-                TodaySignStatus.SIGNED
-            } else if (
-                document.select(".signbtn, a[href*=zqlj_sign], input[value*=签到]").isNotEmpty() ||
-                NOT_SIGNED_MARKERS.any(pageText::contains)
-            ) {
-                TodaySignStatus.NOT_SIGNED
-            } else {
-                TodaySignStatus.UNKNOWN
-            }
+            if (looksLikeChallengePage(html)) TodaySignStatus.UNKNOWN else parseCapturedSignPage(html).status
         }.getOrDefault(TodaySignStatus.UNKNOWN)
 
-        if (status == TodaySignStatus.UNKNOWN) {
-            // 网络被 WAF 拦截时，保留当天从可见签到页捕获的状态，避免 UI 状态倒退。
-            cached?.let {
-                _todaySignStatus.value = it
-                return@withContext it
-            }
-            _todaySignStatus.value = status
-        } else {
-            saveTodaySignStatus(accountHash, today, status)
-            _todaySignStatus.value = status
-        }
-        status
+        saveTodaySignStatus(accountHash, today, status)
+        if (accountHash != getCurrentAccountHash() || today != getServerToday()) return@withContext TodaySignStatus.UNKNOWN
+        (getCachedTodaySignStatus(accountHash, today) ?: status).also { _todaySignStatus.value = it }
     }
 
     suspend fun checkAndSignIfNeeded(
@@ -311,6 +302,9 @@ object AutoSignManager {
             val accountHash = getCurrentAccountHash()
                 ?: return@withContext ManualSignResult.FAILED
             val today = getServerToday()
+            if (!force && getCachedTodaySignStatus(accountHash, today) == TodaySignStatus.SIGNED) {
+                return@withContext ManualSignResult.ALREADY_SIGNED
+            }
             var (savedDate, launchCount, resumeCount) = getCurrentQuota(accountHash)
 
             if (today != savedDate) {
@@ -364,7 +358,7 @@ object AutoSignManager {
                         AppErrorLog.record("签到被 WAF 拦截：请在签到页完成验证后重试")
                         showFailureHint(
                             context, force, accountHash, today,
-                            "签到请求被论坛拦截，请稍后重试"
+                            "论坛要求验证，请在浏览器中完成打卡"
                         )
                         return@withContext ManualSignResult.WAF_BLOCKED
                     }
@@ -401,7 +395,7 @@ object AutoSignManager {
                         AppErrorLog.record("签到被 WAF 拦截：请在签到页完成验证后重试")
                         showFailureHint(
                             context, force, accountHash, today,
-                            "签到请求被论坛拦截，请稍后重试"
+                            "论坛要求验证，请在浏览器中完成打卡"
                         )
                         ManualSignResult.WAF_BLOCKED
                     }
@@ -425,7 +419,7 @@ object AutoSignManager {
                     AppErrorLog.record("签到被 WAF 拦截($code)：请在签到页完成验证后重试")
                     showFailureHint(
                         context, force, accountHash, today,
-                        "签到请求被论坛拦截，请稍后重试"
+                        "论坛要求验证，请在浏览器中完成打卡"
                     )
                     ManualSignResult.WAF_BLOCKED
                 } else {
@@ -507,6 +501,6 @@ object AutoSignManager {
         val hintKey = "$accountHash:$today"
         if (lastAutomaticFailureHintKey == hintKey) return
         lastAutomaticFailureHintKey = hintKey
-        showToast(context, "自动签到未完成，可点击头像手动签到")
+        showToast(context, "自动签到未完成，可点头像进入签到页，在论坛网页手动打卡")
     }
 }

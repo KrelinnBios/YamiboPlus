@@ -430,6 +430,7 @@ class SpacePaginationParserTest {
         assertEquals("572320", item.tid)
         assertEquals("不清楚", item.replyExcerpt)
         assertEquals("点评", item.entryType)
+        assertEquals("41609509", item.postId)
         assertTrue(item.url.contains("pid=41609509"))
     }
 
@@ -449,13 +450,11 @@ class SpacePaginationParserTest {
             </body></html>
         """.trimIndent()
 
-        assertEquals(
-            "2026-8-21 09:08",
-            SpaceDesktopParser.parseUserThreadTargetTime(
-                html,
-                postId = "41609509",
-                excerpt = "不清楚"
-            )
+        val times = SpaceDesktopParser.parseUserThreadTargetTimes(
+            html, "41609509", listOf("不清楚", "其他内容", "")
         )
+        assertEquals("2026-8-21 09:08", times["不清楚"])
+        assertEquals("2026-8-20 12:34", times["其他内容"])
+        assertEquals("2026-8-20 12:34", times[""])
     }
 }

@@ -94,7 +94,11 @@ data class DoingComment(
     val content: String,
     val contentImages: List<ForumInlineImage> = emptyList(),
     val replyUrl: String = "",
-    val deleteUrl: String = ""
+    val deleteUrl: String = "",
+    val authorUid: String = "",
+    val replyToName: String = "",
+    val replyToUid: String = "",
+    val repliesToRecord: Boolean = false
 )
 
 /** 论坛正文中需要在原位置显示的图片（记录页目前主要是 comcom 表情）。 */
@@ -119,7 +123,8 @@ data class SpaceListRequest(
     val view: String = "",
     val type: String = "",
     val categoryId: String = "",
-    val fuid: String = ""
+    val fuid: String = "",
+    val doId: String = ""
 )
 
 data class SpaceTabSpec(
@@ -132,7 +137,17 @@ data class SpaceListPage(
     val previousUrl: String? = null,
     val nextUrl: String? = null,
     val categories: List<SpaceCategory> = emptyList(),
-    val friendFilters: List<SpaceFriendFilter> = emptyList()
+    val friendFilters: List<SpaceFriendFilter> = emptyList(),
+    val replyCursor: ReplyCursor? = null
+) {
+    val hasMore: Boolean get() = nextUrl != null || replyCursor != null
+}
+
+/** 回复和点评各自分页，合并后未展示的条目留给下一页。 */
+data class ReplyCursor(
+    val pending: List<SpaceListItem> = emptyList(),
+    val replyPage: Int? = 1,
+    val commentPage: Int? = 1
 )
 
 data class SpaceCategory(

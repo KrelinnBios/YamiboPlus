@@ -1,6 +1,9 @@
 package org.shirakawatyu.yamibo.novel.util
 
 import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.withContext
 import org.shirakawatyu.yamibo.novel.global.GlobalData
 
 /**
@@ -13,6 +16,20 @@ object CurrentUserUtil {
     private val keyUid = stringPreferencesKey("current_uid")
     private val keyUsername = stringPreferencesKey("current_username")
     private val keyAvatar = stringPreferencesKey("current_avatar")
+
+    /** 启动初始化阶段挂起恢复已保存的用户信息，避免冷启动首帧进入业务页时 uid 尚未就绪。 */
+    suspend fun loadSuspend(): String {
+        val prefs = withContext(Dispatchers.IO) {
+            runCatching { GlobalData.dataStore?.data?.firstOrNull() }.getOrNull()
+        } ?: return GlobalData.currentUid
+        val savedUid = prefs[keyUid]?.trim().orEmpty()
+        if (savedUid.matches(Regex("[1-9]\\d*"))) {
+            GlobalData.currentUid = savedUid
+        }
+        prefs[keyUsername]?.let { GlobalData.currentUserName = it }
+        prefs[keyAvatar]?.let { GlobalData.currentUserAvatar = it }
+        return GlobalData.currentUid
+    }
 
     /** 启动时从本地读取已保存的用户信息。 */
     fun load(callback: (String) -> Unit = {}) {

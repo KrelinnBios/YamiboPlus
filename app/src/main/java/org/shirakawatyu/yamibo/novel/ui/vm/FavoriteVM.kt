@@ -49,6 +49,19 @@ import java.util.concurrent.atomic.AtomicReference
 
 enum class FetchState { IDLE, BACKGROUND, MANUAL }
 
+internal fun matchesMangaFavorite(fav: Favorite, targetUrl: String): Boolean {
+    val normalizedTarget = FavoriteUtil.normalizeUrl(targetUrl)
+    if (FavoriteUtil.normalizeUrl(fav.url) == normalizedTarget) return true
+    if (fav.type == 2) {
+        val targetTid = MangaTitleCleaner.extractTidFromUrl(targetUrl)
+        if (targetTid != null) {
+            if (MangaTitleCleaner.extractTidFromUrl(fav.url) == targetTid) return true
+            if (fav.lastMangaUrl?.let(MangaTitleCleaner::extractTidFromUrl) == targetTid) return true
+        }
+    }
+    return false
+}
+
 class FavoriteVM(private val applicationContext: Context) : ViewModel() {
     companion object {
         /** 手动检查小说很快结束时，至少让加载圈稳定可见一小段时间，避免闪烁。 */
@@ -101,6 +114,7 @@ class FavoriteVM(private val applicationContext: Context) : ViewModel() {
     private val updateCheckVisibleSince = mutableMapOf<String, Long>()
     private val updateCheckHideJobs = mutableMapOf<String, Job>()
     private val typeProbeJobs = mutableMapOf<String, Job>()
+    private val failedTypeProbeUrls = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val typeProbeJobsLock = Any()
     private var classificationQueueJob: Job? = null
     private var lastNavigateTime = 0L
@@ -227,6 +241,7 @@ class FavoriteVM(private val applicationContext: Context) : ViewModel() {
      */
     fun probeFavoriteTypeInBackground(favorite: Favorite) {
         if (getStoredFavoriteType(favorite) != 0) return
+        if (favorite.url in failedTypeProbeUrls) return
         val alreadyProbing = synchronized(typeProbeJobsLock) {
             typeProbeJobs[favorite.url]?.isActive == true
         }
@@ -238,9 +253,11 @@ class FavoriteVM(private val applicationContext: Context) : ViewModel() {
                 val result = probeFavoriteTypeSuspend(favorite)
                 if (result == null) return@launch
 
+                failedTypeProbeUrls.remove(url)
                 applyTypeProbeResult(favorite, result)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
+                failedTypeProbeUrls.add(url)
                 Log.e(logTag, "后台探测收藏类型失败: ${favorite.url}", e)
             } finally {
                 synchronized(typeProbeJobsLock) { typeProbeJobs.remove(url) }
@@ -701,7 +718,7 @@ class FavoriteVM(private val applicationContext: Context) : ViewModel() {
         viewModelScope.launch(Dispatchers.IO) {
             stateMutex.withLock {
                 val updated = allFavorites.map { fav ->
-                    if (fav.url == favoriteUrl) {
+                    if (matchesMangaFavorite(fav, favoriteUrl)) {
                         val updatedFav = fav.copy(
                             lastMangaUrl = chapterUrl,
                             lastChapter = chapterTitle,
