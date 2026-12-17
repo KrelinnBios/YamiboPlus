@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.lerp
 import kotlin.math.abs
 
 data class YamiboComponentColors(
@@ -33,6 +34,26 @@ fun yamiboComponentColors(scheme: ColorScheme): YamiboComponentColors {
         bottomBarContainer = if (isDark) scheme.surfaceContainerHighest else scheme.surfaceContainer,
         destructiveIcon = scheme.primary
     )
+}
+
+internal fun bottomNavSelectionColors(scheme: ColorScheme, bar: Color): Pair<Color, Color> {
+    fun contrast(a: Color, b: Color): Float {
+        val low = minOf(a.luminance(), b.luminance())
+        val high = maxOf(a.luminance(), b.luminance())
+        return (high + 0.05f) / (low + 0.05f)
+    }
+
+    val regular = scheme.primaryContainer
+    val indicator = if (contrast(regular, bar) >= 1.35f) regular else {
+        val stronger = listOf(0.20f, 0.28f, 0.36f, 0.48f).map { lerp(bar, scheme.primary, it) }
+        stronger.firstOrNull { contrast(it, bar) >= 1.35f }
+            ?: lerp(bar, scheme.onSurface, 0.44f).takeIf { contrast(it, bar) >= 1.35f }
+            ?: scheme.onSurface
+    }
+    val icon = listOf(scheme.primary, scheme.onPrimaryContainer, scheme.onSurface)
+        .firstOrNull { contrast(it, indicator) >= 3f }
+        ?: if (contrast(Color.Black, indicator) >= contrast(Color.White, indicator)) Color.Black else Color.White
+    return indicator to icon
 }
 
 internal val LocalYamiboComponentColors = compositionLocalOf<YamiboComponentColors?> { null }

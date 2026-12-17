@@ -13,6 +13,7 @@ import okhttp3.MultipartBody
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.jsoup.Jsoup
+import org.shirakawatyu.yamibo.novel.global.GlobalData
 import org.shirakawatyu.yamibo.novel.global.YamiboRetrofit
 import org.shirakawatyu.yamibo.novel.util.YamiboSession
 import java.io.ByteArrayOutputStream
@@ -205,6 +206,9 @@ object ForumImageUploader {
         image: PreparedImage
     ): String {
         val cookie = YamiboSession.desktopCookie(YamiboSession.cookieFor(url))
+        check(ticket.uid == GlobalData.currentUid && YamiboSession.hasAuthenticationCookie(cookie)) {
+            "论坛登录已变化，请重新打开编辑器"
+        }
         val body = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("uid", ticket.uid)
@@ -225,6 +229,8 @@ object ForumImageUploader {
             .build()
         val uploadClient = YamiboRetrofit.okHttpClient.newBuilder()
             .retryOnConnectionFailure(false)
+            .followRedirects(false)
+            .followSslRedirects(false)
             .callTimeout(120, TimeUnit.SECONDS)
             .writeTimeout(60, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)

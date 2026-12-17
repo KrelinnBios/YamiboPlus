@@ -7,6 +7,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.outlined.SentimentSatisfied
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,6 +73,8 @@ fun YamiboTextEditorDialog(
     showForumSmilies: Boolean = false,
     confirmEnabled: Boolean = true,
     inputVisible: Boolean = true,
+    showCancelAction: Boolean = true,
+    onPickImages: (() -> Unit)? = null,
     beforeInput: (@Composable ((String) -> Unit) -> Unit)? = null
 ) {
     var value by remember(draftKey) {
@@ -193,7 +196,8 @@ fun YamiboTextEditorDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (showForumSmilies) {
-                        IconButton(enabled = !busy, onClick = { showSmilies = !showSmilies }) {
+                        IconButton(enabled = !busy, onClick = { showSmilies = !showSmilies },
+                            modifier = if (onPickImages != null) Modifier.size(42.dp) else Modifier) {
                             Icon(
                                 Icons.Outlined.SentimentSatisfied,
                                 contentDescription = if (showSmilies) "收起表情" else "论坛表情",
@@ -201,9 +205,15 @@ fun YamiboTextEditorDialog(
                             )
                         }
                     }
+                    if (onPickImages != null) {
+                        IconButton(enabled = !busy, onClick = onPickImages, modifier = Modifier.size(42.dp)) {
+                            Icon(Icons.Default.Image, contentDescription = "添加图片",
+                                tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
                     Text(
                         text = if (inputVisible) countText else "",
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).padding(start = if (onPickImages != null) 4.dp else 0.dp),
                         color = countColor,
                         style = MaterialTheme.typography.labelSmall
                     )
@@ -219,10 +229,12 @@ fun YamiboTextEditorDialog(
                             Text("清空")
                         }
                     }
-                    TextButton(enabled = !busy, onClick = onDismiss) {
-                        Text("取消")
+                    if (showCancelAction) {
+                        TextButton(enabled = !busy, onClick = onDismiss) {
+                            Text("取消")
+                        }
+                        Spacer(Modifier.width(8.dp))
                     }
-                    Spacer(Modifier.width(8.dp))
                     Button(
                         enabled = canConfirm,
                         onClick = {

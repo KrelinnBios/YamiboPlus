@@ -3,6 +3,12 @@ package org.shirakawatyu.yamibo.novel.ui.vm
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import android.content.Context
+import android.net.Uri
+import androidx.compose.runtime.mutableStateMapOf
+import org.shirakawatyu.yamibo.novel.util.forum.ForumImageUploader
+import org.shirakawatyu.yamibo.novel.util.forum.UploadedImage
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
@@ -528,7 +534,8 @@ internal suspend fun executeReplySubmission(
     threadId: String,
     forumId: String,
     message: String,
-    quotePost: ForumPost?
+    quotePost: ForumPost?,
+    attachments: List<UploadedImage> = emptyList()
 ): Result<String> {
     if (quotePost == null && message.trim().length < FORUM_MIN_REPLY_CHARS) {
         return Result.failure(
@@ -540,8 +547,10 @@ internal suspend fun executeReplySubmission(
         repository.replyThread(
             threadId = threadId,
             forumId = forumId,
-            message = message,
-            quotePost = quotePost
+            message = if (attachments.isEmpty()) message else message + "\n\n" +
+                attachments.joinToString("\n") { it.code },
+            quotePost = quotePost,
+            attachmentFields = attachments.flatMap { it.formFields.entries }.associate { it.key to it.value }
         )
     }.onSuccess {
         draftStore.clearIfRevisionMatches(threadId, quotePost?.id, submittedRevision)
@@ -1045,38 +1054,84 @@ class ForumThreadVM(
         }
     }
 
-    fun submitReply(message: String, quotePost: ForumPost?, onResult: (Boolean, String) -> Unit) {
-        // 直接回复主题时提前校验最小字数（论坛普遍要求 21 字符），
-        // 避免白跑一次网络请求；引用回复最终会拼上引用内容，交给服务端判定。
+    private data class ReplyImageKey(val account: String, val session: Long, val quote: String)
+    private val replyImages = mutableStateMapOf<ReplyImageKey, List<Uri>>()
+    private val uploadedReplyImages = mutableMapOf<Pair<ReplyImageKey, Uri>, UploadedImage>()
+
+    private fun replyImageKey(quoteId: String?) = ReplyImageKey(GlobalData.currentUid, GlobalData.sessionGeneration, quoteId.orEmpty())
+
+    fun selectedReplyImages(quoteId: String?): List<Uri> = replyImages[replyImageKey(quoteId)].orEmpty()
+
+    fun addReplyImages(quoteId: String?, uris: List<Uri>) {
+        val key = replyImageKey(quoteId)
+        if (key.account.isBlank()) return
+        replyImages[key] = (replyImages[key].orEmpty() + uris.filter { it.scheme == "content" })
+            .distinct().take(4)
+    }
+
+    fun removeReplyImage(quoteId: String?, uri: Uri) {
+        val key = replyImageKey(quoteId)
+        replyImages[key] = replyImages[key].orEmpty() - uri
+        synchronized(uploadedReplyImages) { uploadedReplyImages.remove(key to uri) }
+    }
+
+    fun clearReplyImages(quoteId: String?) {
+        val key = replyImageKey(quoteId)
+        replyImages.remove(key)
+        synchronized(uploadedReplyImages) { uploadedReplyImages.keys.removeAll { it.first == key } }
+    }
+
+    fun submitReply(
+        message: String,
+        quotePost: ForumPost?,
+        context: Context,
+        onResult: (Boolean, String) -> Unit
+    ) {
         if (quotePost == null && message.trim().length < MIN_REPLY_CHARS) {
-            onResult(false, "回复内容至少需要 $MIN_REPLY_CHARS 个字符（当前 ${message.trim().length} 个）")
+            onResult(false, "回复内容至少需要 $MIN_REPLY_CHARS 个字符，当前 ${message.trim().length} 个")
             return
         }
         val forumId = _uiState.value.thread?.forumId.orEmpty()
+        val imageKey = replyImageKey(quotePost?.id)
+        val selectedImages = replyImages[imageKey].orEmpty()
         viewModelScope.launch(Dispatchers.IO) {
-            executeReplySubmission(
-                repository = repository,
-                draftStore = draftStore,
-                threadId = threadId,
-                forumId = forumId,
-                message = message,
-                quotePost = quotePost
-            )
-                .onSuccess { result ->
-                    withContext(Dispatchers.Main) {
-                        onResult(true, result)
-                        refreshToLastPage()
+            val result = runCatching {
+                val attachments = if (selectedImages.isEmpty()) {
+                    emptyList()
+                } else {
+                    val ticket = repository.loadReplyImageTicket(threadId, forumId, quotePost?.id)
+                    check(ticket.uid == imageKey.account) { "论坛登录已变化，请重新打开回复框" }
+                    selectedImages.map { uri ->
+                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                        check(GlobalData.currentUid == imageKey.account && GlobalData.sessionGeneration == imageKey.session) {
+                            "论坛登录已变化，请重新打开回复框"
+                        }
+                        val key = imageKey to uri
+                        synchronized(uploadedReplyImages) { uploadedReplyImages[key] }
+                            ?: ForumImageUploader.uploadThreadAttachment(
+                                ticket, ForumImageUploader.prepareImage(context.applicationContext, uri)
+                            ).also { image -> synchronized(uploadedReplyImages) { uploadedReplyImages[key] = image } }
                     }
                 }
-                .onFailure { error ->
-                    if (error is CancellationException) throw error
-                    withContext(Dispatchers.Main) {
-                        onResult(false, error.message ?: "回复失败，请稍后重试")
-                    }
+                check(GlobalData.currentUid == imageKey.account && GlobalData.sessionGeneration == imageKey.session) {
+                    "论坛登录已变化，请重新打开回复框"
                 }
+                executeReplySubmission(repository, draftStore, threadId, forumId, message, quotePost, attachments)
+                    .getOrThrow()
+            }
+            result.onSuccess {
+                withContext(Dispatchers.Main) {
+                    replyImages.remove(imageKey)
+                    synchronized(uploadedReplyImages) { uploadedReplyImages.keys.removeAll { key -> key.first == imageKey } }
+                    onResult(true, it)
+                    refreshToLastPage()
+                }
+            }.onFailure { error ->
+                if (error is CancellationException) throw error
+                withContext(Dispatchers.Main) { onResult(false, error.message ?: "回复失败，请稍后再试") }
+            }
         }
     }
-
     /**
      * 回复成功后新楼层位于主题末页，直接跳到末页展示，避免回到首页看不到刚发的回复。
      */

@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import org.shirakawatyu.yamibo.novel.ui.theme.bottomNavSelectionColors
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboComponentColors
 import org.shirakawatyu.yamibo.novel.ui.vm.BottomNavBarVM
 
@@ -50,9 +51,8 @@ fun BottomNavBar(
 
     val componentColors = yamiboComponentColors()
     val containerColor = componentColors.bottomBarContainer
-    val selectedColor = MaterialTheme.colorScheme.primary
+    val (indicatorColor, selectedColor) = bottomNavSelectionColors(MaterialTheme.colorScheme, containerColor)
     val unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val indicatorColor = MaterialTheme.colorScheme.primaryContainer
 
     Box(
         modifier = Modifier

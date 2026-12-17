@@ -24,6 +24,7 @@ import org.shirakawatyu.yamibo.novel.bean.forum.ForumSearchPage
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumThreadDetail
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumThreadPage
 import org.shirakawatyu.yamibo.novel.global.YamiboRetrofit
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.shirakawatyu.yamibo.novel.global.GlobalData
 import org.shirakawatyu.yamibo.novel.util.network.ForumImageSessionPolicy
 import org.shirakawatyu.yamibo.novel.network.ForumApi
@@ -39,6 +40,7 @@ import org.shirakawatyu.yamibo.novel.util.YamiboSession
 import org.shirakawatyu.yamibo.novel.util.browser.ForumVerificationRequiredException
 import org.shirakawatyu.yamibo.novel.util.forum.DiscuzForm
 import org.shirakawatyu.yamibo.novel.util.forum.DiscuzFormClient
+import org.shirakawatyu.yamibo.novel.util.forum.UploadTicket
 import org.shirakawatyu.yamibo.novel.util.forum.confirmPublication
 import retrofit2.HttpException
 import java.io.File
@@ -174,7 +176,13 @@ class ForumRepository(
     },
     private val homeCacheDirProvider: () -> File? = {
         runCatching { YamiboApplication.globalCacheDir }.getOrNull()
-    }
+    },
+    private val replyFormFetcher: (String, String) -> Pair<String, String> = { url, referer ->
+        DiscuzFormClient.fetchDesktopHtml(url, referer)
+    },
+    private val replyFormSubmitter: (String, List<Pair<String, String>>, String) -> Pair<String, String> =
+        DiscuzFormClient::submitDesktopForm,
+    private val replyAccountUidProvider: () -> String = { GlobalData.currentUid }
 ) {
     private data class CachedForumIndex(
         val accountKey: String,
@@ -814,6 +822,42 @@ suspend fun votePoll(poll: ForumPoll, optionIds: List<String>) {
     }
 
     /** 回复主题；只提交电脑版网页表单，引用回复直接使用 repquote，支持附带图片附件。 */
+    private fun loadDesktopReplyForm(threadId: String, forumId: String, quoteId: String?): Pair<DiscuzForm, String> {
+        require(threadId.toLongOrNull()?.let { it > 0 } == true &&
+            forumId.toLongOrNull()?.let { it > 0 } == true &&
+            (quoteId == null || quoteId.toLongOrNull()?.let { it > 0 } == true)) {
+            "回复目标已失效，请重新打开主题"
+        }
+        val quote = quoteId?.let { "&repquote=$it" }.orEmpty()
+        val url = "https://bbs.yamibo.com/forum.php?mod=post&action=reply&fid=$forumId&tid=$threadId$quote&mobile=no"
+        val (html, loadedUrl) = replyFormFetcher(url, threadReferer(threadId))
+        val loaded = loadedUrl.toHttpUrlOrNull()
+        check(loaded?.scheme == "https" && loaded.host == "bbs.yamibo.com" && loaded.port == 443) {
+            "论坛回复表单地址异常"
+        }
+        val form = DiscuzFormClient.parseForm(html, loadedUrl, "textarea[name=message]")
+        val action = form.action.toHttpUrlOrNull()
+        check(action?.scheme == "https" && action.host == "bbs.yamibo.com" && action.port == 443 &&
+            action.encodedPath == "/forum.php" && action.queryParameter("mod") == "post" &&
+            action.queryParameter("action") == "reply" &&
+            action.queryParameter("tid") == threadId && action.queryParameter("fid") == forumId &&
+            !form["formhash"].isNullOrBlank()) {
+            "论坛未提供有效的原生回复表单"
+        }
+        check(form["repquote"].isNullOrBlank() || form["repquote"] == quoteId) {
+            "引用目标已变化，请重新打开回复框"
+        }
+        return form to loadedUrl
+    }
+
+    fun loadReplyImageTicket(threadId: String, forumId: String, quoteId: String?): UploadTicket {
+        val account = replyAccountUidProvider()
+        check(account.isNotBlank()) { "请先登录论坛" }
+        val (form, _) = loadDesktopReplyForm(threadId, forumId, quoteId)
+        return form.uploadTicket?.takeIf { it.uid == account && it.uid == replyAccountUidProvider() }
+            ?: error("论坛没有为这条回复开放图片上传")
+    }
+
     suspend fun replyThread(
         threadId: String,
         forumId: String,
@@ -826,10 +870,10 @@ suspend fun votePoll(poll: ForumPoll, optionIds: List<String>) {
             ?: throw IllegalStateException("回复校验已失效，请刷新页面")
 
         if (attachmentFields.isNotEmpty()) {
-            val quoteParam = quotePost?.id?.takeIf(String::isNotBlank)?.let { "&repquote=$it" }.orEmpty()
-            val formUrl = "https://bbs.yamibo.com/forum.php?mod=post&action=reply&fid=$fid&tid=$threadId$quoteParam&mobile=no"
-            val (formHtml, loadedUrl) = DiscuzFormClient.fetchDesktopHtml(formUrl, threadReferer(threadId))
-            val form = DiscuzFormClient.parseForm(formHtml, loadedUrl, "textarea[name=message]")
+            val (form, loadedUrl) = loadDesktopReplyForm(threadId, fid, quotePost?.id)
+            check(form.uploadTicket?.uid == replyAccountUidProvider() && replyAccountUidProvider().isNotBlank()) {
+                "论坛登录或上传权限已变化，请重新打开回复框"
+            }
             val values = linkedMapOf<String, String?>(
                 "message" to message,
                 "usesig" to "1",
@@ -837,7 +881,7 @@ suspend fun votePoll(poll: ForumPoll, optionIds: List<String>) {
             )
             attachmentFields.forEach { (k, v) -> values[k] = v }
             val filled = form.with(values)
-            val (respBody, finalUrl) = DiscuzFormClient.submitDesktopForm(filled.action, filled.fields, loadedUrl)
+            val (respBody, finalUrl) = replyFormSubmitter(filled.action, filled.fields, loadedUrl)
             DiscuzFormClient.requireActionSuccess(respBody, filled.action, finalUrl, isAjax = "inajax=1" in filled.action)
             errorLogger("回复电脑版表单结果（带附件）：已发表")
             invalidateThreadCache(threadId)

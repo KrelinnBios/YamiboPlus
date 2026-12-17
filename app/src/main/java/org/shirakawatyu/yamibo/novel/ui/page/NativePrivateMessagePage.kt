@@ -76,6 +76,8 @@ fun NativePrivateMessagePage(
     val colors = yamiboComponentColors()
     var input by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
+    val peerUid = conversation?.touid
+    val openPeerProfile: (String) -> Unit = { uid -> navController.navigate("NativeUserProfilePage/$uid") }
     val peerAvatar = conversation?.messages
         ?.firstOrNull { !it.isSelf && !it.avatarUrl.isNullOrBlank() }
         ?.avatarUrl
@@ -107,12 +109,13 @@ fun NativePrivateMessagePage(
                     )
                 }
                 if (!peerAvatar.isNullOrBlank()) {
-                    SpaceAvatar(peerAvatar, 32)
+                    SpaceAvatar(peerAvatar, 32, Modifier.nativeProfileClickable(peerUid, openPeerProfile))
                     Spacer(Modifier.width(9.dp))
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = conversation?.title?.ifBlank { "私信" } ?: "私信",
+                        modifier = Modifier.nativeProfileClickable(peerUid, openPeerProfile),
                         color = colors.topBarContent,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Medium,
@@ -196,7 +199,7 @@ fun NativePrivateMessagePage(
                             "pm-" + index + "-" + message.time + "-" + message.content.hashCode()
                         }
                     ) { index, bubble ->
-                        MessageBubble(bubble)
+                        MessageBubble(bubble, peerUid, openPeerProfile)
                         val nextUrl = current.nextUrl
                         if (index >= current.messages.lastIndex - 4 && nextUrl != null && error == null) {
                             LaunchedEffect(nextUrl) {
@@ -318,14 +321,18 @@ fun NativePrivateMessagePage(
 }
 
 @Composable
-private fun MessageBubble(bubble: PrivateMessageBubble) {
+private fun MessageBubble(
+    bubble: PrivateMessageBubble,
+    peerUid: String?,
+    onOpenProfile: (String) -> Unit
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (bubble.isSelf) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Top
     ) {
         if (!bubble.isSelf) {
-            SpaceAvatar(bubble.avatarUrl, 36)
+            SpaceAvatar(bubble.avatarUrl, 36, Modifier.nativeProfileClickable(peerUid, onOpenProfile))
             Spacer(Modifier.width(8.dp))
         }
         Column(
@@ -340,6 +347,7 @@ private fun MessageBubble(bubble: PrivateMessageBubble) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = 4.dp, bottom = 3.dp)
+                        .nativeProfileClickable(peerUid, onOpenProfile)
                 )
             }
             Surface(

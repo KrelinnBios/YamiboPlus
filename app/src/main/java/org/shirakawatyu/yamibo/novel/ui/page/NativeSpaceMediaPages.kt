@@ -799,7 +799,13 @@ internal fun NativeWallPage(
                                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    SpaceAvatar(comment.avatarUrl, 36)
+                                                    val openAuthor: (String) -> Unit = { uid ->
+                                                        nav.navigate("NativeUserProfilePage/${Uri.encode(uid)}")
+                                                    }
+                                                    SpaceAvatar(
+                                                        comment.avatarUrl, 36,
+                                                        Modifier.nativeProfileClickable(comment.authorUid, openAuthor)
+                                                    )
                                                     Spacer(Modifier.width(10.dp))
                                                     Text(
                                                         text = comment.authorName.ifBlank { "匿名用户" },
@@ -810,9 +816,7 @@ internal fun NativeWallPage(
                                                         overflow = TextOverflow.Ellipsis,
                                                         modifier = Modifier
                                                             .weight(1f)
-                                                            .clickable(enabled = comment.authorUid.isNotBlank()) {
-                                                                nav.navigate("NativeUserProfilePage/${Uri.encode(comment.authorUid)}")
-                                                            }
+                                                            .nativeProfileClickable(comment.authorUid, openAuthor)
                                                     )
                                                     Spacer(Modifier.width(8.dp))
                                                     Text(

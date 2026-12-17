@@ -17,6 +17,7 @@ import org.shirakawatyu.yamibo.novel.bean.space.SpaceWallComment
 import org.shirakawatyu.yamibo.novel.bean.space.SpaceWallPage
 import org.shirakawatyu.yamibo.novel.bean.space.UserGroupInfo
 import org.shirakawatyu.yamibo.novel.bean.space.UserSpaceProfile
+import org.shirakawatyu.yamibo.novel.util.forum.BlogImagePublishing
 import org.shirakawatyu.yamibo.novel.util.forum.DiscuzFormClient
 
 object SpaceAccountParser {
@@ -379,6 +380,7 @@ object SpaceAccountParser {
 
     fun parseBlogEditorData(html: String, baseUrl: String, blogId: String?): BlogEditorData {
         val form = DiscuzFormClient.parseForm(html, baseUrl, "input[name=subject], textarea[name=message]")
+            .copy(uploadTicket = BlogImagePublishing.ticket(html, baseUrl))
         val categories = form.choices["classid"].orEmpty().map { ProfileFormChoice(it.first, it.second) }
         val visibilities = form.choices["friend"].orEmpty().map { ProfileFormChoice(it.first, it.second) }
         return BlogEditorData(

@@ -121,6 +121,12 @@ import org.shirakawatyu.yamibo.novel.ui.widget.ObserveBottomBarLazyListScroll
 import org.shirakawatyu.yamibo.novel.ui.widget.YamiboToast
 import org.shirakawatyu.yamibo.novel.util.localizedUiText
 
+internal fun Modifier.nativeProfileClickable(uid: String?, onOpenProfile: (String) -> Unit): Modifier {
+    val profileUid = uid?.takeIf { it.all { char -> char in '0'..'9' } && (it.toLongOrNull() ?: 0L) > 0L }
+        ?: return this
+    return clickable(onClickLabel = "查看个人主页") { onOpenProfile(profileUid) }
+}
+
 @Composable
 fun SpaceAvatar(
     url: String?,
@@ -553,7 +559,7 @@ fun NativeSpaceListPage(
                                         },
                                         onDoingReply = { doingReplyTarget = it },
                                         onDoingDelete = { doingDeleteTarget = it },
-                                        onDoingProfile = { navController.navigate("NativeUserProfilePage/$it") },
+                                        onOpenProfile = { navController.navigate("NativeUserProfilePage/$it") },
                                         showBlogAuthor = baseRequest.view != "me",
                                         blogManageMode = blogManageMode && blog != null,
                                         blogSelected = isSelected,
@@ -889,21 +895,22 @@ private fun SpaceListItemRow(
     onClick: () -> Unit,
     onDoingReply: (DoingActionTarget) -> Unit,
     onDoingDelete: (DoingActionTarget) -> Unit,
-    onDoingProfile: (String) -> Unit,
+    onOpenProfile: (String) -> Unit,
     showBlogAuthor: Boolean,
     blogManageMode: Boolean,
     blogSelected: Boolean,
     onBlogLongClick: (() -> Unit)?
 ) {
     when (item) {
-        is SpaceListItem.PrivateMessage -> PmItemRow(item, onClick)
+        is SpaceListItem.PrivateMessage -> PmItemRow(item, onClick, onOpenProfile)
         is SpaceListItem.Notice -> NoticeItemRow(item, onClick)
         is SpaceListItem.Friend -> FriendItemRow(item, onClick)
-        is SpaceListItem.Doing -> DoingItemRow(item, onDoingReply, onDoingDelete, onDoingProfile)
+        is SpaceListItem.Doing -> DoingItemRow(item, onDoingReply, onDoingDelete, onOpenProfile)
         is SpaceListItem.Blog -> BlogItemRow(
             item = item,
             showAuthor = showBlogAuthor,
             onClick = onClick,
+            onOpenProfile = onOpenProfile,
             onLongClick = onBlogLongClick,
             isManageMode = blogManageMode,
             isSelected = blogSelected
@@ -931,7 +938,11 @@ private fun ItemCard(
 }
 
 @Composable
-private fun PmItemRow(item: SpaceListItem.PrivateMessage, onClick: () -> Unit) {
+private fun PmItemRow(
+    item: SpaceListItem.PrivateMessage,
+    onClick: () -> Unit,
+    onOpenProfile: (String) -> Unit
+) {
     ItemCard(onClick) {
         Row(
             modifier = Modifier
@@ -939,7 +950,7 @@ private fun PmItemRow(item: SpaceListItem.PrivateMessage, onClick: () -> Unit) {
                 .padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SpaceAvatar(item.avatarUrl, 46)
+            SpaceAvatar(item.avatarUrl, 46, Modifier.nativeProfileClickable(item.touid, onOpenProfile))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -958,7 +969,7 @@ private fun PmItemRow(item: SpaceListItem.PrivateMessage, onClick: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                        modifier = Modifier.weight(1f, fill = false).nativeProfileClickable(item.touid, onOpenProfile)
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
@@ -1130,13 +1141,13 @@ private fun DoingItemRow(
                 SpaceAvatar(
                     url = item.avatarUrl,
                     size = 36,
-                    modifier = Modifier.clip(CircleShape)
+                    modifier = Modifier.clip(CircleShape).nativeProfileClickable(item.uid, onProfile)
                 )
                 Spacer(Modifier.width(9.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = item.name,
-                        modifier = Modifier.clickable(enabled = item.uid.isNotBlank()) { onProfile(item.uid) },
+                        modifier = Modifier.nativeProfileClickable(item.uid, onProfile),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -1390,6 +1401,7 @@ private fun BlogItemRow(
     item: SpaceListItem.Blog,
     showAuthor: Boolean,
     onClick: () -> Unit,
+    onOpenProfile: (String) -> Unit,
     onLongClick: (() -> Unit)?,
     isManageMode: Boolean,
     isSelected: Boolean
@@ -1442,7 +1454,7 @@ private fun BlogItemRow(
                     SpaceAvatar(
                         url = item.authorAvatarUrl,
                         size = 36,
-                        modifier = Modifier.clip(CircleShape)
+                        modifier = Modifier.clip(CircleShape).nativeProfileClickable(item.authorUid, onOpenProfile)
                     )
                     Spacer(Modifier.width(9.dp))
                     Row(
@@ -1451,7 +1463,7 @@ private fun BlogItemRow(
                     ) {
                         Text(
                             text = item.authorName.ifBlank { "未知好友" },
-                            modifier = Modifier.weight(1f, fill = false),
+                            modifier = Modifier.weight(1f, fill = false).nativeProfileClickable(item.authorUid, onOpenProfile),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.labelMedium,
                             maxLines = 1,

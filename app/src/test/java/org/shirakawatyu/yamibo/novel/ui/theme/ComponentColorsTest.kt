@@ -26,4 +26,15 @@ class ComponentColorsTest {
             assertTrue(theme.label, colors.topBarContent.luminance() > 0.5f)
         }
     }
+
+    @Test
+    fun bottomNavSelectionIsDistinctAndIconStaysReadableAcrossPalettes() {
+        YamiboAppTheme.entries.forEach { theme ->
+            fun ratio(a: Float, b: Float) = (maxOf(a, b) + 0.05f) / (minOf(a, b) + 0.05f)
+            val bar = yamiboComponentColors(theme.scheme).bottomBarContainer
+            val (indicator, icon) = bottomNavSelectionColors(theme.scheme, bar)
+            assertTrue(theme.label, ratio(indicator.luminance(), bar.luminance()) >= 1.35f)
+            assertTrue(theme.label, ratio(icon.luminance(), indicator.luminance()) >= 3f)
+        }
+    }
 }

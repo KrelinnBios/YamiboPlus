@@ -97,7 +97,18 @@ internal fun NativeForumSearchPage(nav: NavController, vm: ForumSearchVM = viewM
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(item.title, style = MaterialTheme.typography.titleMedium)
                             if (item.excerpt.isNotBlank()) Text(item.excerpt, maxLines = 3, style = MaterialTheme.typography.bodyMedium)
-                            Text(listOf(item.forumName, item.authorName, item.createdAt, "${item.replyCount} 回复")
+                            if (item.authorName.isNotBlank()) {
+                                Text(
+                                    item.authorName,
+                                    modifier = Modifier.nativeProfileClickable(item.authorId) { uid ->
+                                        nav.navigate("NativeUserProfilePage/$uid")
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if ((item.authorId?.toLongOrNull() ?: 0L) > 0L)
+                                        MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(listOf(item.forumName, item.createdAt, "${item.replyCount} 回复")
                                 .filter(String::isNotBlank).joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }

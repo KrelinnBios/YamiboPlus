@@ -81,9 +81,12 @@ internal data class EditorTarget(
 }
 
 internal data class BlogText(val text: String, val source: Boolean) {
-    fun html(): String {
+    fun html(images: List<UploadedImage> = emptyList()): String {
+        val imageCodes = BlogImagePublishing.includedIn(text, source, images).map(UploadedImage::code).toSet()
         val html = if (source) text else text.replace("\r\n", "\n").split('\n')
-            .joinToString("<br />") { TextNode(it).outerHtml() }
+            .joinToString("<br />") { line ->
+                line.trim().takeIf { it in imageCodes } ?: TextNode(line).outerHtml()
+            }
         val doc = Jsoup.parseBodyFragment(html)
         require(doc.text().isNotBlank() || doc.selectFirst("img[src]") != null) { "请输入日志正文" }
         return html

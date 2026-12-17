@@ -21,6 +21,7 @@ import org.shirakawatyu.yamibo.novel.util.forum.DiscuzForm
 import org.shirakawatyu.yamibo.novel.util.forum.DiscuzFormClient
 import org.shirakawatyu.yamibo.novel.util.forum.confirmPublication
 import org.shirakawatyu.yamibo.novel.util.forum.ForumImageUploader
+import org.shirakawatyu.yamibo.novel.util.forum.UploadTicket
 import org.shirakawatyu.yamibo.novel.util.forum.PreparedImage
 
 class SpaceAccountRepository(
@@ -284,6 +285,24 @@ class SpaceAccountRepository(
         if ("success" !in resp || "failure" in resp || "success=\"0\"" in resp) {
             throw IllegalStateException("论坛未能保存该头像，请换一张再试")
         }
+    }
+
+    fun loadBlogAlbumTicket(uid: String): UploadTicket {
+        val url = "$ORIGIN/home.php?mod=spacecp&ac=upload&mobile=no"
+        val (html, loadedUrl) = DiscuzFormClient.fetchDesktopHtml(url)
+        requireLoggedInIfNeeded(html)
+        val loaded = loadedUrl.toHttpUrlOrNull()
+        check(loaded?.scheme == "https" && loaded.host == "bbs.yamibo.com" && loaded.port == 443 &&
+            loaded.encodedPath == "/home.php" && loaded.queryParameter("mod") == "spacecp" &&
+            loaded.queryParameter("ac") == "upload") { "论坛未返回相册上传页" }
+        val form = DiscuzFormClient.parseForm(html, loadedUrl, "[name=albumid], [name=albumop], [name=albumsubmit]")
+        val action = form.action.toHttpUrlOrNull()
+        check(action?.scheme == "https" && action.host == "bbs.yamibo.com" && action.port == 443 &&
+            action.encodedPath == "/home.php" && action.queryParameter("mod") == "spacecp" &&
+            action.queryParameter("ac") == "upload" && !form["formhash"].isNullOrBlank()) {
+            "论坛未提供有效的相册上传表单"
+        }
+        return form.uploadTicket?.takeIf { it.uid == uid } ?: error("当前账号没有相册图片上传权限")
     }
 
     suspend fun loadBlogEditor(blogId: String?): BlogEditorData {

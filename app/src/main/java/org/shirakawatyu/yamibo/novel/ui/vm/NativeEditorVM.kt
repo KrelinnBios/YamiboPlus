@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.util.AtomicFile
 import java.io.File
+import org.json.JSONArray
 import org.json.JSONObject
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,11 +25,13 @@ import org.shirakawatyu.yamibo.novel.util.CurrentUserUtil
 import org.shirakawatyu.yamibo.novel.util.YamiboSession
 import org.shirakawatyu.yamibo.novel.repository.ForumRepository
 import org.shirakawatyu.yamibo.novel.repository.SpaceAccountRepository
+import org.shirakawatyu.yamibo.novel.util.forum.BlogImagePublishing
 import org.shirakawatyu.yamibo.novel.util.forum.BlogText
 import org.shirakawatyu.yamibo.novel.util.forum.DiscuzForm
 import org.shirakawatyu.yamibo.novel.util.forum.EditorTarget
 import org.shirakawatyu.yamibo.novel.util.forum.ForumImageUploader
 import org.shirakawatyu.yamibo.novel.util.forum.UploadedImage
+import org.shirakawatyu.yamibo.novel.util.forum.restoreDraftImage
 
 internal fun appendUploadedImageCode(body: String, code: String): String {
     val clean = code.trim()
@@ -62,11 +65,12 @@ internal class NativeEditorVM : ViewModel() {
     private val account = SpaceAccountRepository()
     private val forum by lazy { ForumRepository() }
     private var blog: BlogEditorData? = null
-    private var form: DiscuzForm? = null
+    private var form by mutableStateOf<DiscuzForm?>(null)
     private var uid = ""
     private var session = -1L
     private var original: EditorDraft? = null
     private var pending by mutableStateOf<EditorDraft?>(null)
+    private var pendingAttachments: List<UploadedImage> = emptyList()
     private companion object {
         // 按顺序执行退出保存、重新进入时读取和成功后清理，避免旧写入覆盖新草稿。
         val storage = Dispatchers.IO.limitedParallelism(1)
@@ -95,7 +99,8 @@ internal class NativeEditorVM : ViewModel() {
     val hasPending get() = pending != null
     val dirty get() = draft != null && original != draft
     val hasTitle get() = form?.get("subject") != null
-    val canAttachImages get() = blog == null && form?.uploadTicket != null
+    val canAttachImages get() = form?.uploadTicket?.uid == uid && uid.isNotBlank() &&
+        (blog == null || draft?.visibility == BlogImagePublishing.PUBLIC)
     val categories get() = form?.choices?.get(if (blog != null) "classid" else "typeid")
         .orEmpty().filter { it.first != "addoption" }
     val visibilityOptions get() = form?.choices?.get("friend").orEmpty().filter { it.first in EditorTarget.blogVisibilities }
@@ -106,6 +111,7 @@ internal class NativeEditorVM : ViewModel() {
         if (afterLogin) {
             draft = null
             pending = null
+            pendingAttachments = emptyList()
             original = null
             form = null
             blog = null
@@ -146,6 +152,20 @@ internal class NativeEditorVM : ViewModel() {
                 blog = loaded.first
                 val fields = loaded.second
                 form = fields
+                if (target.blog && fields.uploadTicket == null) {
+                    val expectedUid = uid
+                    val expectedSession = session
+                    viewModelScope.launch {
+                        val ticket = runCatching {
+                            withContext(Dispatchers.IO) { account.loadBlogAlbumTicket(expectedUid) }
+                        }.getOrElse { if (it is CancellationException) throw it else null }
+                        if (ticket != null && expectedUid == GlobalData.currentUid &&
+                            expectedSession == GlobalData.sessionGeneration && form === fields
+                        ) {
+                            form = fields.copy(uploadTicket = ticket)
+                        }
+                    }
+                }
                 val content = fields["message"].orEmpty()
                 val text = if (target.blog) BlogText.read(content) else BlogText(content, false)
                 val initial = EditorDraft(fields["subject"].orEmpty(), text.text,
@@ -161,6 +181,12 @@ internal class NativeEditorVM : ViewModel() {
                 }
                 if (local != null) {
                     val category = local.optString("category")
+                    pendingAttachments = local.optJSONArray("uploadedImages")?.let { records ->
+                        (0 until records.length()).mapNotNull { index ->
+                            val record = records.optJSONObject(index) ?: return@mapNotNull null
+                            restoreDraftImage(record.optString("id"), record.optString("url"), target.blog)
+                        }.distinctBy { it.id }
+                    }.orEmpty()
                     pending = initial.copy(
                         visibility = EditorTarget.restoredVisibility(initial.visibility, local.optString("visibility")),
                         title = local.getString("title"),
@@ -191,9 +217,15 @@ internal class NativeEditorVM : ViewModel() {
     }
 
     fun resolveDraft(target: EditorTarget, restore: Boolean) {
-        if (restore) draft = pending ?: return
-        else draft = original
+        if (restore) {
+            draft = pending ?: return
+            attachments = pendingAttachments
+        } else {
+            draft = original
+            attachments = emptyList()
+        }
         pending = null
+        pendingAttachments = emptyList()
         persist(target)
     }
 
@@ -202,7 +234,10 @@ internal class NativeEditorVM : ViewModel() {
         val data = draft ?: return
         if (hasPending || uid.isBlank()) return
         val file = draftFile(target)
-        val remove = !dirty || saved != null
+        val remove = (!dirty && attachments.isEmpty()) || saved != null
+        val uploadedRecords = attachments.mapNotNull { image ->
+            restoreDraftImage(image.id, image.url, target.blog)?.let { it.id to it.url }
+        }
         writes.launch {
             try {
                 if (remove) {
@@ -212,7 +247,12 @@ internal class NativeEditorVM : ViewModel() {
                 val bytes = JSONObject().put("title", data.title).put("body", data.body)
                     .put("makefeed", "makefeed" in data.blogOptions).put("noreply", "noreply" in data.blogOptions)
                     .put("visibility", data.visibility).put("category", data.category)
-                    .put("source", data.source).toString().toByteArray()
+                    .put("source", data.source)
+                    .put("uploadedImages", JSONArray().apply {
+                        uploadedRecords.forEach { (id, url) ->
+                            put(JSONObject().put("id", id).put("url", url))
+                        }
+                    }).toString().toByteArray(Charsets.UTF_8)
                 val output = file.startWrite()
                 try {
                     output.write(bytes)
@@ -233,16 +273,28 @@ internal class NativeEditorVM : ViewModel() {
         if (!canAttachImages || ticket == null || value == null ||
             busy || uploadingImage || hasPending || saved != null
         ) return
+        if (ticket.uid != uid || uid != GlobalData.currentUid || session != GlobalData.sessionGeneration) {
+            uploadError = "账号已变化，请重新打开编辑页"
+            return
+        }
         uploadingImage = true
         uploadError = null
         val appContext = context.applicationContext
         val expectedUid = uid
         val expectedSession = session
+        val uploadToAlbum = blog != null
         viewModelScope.launch {
             try {
                 val uploaded = withContext(Dispatchers.IO) {
                     val prepared = ForumImageUploader.prepareImage(appContext, uri)
-                    ForumImageUploader.uploadThreadAttachment(ticket, prepared)
+                    check(expectedUid == GlobalData.currentUid && expectedSession == GlobalData.sessionGeneration) {
+                        "账号已变化，请重新打开编辑页"
+                    }
+                    if (uploadToAlbum) {
+                        val image = ForumImageUploader.uploadAlbumPicture(ticket, prepared)
+                        restoreDraftImage(image.id, image.url, blog = true)
+                            ?: error("论坛未返回可安全使用的图片地址")
+                    } else ForumImageUploader.uploadThreadAttachment(ticket, prepared)
                 }
                 check(expectedUid == GlobalData.currentUid && expectedSession == GlobalData.sessionGeneration) {
                     "账号已变化，请重新打开编辑器"
@@ -295,8 +347,13 @@ internal class NativeEditorVM : ViewModel() {
                     when {
                         target.blog -> {
                             check(visibilityOptions.any { it.first == value.visibility }) { "请选择可见范围" }
-                            account.saveBlog(requireNotNull(blog), value.title, BlogText(value.body, value.source).html(),
-                                value.category, value.visibility, blogOptions = value.blogOptions)
+                            val images = BlogImagePublishing.includedIn(value.body, value.source, attachments)
+                            check(images.isEmpty() || value.visibility == BlogImagePublishing.PUBLIC) {
+                                "相册图片只支持公开日志，请移除图片后再发表非公开日志"
+                            }
+                            account.saveBlog(requireNotNull(blog), value.title, BlogText(value.body, value.source).html(images),
+                                value.category, value.visibility, picFields = mergeAttachmentFormFields(images),
+                                blogOptions = value.blogOptions)
                             if (target.editing) "日志修改已提交" else "日志已提交"
                         }
                         target.editing -> forum.editPost(

@@ -17,6 +17,9 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.verticalScroll
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Box
@@ -404,7 +407,8 @@ fun NativeForumPageV2(
                     blockedItems,
                     forumVM::setSort,
                     forumVM::setFilterType,
-                    forumVM::openForum
+                    forumVM::openForum,
+                    onOpenProfile = { uid -> onOpenWeb(ForumActionUrls.userSpace(uid, "profile")) }
                 )
             }
         }
@@ -830,7 +834,8 @@ private fun ForumThreadListV2(
     blockedItems: List<ForumBlockedItem>,
     onSortChange: (ForumSort) -> Unit,
     onFilterChange: (String?) -> Unit,
-    onForumClick: (ForumBoard) -> Unit
+    onForumClick: (ForumBoard) -> Unit,
+    onOpenProfile: (String) -> Unit
 ) {
     val visible = remember(state.threads, blocklistEnabled, blockedItems) {
         state.threads.filterNot {
@@ -974,14 +979,14 @@ private fun ForumThreadListV2(
             }
         }
         if (stickyExpanded) items(sticky, key = { "sticky-${it.id}" }) { thread ->
-            ForumThreadCardV2(thread, { onThreadClick(thread) }, { onThreadLongClick(thread) })
+            ForumThreadCardV2(thread, { onThreadClick(thread) }, { onThreadLongClick(thread) }, onOpenProfile)
         }
         items(
             regular,
             key = { thread -> "thread-${thread.id}" },
             contentType = { "regular-thread" }
         ) { thread ->
-            ForumThreadCardV2(thread, { onThreadClick(thread) }, { onThreadLongClick(thread) })
+            ForumThreadCardV2(thread, { onThreadClick(thread) }, { onThreadLongClick(thread) }, onOpenProfile)
         }
         if (visible.isNotEmpty()) {
             item("forum-pagination", contentType = "forum-pagination") {
@@ -1120,7 +1125,13 @@ private fun ForumPaginationV2(
     }
 }
 @Composable
-private fun ForumThreadCardV2(thread: ForumThread, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun ForumThreadCardV2(
+    thread: ForumThread,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onOpenProfile: (String) -> Unit
+) {
+    val openAuthor = forumAuthorAction(thread.authorId, onOpenProfile)
     Surface(
         modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = RoundedCornerShape(14.dp),
@@ -1134,7 +1145,8 @@ private fun ForumThreadCardV2(thread: ForumThread, onClick: () -> Unit, onLongCl
                 AuthorAvatarV2(
                     name = thread.authorName,
                     avatarUrl = thread.avatarUrl,
-                    size = 36
+                    size = 36,
+                    onOpenProfile = openAuthor
                 )
                 Spacer(Modifier.width(9.dp))
                 Row(
@@ -1143,7 +1155,7 @@ private fun ForumThreadCardV2(thread: ForumThread, onClick: () -> Unit, onLongCl
                 ) {
                     Text(
                         thread.authorName.ifBlank { localizedUiText("匿名") },
-                        modifier = Modifier.weight(1f, fill = false),
+                        modifier = Modifier.weight(1f, fill = false).forumAuthorClickable(openAuthor),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.labelMedium,
                         maxLines = 1,
@@ -1627,18 +1639,26 @@ fun NativeThreadPageV2(
         }
         val quoteId = quotePost?.id ?: key.takeIf(String::isNotBlank)
         var sending by remember(key) { mutableStateOf(false) }
+        val imageContext = LocalContext.current.applicationContext
+        val selectedImages = vm.selectedReplyImages(quoteId)
+        val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+            vm.addReplyImages(quoteId, uris)
+        }
         ForumReplyDialog(
             quotePost = quotePost,
             draftKey = "$threadId:${quoteId.orEmpty()}",
             initialText = vm.getReplyDraft(quoteId),
             onTextChange = { vm.updateReplyDraft(quoteId, it) },
-            onDiscard = { vm.clearReplyDraft(quoteId) },
+            onDiscard = { vm.clearReplyDraft(quoteId); vm.clearReplyImages(quoteId) },
+            selectedImages = selectedImages,
+            onPickImages = { if (selectedImages.size < 4) imagePicker.launch("image/*") else YamiboToast.show(message = "最多选择 4 张图片") },
+            onRemoveImage = { vm.removeReplyImage(quoteId, it) },
             busy = sending,
             onDismiss = { replyTargetKey = null },
             onSubmit = { message ->
                 if (!sending) {
                     sending = true
-                    vm.submitReply(message, quotePost) { success, result ->
+                    vm.submitReply(message, quotePost, imageContext) { success, result ->
                         sending = false
                         if (success) replyTargetKey = null
                         YamiboToast.show(message = result)
@@ -1811,14 +1831,17 @@ private fun ForumPostCardV2(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    AuthorAvatarV2(post.author.name, post.author.avatarUrl, 40)
+                    val openAuthor = forumAuthorAction(post.author.id) { uid ->
+                        onOpenLink(ForumActionUrls.userSpace(uid, "profile"))
+                    }
+                    AuthorAvatarV2(post.author.name, post.author.avatarUrl, 40, openAuthor)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        val authorId = post.author.id.orEmpty()
-                        Text(post.author.name, fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.clickable(enabled = authorId.toLongOrNull()?.let { it > 0 } == true) {
-                                onOpenLink(ForumActionUrls.userSpace(authorId, "profile"))
-                            })
+                        Text(
+                            post.author.name,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.forumAuthorClickable(openAuthor)
+                        )
                         Text(post.createdAt, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                     }
                     if (GlobalData.currentUid.isNotBlank() && post.author.id == GlobalData.currentUid) {
@@ -1842,7 +1865,9 @@ private fun ForumPostCardV2(
                 }
                 if (post.comments.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
-                    ForumCommentsV2(post.comments)
+                    ForumCommentsV2(post.comments) { uid ->
+                        onOpenLink(ForumActionUrls.userSpace(uid, "profile"))
+                    }
                 }
                 if (post.ratingSummary != null || post.comments.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
@@ -2198,7 +2223,7 @@ private fun ForumPostRatingV2(
  * 加载状态。布局贴近现有卡片风格，不依赖弹窗。
  */
 @Composable
-private fun ForumCommentsV2(comments: List<ForumComment>) {
+private fun ForumCommentsV2(comments: List<ForumComment>, onOpenProfile: (String) -> Unit) {
     var expanded by remember(comments) { mutableStateOf(false) }
     var loadingMore by remember(comments) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -2264,7 +2289,8 @@ private fun ForumCommentsV2(comments: List<ForumComment>) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             visible.forEach { comment ->
                 Row(verticalAlignment = Alignment.Top) {
-                    AuthorAvatarV2(comment.authorName, comment.authorAvatarUrl, 32)
+                    val openAuthor = forumAuthorAction(comment.authorUid, onOpenProfile)
+                    AuthorAvatarV2(comment.authorName, comment.authorAvatarUrl, 32, openAuthor)
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2274,7 +2300,7 @@ private fun ForumCommentsV2(comments: List<ForumComment>) {
                                 style = MaterialTheme.typography.bodyMedium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
+                                modifier = Modifier.weight(1f, fill = false).forumAuthorClickable(openAuthor)
                             )
                             if (comment.createdAt.isNotBlank()) {
                                 Spacer(Modifier.width(8.dp))
@@ -2630,8 +2656,16 @@ private fun BlockActionRowV2(
     }
 }
 
+private fun forumAuthorAction(uid: String?, onOpenProfile: (String) -> Unit): (() -> Unit)? {
+    val numericUid = uid?.takeIf { it.all(Char::isDigit) && (it.toLongOrNull() ?: 0L) > 0L } ?: return null
+    return { onOpenProfile(numericUid) }
+}
+
+private fun Modifier.forumAuthorClickable(onOpenProfile: (() -> Unit)?): Modifier =
+    if (onOpenProfile != null) clickable(onClick = onOpenProfile) else this
+
 @Composable
-private fun AuthorAvatarV2(name: String, avatarUrl: String?, size: Int) {
+private fun AuthorAvatarV2(name: String, avatarUrl: String?, size: Int, onOpenProfile: (() -> Unit)? = null) {
     val context = LocalContext.current
     val sizePx = with(LocalDensity.current) { size.dp.roundToPx() }
     var loadFailed by remember(avatarUrl) { mutableStateOf(false) }
@@ -2645,7 +2679,7 @@ private fun AuthorAvatarV2(name: String, avatarUrl: String?, size: Int) {
                 .build()
         }
     }
-    Surface(Modifier.size(size.dp), CircleShape, MaterialTheme.colorScheme.surfaceVariant) {
+    Surface(Modifier.size(size.dp).forumAuthorClickable(onOpenProfile), CircleShape, MaterialTheme.colorScheme.surfaceVariant) {
         if (request != null && !loadFailed) AsyncImage(
             model = request,
             contentDescription = name,
@@ -3251,6 +3285,9 @@ private fun ForumReplyDialog(
     initialText: String,
     onTextChange: (String) -> Unit,
     onDiscard: () -> Unit,
+    selectedImages: List<Uri>,
+    onPickImages: () -> Unit,
+    onRemoveImage: (Uri) -> Unit,
     busy: Boolean,
     onDismiss: () -> Unit,
     onSubmit: (String) -> Unit
@@ -3281,6 +3318,28 @@ private fun ForumReplyDialog(
         minLines = 5,
         maxLines = 12,
         showForumSmilies = true,
+        showCancelAction = false,
+        onPickImages = onPickImages,
+        beforeInput = {
+            if (selectedImages.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    itemsIndexed(selectedImages, key = { _, uri -> uri.toString() }) { index, uri ->
+                        Box(Modifier.size(72.dp).clip(RoundedCornerShape(8.dp))) {
+                            AsyncImage(uri, "已选图片 ${index + 1}", Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop)
+                            Surface(modifier = Modifier.align(Alignment.TopEnd),
+                                shape = CircleShape, color = MaterialTheme.colorScheme.surface) {
+                                IconButton(enabled = !busy, onClick = { onRemoveImage(uri) },
+                                    modifier = Modifier.size(32.dp)) {
+                                    Icon(Icons.Default.Close, "移除图片 ${index + 1}",
+                                        modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         onDismiss = onDismiss,
         onConfirm = onSubmit
     )

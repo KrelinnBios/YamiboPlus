@@ -33,6 +33,7 @@ import org.shirakawatyu.yamibo.novel.ui.component.YamiboLoadError
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboFocusBorderColor
 import org.shirakawatyu.yamibo.novel.ui.vm.NativeEditorVM
 import org.shirakawatyu.yamibo.novel.ui.widget.YamiboToast
+import org.shirakawatyu.yamibo.novel.util.forum.BlogImagePublishing
 import org.shirakawatyu.yamibo.novel.util.forum.EditorTarget
 import org.shirakawatyu.yamibo.novel.util.localizedUiText
 
@@ -65,8 +66,29 @@ internal fun NativeEditorPage(url: String, nav: NavController, vm: NativeEditorV
     }
     val sending = vm.busy && data != null
     val context = LocalContext.current
+    var pendingBlogImage by remember(target) { mutableStateOf<Uri?>(null) }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) vm.attachImage(context, uri)
+        if (uri != null) {
+            if (target.blog) pendingBlogImage = uri else vm.attachImage(context, uri)
+        }
+    }
+    pendingBlogImage?.let { localImage ->
+        AlertDialog(
+            onDismissRequest = { pendingBlogImage = null },
+            title = { Text(localizedUiText("上传到论坛相册？")) },
+            text = { Text(localizedUiText("图片会立即上传到百合会的默认相册。即使不发表日志，图片也可能在相册中可见。")) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingBlogImage = null
+                    vm.attachImage(context, localImage)
+                }, enabled = vm.canAttachImages && !sending) {
+                    Text(localizedUiText("上传到论坛相册"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingBlogImage = null }) { Text(localizedUiText("取消")) }
+            }
+        )
     }
     val back = {
         if (!sending && !vm.uploadingImage) {
@@ -206,7 +228,15 @@ internal fun NativeEditorPage(url: String, nav: NavController, vm: NativeEditorV
                         },
                         colors = fieldColors
                     )
-                    if (!target.blog && vm.canAttachImages) {
+                    if (!vm.canAttachImages && target.blog && data.visibility != BlogImagePublishing.PUBLIC) {
+                        Text(
+                            localizedUiText("仅公开日志可上传本地图片，因为论坛会先将图片保存到默认相册。"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                    }
+                    if (vm.canAttachImages || vm.attachments.isNotEmpty()) {
                         HorizontalDivider(
                             Modifier.padding(horizontal = 16.dp),
                             color = MaterialTheme.colorScheme.outlineVariant
@@ -218,7 +248,7 @@ internal fun NativeEditorPage(url: String, nav: NavController, vm: NativeEditorV
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             TextButton(
-                                enabled = enabled && !vm.uploadingImage,
+                                enabled = enabled && !vm.uploadingImage && vm.canAttachImages,
                                 onClick = { imagePicker.launch("image/*") },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                             ) {

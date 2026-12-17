@@ -122,6 +122,43 @@ class ForumReplyAndCacheMockTest {
     }
 
     @Test
+    fun replyWithImageUsesVerifiedForumFormAndAttachmentFields() = runBlocking {
+        val (forumApi, profileApi) = buildServices { error("Unexpected mobile request") }
+        val action = "https://bbs.yamibo.com/forum.php?mod=post&action=reply&fid=5&tid=777&mobile=no"
+        var destination = action
+        var sentFields: Map<String, String> = emptyMap()
+        var sends = 0
+        val repository = ForumRepository(
+            api = forumApi, profileApi = profileApi, errorLogger = {},
+            replyAccountUidProvider = { "1001" },
+            replyFormFetcher = { url, _ ->
+                """
+                <form method="post" action="$destination">
+                    <input type="hidden" name="formhash" value="replyhash">
+                    <textarea name="message"></textarea>
+                </form>
+                <script>const ticket = {uid: '1001', hash: 'fixtureHash'};</script>
+                """.trimIndent() to url
+            },
+            replyFormSubmitter = { _, fields, _ ->
+                sends++
+                sentFields = fields.toMap()
+                "<script>succeedhandle_reply()</script>" to action
+            }
+        )
+        assertEquals("1001", repository.loadReplyImageTicket("777", "5", null).uid)
+        val message = "Reply body with a selected picture\n\n[attachimg]42[/attachimg]"
+        val fields = mapOf("attachnew[42][description]" to "")
+        repository.replyThread("777", "5", message, attachmentFields = fields)
+        assertEquals(message, sentFields["message"])
+        assertEquals("replyhash", sentFields["formhash"])
+        assertEquals("", sentFields["attachnew[42][description]"])
+        destination = action.replace("tid=777", "tid=123")
+        assertTrue(runCatching { repository.replyThread("777", "5", message, attachmentFields = fields) }.isFailure)
+        assertEquals(1, sends)
+    }
+
+    @Test
     fun replySubmitFailurePreservesDraftAndPropagatesError() = runBlocking {
         val (forumApi, profileApi) = buildServices { req ->
             when {
