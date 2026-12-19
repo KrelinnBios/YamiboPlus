@@ -38,6 +38,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import org.shirakawatyu.yamibo.novel.ui.component.AccountListCard
+import org.shirakawatyu.yamibo.novel.ui.component.AccountListCardSpacing
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboTabRow
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
@@ -193,21 +195,16 @@ fun NativeUserProfilePage(
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
-                            start = 12.dp,
-                            end = 12.dp,
+                            start = AccountListCardSpacing.Edge,
+                            end = AccountListCardSpacing.Edge,
                             top = 12.dp,
                             bottom = bottomBarPadding + 24.dp
                         ),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(AccountListCardSpacing.Gap)
                     ) {
                         val spaceUid = currentProfile.uid.ifBlank { targetUid }
                         item(key = "header") {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                shadowElevation = 2.dp
-                            ) {
+                            AccountListCard {
                                 Column(
                                     modifier = Modifier.padding(16.dp),
                                     verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -614,12 +611,12 @@ fun NativeCreditLogPage(
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(
-                                start = 12.dp,
-                                end = 12.dp,
+                                start = AccountListCardSpacing.Edge,
+                                end = AccountListCardSpacing.Edge,
                                 top = 12.dp,
                                 bottom = bottomBarPadding + 24.dp
                             ),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(AccountListCardSpacing.Gap)
                         ) {
                             items(current.entries) { entry ->
                                 CreditEntryCard(entry)
@@ -654,12 +651,7 @@ fun NativeCreditLogPage(
 
 @Composable
 private fun CreditEntryCard(entry: CreditLogEntry) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
+    AccountListCard {
         Column(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -797,12 +789,12 @@ fun NativeUserGroupPage(
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
-                            start = 12.dp,
-                            end = 12.dp,
+                            start = AccountListCardSpacing.Edge,
+                            end = AccountListCardSpacing.Edge,
                             top = 12.dp,
                             bottom = bottomBarPadding + 24.dp
                         ),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(AccountListCardSpacing.Gap)
                     ) {
                         item(key = "group-header") {
                             AccountSectionCard(title = LanguageModeUtil.displayText(current.currentGroupTitle)) {
@@ -910,12 +902,7 @@ private fun AccountSectionCard(
     title: String,
     content: @Composable () -> Unit
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
+    AccountListCard {
         Column(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)

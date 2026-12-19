@@ -27,8 +27,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -37,6 +35,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import org.shirakawatyu.yamibo.novel.ui.component.AccountListCard
+import org.shirakawatyu.yamibo.novel.ui.component.AccountListCardSpacing
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboTabRow
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
@@ -450,49 +450,48 @@ internal fun NativeAlbumsPage(
                                 LazyVerticalGrid(
                                     columns = GridCells.Adaptive(132.dp),
                                     modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(12.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    contentPadding = PaddingValues(horizontal = AccountListCardSpacing.Edge, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(AccountListCardSpacing.Gap),
+                                    verticalArrangement = Arrangement.spacedBy(AccountListCardSpacing.Gap)
                                 ) {
                                     itemsIndexed(current.albums) { _, album ->
                                         val owner = album.uid.ifBlank { targetUid }
-                                        Card(
-                                            colors = CardDefaults.cardColors(
-                                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                                            ),
-                                            onClick = {
+                                        AccountListCard(
+                                            modifier = Modifier.clickable {
                                                 nav.navigate(
                                                     "NativeAlbums/${Uri.encode(owner)}?albumId=${Uri.encode(album.id)}&title=${Uri.encode(album.name)}"
                                                 )
                                             }
                                         ) {
-                                            AlbumTileImage(
-                                                primaryUrl = album.coverUrl,
-                                                cookie = cookie,
-                                                contentDescription = album.name,
-                                                emptyLabel = "暂无封面",
-                                                emptyIcon = Icons.Outlined.PhotoLibrary,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .aspectRatio(1f)
-                                            )
-                                            Column(
-                                                modifier = Modifier.padding(10.dp),
-                                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                                            ) {
-                                                Text(
-                                                    text = album.name.ifBlank { "未命名相册" },
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    fontSize = 14.sp,
-                                                    fontWeight = FontWeight.Medium
+                                            Column {
+                                                AlbumTileImage(
+                                                    primaryUrl = album.coverUrl,
+                                                    cookie = cookie,
+                                                    contentDescription = album.name,
+                                                    emptyLabel = "暂无封面",
+                                                    emptyIcon = Icons.Outlined.PhotoLibrary,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .aspectRatio(1f)
                                                 )
-                                                if (album.picCount > 0) {
+                                                Column(
+                                                    modifier = Modifier.padding(10.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                ) {
                                                     Text(
-                                                        text = "${album.picCount} 张",
-                                                        fontSize = 12.sp,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        text = album.name.ifBlank { "未命名相册" },
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        fontSize = 14.sp,
+                                                        fontWeight = FontWeight.Medium
                                                     )
+                                                    if (album.picCount > 0) {
+                                                        Text(
+                                                            text = "${album.picCount} 张",
+                                                            fontSize = 12.sp,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -784,16 +783,11 @@ internal fun NativeWallPage(
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxWidth(),
-                                    contentPadding = PaddingValues(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    contentPadding = PaddingValues(horizontal = AccountListCardSpacing.Edge, vertical = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(AccountListCardSpacing.Gap)
                                 ) {
                                     items(page.comments, key = { it.id }) { comment ->
-                                        Card(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            colors = CardDefaults.cardColors(
-                                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                                            )
-                                        ) {
+                                        AccountListCard {
                                             Column(
                                                 modifier = Modifier.padding(14.dp),
                                                 verticalArrangement = Arrangement.spacedBy(8.dp)

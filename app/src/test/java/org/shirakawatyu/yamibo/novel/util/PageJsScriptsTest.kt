@@ -96,6 +96,8 @@ class PageJsScriptsTest {
     @Test
     fun simpleForumUiKeepsDailyActionsAndCollapsesLaterSections() {
         val script = PageJsScripts.FORUM_SIMPLE_UI_JS
+        assertTrue(script.contains("[aria-expanded=false]>.yamibo-section-chevron{transform:rotate(-90deg)"))
+        assertFalse(script.contains("[aria-expanded=true]>.yamibo-section-chevron{transform:rotate("))
 
         assertTrue(script.contains("index < 2"))
         assertTrue(script.contains("data-yamibo-section-header"))

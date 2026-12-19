@@ -115,7 +115,7 @@ fun YamiboChoiceRow(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
                                 .size(18.dp)
-                                .graphicsLayer { rotationZ = if (expanded) 180f else 0f }
+                                .graphicsLayer { rotationZ = if (expanded) 0f else -90f }
                         )
                     }
                 }

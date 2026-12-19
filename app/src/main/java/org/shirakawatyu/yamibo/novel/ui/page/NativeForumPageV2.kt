@@ -76,6 +76,8 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import org.shirakawatyu.yamibo.novel.ui.component.AccountListCard
+import org.shirakawatyu.yamibo.novel.ui.component.AccountListCardSpacing
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog as AlertDialog
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboChoiceRow
 import androidx.compose.material3.CircularProgressIndicator
@@ -500,7 +502,7 @@ private fun ForumBoardTitle(title: String, forum: ForumBoard, modifier: Modifier
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             val arrowRotation by androidx.compose.animation.core.animateFloatAsState(
-                targetValue = if (expanded) 180f else 0f,
+                targetValue = if (expanded) 0f else -90f,
                 label = "boardStatsArrow"
             )
             Icon(
@@ -565,7 +567,11 @@ private fun ForumIndexListV2(
             }
         }
     }
-    LazyColumn(state = listState, contentPadding = PaddingValues(12.dp)) {
+    LazyColumn(
+        state = listState,
+        contentPadding = PaddingValues(horizontal = AccountListCardSpacing.Edge, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(AccountListCardSpacing.Gap)
+    ) {
         if (banners.isNotEmpty()) {
             item("forum-home-banner", contentType = "banner") {
                 Box(
@@ -595,7 +601,6 @@ private fun ForumIndexListV2(
                         )
                     }
                 }
-                Spacer(Modifier.height(10.dp))
             }
         }
         items(state.categories, key = { "category-${it.id}" }) { category ->
@@ -656,7 +661,7 @@ private fun ForumCategoryCardV2(
     var expandedForumId by rememberSaveable(category.id) { mutableStateOf<String?>(null) }
 
     Surface(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+        modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
@@ -870,8 +875,8 @@ private fun ForumThreadListV2(
     )
     LazyColumn(
         state = listState,
-        contentPadding = PaddingValues(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(horizontal = AccountListCardSpacing.Edge, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(AccountListCardSpacing.Gap)
     ) {
         forum?.let { f ->
             f.headImageUrl?.takeIf(String::isNotBlank)?.let { imageUrl ->
@@ -1701,16 +1706,13 @@ private fun ThreadBodyV2(
     val hasOriginalPost = posts.any { it.isOriginalPost }
     LazyColumn(
         state = listState,
-        contentPadding = PaddingValues(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(horizontal = AccountListCardSpacing.Edge, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(AccountListCardSpacing.Gap)
     ) {
         if (!hasOriginalPost) {
             state.thread?.let { thread ->
                 item("thread-summary") {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
+                    AccountListCard {
                         ThreadSummaryV2(thread, state.onlyOriginalPoster)
                     }
                 }

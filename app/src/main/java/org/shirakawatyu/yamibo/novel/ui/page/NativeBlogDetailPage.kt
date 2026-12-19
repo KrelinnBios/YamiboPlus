@@ -35,6 +35,8 @@ import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import org.shirakawatyu.yamibo.novel.ui.component.AccountListCard
+import org.shirakawatyu.yamibo.novel.ui.component.AccountListCardSpacing
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog as AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -220,8 +222,8 @@ fun NativeBlogDetailPage(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    contentPadding = PaddingValues(start = AccountListCardSpacing.Edge, end = AccountListCardSpacing.Edge, top = 12.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(AccountListCardSpacing.Gap)
                 ) {
                     item {
                         BlogDetailHeader(
@@ -488,10 +490,7 @@ private fun BlogReactionPanel(
     onReact: (String) -> Unit,
     onOpenProfile: (String) -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer
-    ) {
+    AccountListCard {
         Column(Modifier.padding(12.dp)) {
             if (snapshot == null) {
                 Text(
@@ -728,10 +727,7 @@ private fun BlogCommentCard(
     onEdit: (() -> Unit)?,
     onDelete: (() -> Unit)?
 ) {
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer
-    ) {
+    AccountListCard {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SpaceAvatar(

@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.shirakawatyu.yamibo.novel.global.GlobalData
+import org.shirakawatyu.yamibo.novel.ui.component.AccountListCardSpacing
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboSlider
 import org.shirakawatyu.yamibo.novel.ui.theme.InterfaceFontSize
 import org.shirakawatyu.yamibo.novel.ui.theme.YamiboThemeMode
@@ -135,7 +136,7 @@ fun NativeThemePage(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 20.dp)
+                .padding(horizontal = AccountListCardSpacing.Edge, vertical = 20.dp)
         ) {
             ThemeSectionTitle(
                 icon = Icons.Default.BrightnessAuto,
@@ -144,7 +145,7 @@ fun NativeThemePage(
             Spacer(Modifier.height(14.dp))
             Row(
                 modifier = Modifier.fillMaxWidth().selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(AccountListCardSpacing.Gap)
             ) {
                 ThemeModeCard(
                     modifier = Modifier.weight(1f),
@@ -204,12 +205,12 @@ fun NativeThemePage(
             Spacer(Modifier.height(14.dp))
             Column(
                 modifier = Modifier.selectableGroup(),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
+                verticalArrangement = Arrangement.spacedBy(AccountListCardSpacing.Gap)
             ) {
                 paletteRows.forEach { rowPalettes ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(AccountListCardSpacing.Gap)
                     ) {
                         rowPalettes.forEach { candidate ->
                             ThemePaletteCard(

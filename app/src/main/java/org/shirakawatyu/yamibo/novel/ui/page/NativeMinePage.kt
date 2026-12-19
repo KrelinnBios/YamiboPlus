@@ -65,6 +65,8 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import org.shirakawatyu.yamibo.novel.R
 import org.shirakawatyu.yamibo.novel.bean.forum.UserProfile
+import org.shirakawatyu.yamibo.novel.ui.component.AccountListCard
+import org.shirakawatyu.yamibo.novel.ui.component.AccountListCardSpacing
 import org.shirakawatyu.yamibo.novel.ui.component.SupportProjectDialog
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboLoadError
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboComponentColors
@@ -391,14 +393,7 @@ private fun UserProfileCard(
     val avatarShape = RoundedCornerShape(6.dp)
     val avatarSize = (LocalConfiguration.current.screenWidthDp.dp - 254.dp).coerceIn(72.dp, 124.dp)
     val identityWidth = avatarSize + 8.dp
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(12.dp),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shadowElevation = 2.dp
-    ) {
+    AccountListCard(modifier = Modifier.padding(horizontal = AccountListCardSpacing.Edge, vertical = 12.dp)) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -671,15 +666,7 @@ internal fun ProfileActionButton(
 
 @Composable
 private fun NotLoggedInCard(onOpenLogin: () -> Unit) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(12.dp)
-            .clickable(onClick = onOpenLogin),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shadowElevation = 2.dp
-    ) {
+    AccountListCard(modifier = Modifier.padding(horizontal = AccountListCardSpacing.Edge, vertical = 12.dp).clickable(onClick = onOpenLogin)) {
         Column(
             modifier = Modifier
                 .padding(24.dp)
@@ -704,14 +691,7 @@ private fun NotLoggedInCard(onOpenLogin: () -> Unit) {
 
 @Composable
 private fun LoggedInProfilePendingCard(onRetry: () -> Unit) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(12.dp),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shadowElevation = 2.dp
-    ) {
+    AccountListCard(modifier = Modifier.padding(horizontal = AccountListCardSpacing.Edge, vertical = 12.dp)) {
         Column(
             modifier = Modifier
                 .padding(24.dp)

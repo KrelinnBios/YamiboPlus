@@ -556,17 +556,13 @@ fun NativeSpaceListPage(
                             }
                         }
 
-                        val usesAccountCards = currentRequest.kind == SpacePageKind.BLOG ||
-                            currentRequest.kind == SpacePageKind.USER_THREAD
                         LazyColumn(
                             state = listState,
                             modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(
-                                if (usesAccountCards) AccountListCardSpacing.Gap else 10.dp
-                            ),
+                            verticalArrangement = Arrangement.spacedBy(AccountListCardSpacing.Gap),
                             contentPadding = PaddingValues(
-                                start = if (usesAccountCards) AccountListCardSpacing.Edge else 12.dp,
-                                end = if (usesAccountCards) AccountListCardSpacing.Edge else 12.dp,
+                                start = AccountListCardSpacing.Edge,
+                                end = AccountListCardSpacing.Edge,
                                 top = if (hasFilterSection) 0.dp else 10.dp,
                                 bottom = if (blogManageMode) 96.dp else 20.dp
                             )
@@ -994,30 +990,12 @@ private fun SpaceListItemRow(
 }
 
 @Composable
-private fun ItemCard(
-    onClick: (() -> Unit)? = null,
-    content: @Composable () -> Unit
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .let { if (onClick != null) it.clickable(onClick = onClick) else it },
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 0.dp,
-        shadowElevation = 1.dp
-    ) {
-        content()
-    }
-}
-
-@Composable
 private fun PmItemRow(
     item: SpaceListItem.PrivateMessage,
     onClick: () -> Unit,
     onOpenProfile: (String) -> Unit
 ) {
-    ItemCard(onClick) {
+    AccountListCard(modifier = Modifier.clickable(onClick = onClick)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1075,7 +1053,7 @@ private fun PmItemRow(
 
 @Composable
 private fun NoticeItemRow(item: SpaceListItem.Notice, onClick: () -> Unit) {
-    ItemCard(onClick) {
+    AccountListCard(modifier = Modifier.clickable(onClick = onClick)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1125,7 +1103,7 @@ private fun FriendGridRow(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(AccountListCardSpacing.Gap)
     ) {
         items.forEach { item ->
             FriendGridCard(
@@ -1146,13 +1124,7 @@ private fun FriendGridCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        modifier = modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 0.dp,
-        shadowElevation = 1.dp
-    ) {
+    AccountListCard(modifier = modifier.clickable(onClick = onClick)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
