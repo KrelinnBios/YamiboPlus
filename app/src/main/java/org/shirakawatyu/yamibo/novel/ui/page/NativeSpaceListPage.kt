@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,6 +38,7 @@ import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Delete
@@ -67,6 +70,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -82,6 +86,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.semantics.Role
+import org.shirakawatyu.yamibo.novel.global.GlobalData
+import org.shirakawatyu.yamibo.novel.util.forum.ForumBlockedItem
+import org.shirakawatyu.yamibo.novel.util.forum.ForumBlocklistManager
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -201,6 +209,10 @@ fun NativeSpaceListPage(
     }
     var selectedCategoryId by rememberSaveable { mutableStateOf("") }
     var selectedFriendUid by rememberSaveable { mutableStateOf("") }
+    var spaceBlockTarget by remember { mutableStateOf<NativeForumBlockTarget?>(null) }
+    val blocklistEnabled by ForumBlocklistManager.enabled.collectAsState()
+    val blockedItems by ForumBlocklistManager.items.collectAsState()
+    LaunchedEffect(Unit) { ForumBlocklistManager.initialize() }
     var blogMenuTarget by remember { mutableStateOf<SpaceListItem.Blog?>(null) }
     var blogManageMode by remember { mutableStateOf(false) }
     var selectedBlogIds by remember { mutableStateOf(emptySet<String>()) }
@@ -217,8 +229,26 @@ fun NativeSpaceListPage(
     val baseState = viewModel.stateFor(baseRequest)
     val state = viewModel.stateFor(currentRequest)
     val isSelfSpace = uid.isBlank() || uid == org.shirakawatyu.yamibo.novel.global.GlobalData.currentUid
-    val canManageBlogs = isSelfSpace && baseRequest.kind == SpacePageKind.BLOG && baseRequest.view == "me"
-    val currentBlogs = state.items.filterIsInstance<SpaceListItem.Blog>()
+    val isOwnList = isSelfSpace && baseRequest.view == "me"
+    val canManageBlogs = isOwnList && baseRequest.kind == SpacePageKind.BLOG
+    fun SpaceListItem.otherUserBlockTarget() = spaceBlockTarget()?.takeUnless {
+        isOwnList || (it.authorUid.isNotBlank() && it.authorUid == GlobalData.currentUid)
+    }
+    val visibleItems = remember(state.items, blocklistEnabled, blockedItems) {
+        state.items.filterNot { item ->
+            item.spaceBlockTarget()?.let {
+                isBlocked(it.type, it.id, it.authorUid, blocklistEnabled, blockedItems)
+            } ?: false
+        }
+    }
+    val currentBlogs = visibleItems.filterIsInstance<SpaceListItem.Blog>()
+    val loadingPastHidden = visibleItems.isEmpty() && state.items.isNotEmpty() &&
+        state.hasMore && state.error == null
+    if (loadingPastHidden && !state.isLoading) {
+        LaunchedEffect(currentRequest, state.nextUrl ?: state.page) {
+            viewModel.loadMore(currentRequest, append = true)
+        }
+    }
 
     val entry = remember(navController) { navController.currentBackStackEntry }
     LaunchedEffect(currentRequest) {
@@ -409,11 +439,24 @@ fun NativeSpaceListPage(
                             if (idx >= 0) idx + 1 else 0
                         }
                     }
-                    val friendRowState = rememberCenteredLazyListState(
-                        selectedIndex = selectedFriendIndex,
-                        itemCount = baseState.friendFilters.size + 1,
-                        resetKey = selectedTab
-                    )
+                    val friendRowState = rememberLazyListState()
+                    LaunchedEffect(selectedTab, selectedFriendIndex, baseState.friendFilters.size) {
+                        val layout = friendRowState.layoutInfo
+                        val item = layout.visibleItemsInfo.firstOrNull { it.index == selectedFriendIndex }
+                        if (item == null) {
+                            if (selectedFriendIndex == 0) friendRowState.scrollToItem(0)
+                            else friendRowState.animateScrollToItem(selectedFriendIndex)
+                        } else {
+                            val start = layout.viewportStartOffset + layout.beforeContentPadding
+                            val end = layout.viewportEndOffset - layout.afterContentPadding
+                            val delta = when {
+                                item.offset < start -> item.offset - start
+                                item.offset + item.size > end -> item.offset + item.size - end
+                                else -> 0
+                            }
+                            if (delta != 0) friendRowState.animateScrollBy(delta.toFloat())
+                        }
+                    }
                     LazyRow(
                         state = friendRowState,
                         modifier = Modifier.fillMaxWidth(),
@@ -438,7 +481,7 @@ fun NativeSpaceListPage(
         val failure = state.error?.takeIf {
             it.contains("登录") || it.contains("隐私")
         } ?: "加载失败，请稍后重试"
-        if (state.error != null && state.items.isNotEmpty()) {
+        if (state.error != null && visibleItems.isNotEmpty()) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -451,7 +494,7 @@ fun NativeSpaceListPage(
             }
         }
         when {
-            state.isLoading && state.items.isEmpty() -> {
+            loadingPastHidden || (state.isLoading && visibleItems.isEmpty()) -> {
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
@@ -459,14 +502,17 @@ fun NativeSpaceListPage(
                     CircularProgressIndicator()
                 }
             }
-            state.error != null && state.items.isEmpty() -> {
+            state.error != null && visibleItems.isEmpty() -> {
                 YamiboLoadError(
                     title = "页面无法打开",
                     message = failure,
-                    onRetry = { viewModel.load(currentRequest, refresh = true) }
+                    onRetry = {
+                        if (state.appendFailed) viewModel.loadMore(currentRequest, append = true)
+                        else viewModel.load(currentRequest, refresh = true)
+                    }
                 )
             }
-            state.items.isEmpty() -> {
+            visibleItems.isEmpty() -> {
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
@@ -498,15 +544,15 @@ fun NativeSpaceListPage(
                         val shouldGroupThreads = currentRequest.kind == SpacePageKind.USER_THREAD &&
                             (currentRequest.type == "reply" || currentRequest.type == "postcomment")
                         val friendColumns = if (LocalConfiguration.current.screenWidthDp >= 600) 3 else 2
-                        val displayItems = remember(state.items, shouldGroupThreads, currentRequest.kind, friendColumns) {
+                        val displayItems = remember(visibleItems, shouldGroupThreads, currentRequest.kind, friendColumns) {
                             when {
-                                shouldGroupThreads -> groupSpaceItems(state.items)
+                                shouldGroupThreads -> groupSpaceItems(visibleItems)
                                 currentRequest.kind == SpacePageKind.FRIEND -> {
-                                    state.items.filterIsInstance<SpaceListItem.Friend>()
+                                    visibleItems.filterIsInstance<SpaceListItem.Friend>()
                                         .chunked(friendColumns)
                                         .map(SpaceDisplayItem::FriendRow)
                                 }
-                                else -> state.items.map(SpaceDisplayItem::Single)
+                                else -> visibleItems.map(SpaceDisplayItem::Single)
                             }
                         }
 
@@ -544,6 +590,11 @@ fun NativeSpaceListPage(
                                     val item = displayItem.item
                                     val blog = item as? SpaceListItem.Blog
                                     val isSelected = blog?.blogId in selectedBlogIds
+                                    val blockTarget = item.otherUserBlockTarget()?.takeIf {
+                                        it.id.toLongOrNull()?.let { id -> id > 0 } == true ||
+                                            (it.authorUid.toLongOrNull()?.let { id -> id > 0 } == true &&
+                                                it.authorName.isNotBlank())
+                                    }
                                     SpaceListItemRow(
                                         item = item,
                                         onClick = {
@@ -563,6 +614,7 @@ fun NativeSpaceListPage(
                                         showBlogAuthor = baseRequest.view != "me",
                                         blogManageMode = blogManageMode && blog != null,
                                         blogSelected = isSelected,
+                                        onDoingLongClick = blockTarget?.let { target -> { spaceBlockTarget = target } },
                                         onBlogLongClick = if (!blogManageMode && item is SpaceListItem.Blog &&
                                             (item.editUrl.isNotBlank() || item.stickUrl.isNotBlank() || item.deleteUrl.isNotBlank())
                                         ) {
@@ -574,6 +626,8 @@ fun NativeSpaceListPage(
                                                     }
                                                 }
                                             }
+                                        } else if (!blogManageMode && blockTarget != null) {
+                                            { spaceBlockTarget = blockTarget }
                                         } else null
                                     )
                                 }
@@ -717,11 +771,20 @@ fun NativeSpaceListPage(
                         }
                     }
                 }
+                spaceBlockTarget?.let { NativeBlockMenuV2(it) { spaceBlockTarget = null } }
                 blogMenuTarget?.let { target ->
                     BlogActionMenu(
                         target = target,
                         onDismiss = { blogMenuTarget = null },
                         busy = viewModel.actionBusy,
+                        onBlock = target.otherUserBlockTarget()?.takeIf {
+                            it.id.toLongOrNull()?.let { id -> id > 0 } == true
+                        }?.let { blockTarget ->
+                            {
+                                blogMenuTarget = null
+                                spaceBlockTarget = blockTarget
+                            }
+                        },
                         onAction = { action ->
                             when (action) {
                                 BlogMenuActionType.EDIT -> {
@@ -889,6 +952,16 @@ private fun groupSpaceItems(items: List<SpaceListItem>): List<SpaceDisplayItem> 
     }
 }
 
+internal fun SpaceListItem.spaceBlockTarget(): NativeForumBlockTarget? = when (this) {
+    is SpaceListItem.Blog -> NativeForumBlockTarget(
+        ForumBlockedItem.TYPE_BLOG, blogId, title, authorUid, authorName
+    )
+    is SpaceListItem.Doing -> NativeForumBlockTarget(
+        ForumBlockedItem.TYPE_DOING, doId, content.take(100), uid, name
+    )
+    else -> null
+}
+
 @Composable
 private fun SpaceListItemRow(
     item: SpaceListItem,
@@ -899,13 +972,14 @@ private fun SpaceListItemRow(
     showBlogAuthor: Boolean,
     blogManageMode: Boolean,
     blogSelected: Boolean,
+    onDoingLongClick: (() -> Unit)?,
     onBlogLongClick: (() -> Unit)?
 ) {
     when (item) {
         is SpaceListItem.PrivateMessage -> PmItemRow(item, onClick, onOpenProfile)
         is SpaceListItem.Notice -> NoticeItemRow(item, onClick)
         is SpaceListItem.Friend -> FriendItemRow(item, onClick)
-        is SpaceListItem.Doing -> DoingItemRow(item, onDoingReply, onDoingDelete, onOpenProfile)
+        is SpaceListItem.Doing -> DoingItemRow(item, onDoingReply, onDoingDelete, onOpenProfile, onDoingLongClick)
         is SpaceListItem.Blog -> BlogItemRow(
             item = item,
             showAuthor = showBlogAuthor,
@@ -1118,14 +1192,19 @@ private fun FriendItemRow(item: SpaceListItem.Friend, onClick: () -> Unit) {
 }
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun DoingItemRow(
     item: SpaceListItem.Doing,
     onReply: (DoingActionTarget) -> Unit,
     onDelete: (DoingActionTarget) -> Unit,
-    onProfile: (String) -> Unit
+    onProfile: (String) -> Unit,
+    onLongClick: (() -> Unit)?
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().then(
+            if (onLongClick != null) Modifier.combinedClickable(onClick = {}, onLongClick = onLongClick)
+            else Modifier
+        ),
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -1201,18 +1280,15 @@ private fun DoingItemRow(
                 Spacer(Modifier.height(10.dp))
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(
-                        1.dp,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
-                    )
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        item.comments.forEachIndexed { index, comment ->
-                            Column(modifier = Modifier.padding(vertical = 6.dp)) {
+                        item.comments.forEach { comment ->
+                            Column {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(comment.authorName.ifBlank { "未知用户" },
                                         Modifier.weight(1f, fill = false).clickable(enabled = comment.authorUid.isNotBlank()) {
@@ -1272,11 +1348,6 @@ private fun DoingItemRow(
                                         )
                                     }
                                 }
-                            }
-                            if (index != item.comments.lastIndex) {
-                                HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-                                )
                             }
                         }
                     }
@@ -1629,6 +1700,7 @@ private fun BlogActionMenu(
     target: SpaceListItem.Blog,
     onDismiss: () -> Unit,
     busy: Boolean,
+    onBlock: (() -> Unit)?,
     onAction: (BlogMenuActionType) -> Unit
 ) {
     val metadataLines = listOf(
@@ -1696,6 +1768,14 @@ private fun BlogActionMenu(
                         onClick = { onAction(BlogMenuActionType.DELETE) }
                     )
                 }
+                if (onBlock != null) {
+                    BlogMenuAction(
+                        label = "屏蔽日志",
+                        icon = Icons.Filled.Block,
+                        enabled = !busy,
+                        onClick = onBlock
+                    )
+                }
             }
         }
     }
@@ -1739,17 +1819,18 @@ private fun BlogMenuAction(
 
 @Composable
 private fun SpaceCategoryChip(name: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
     Surface(
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = Modifier.clip(RoundedCornerShape(16.dp))
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick),
         shape = RoundedCornerShape(16.dp),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer
-        else MaterialTheme.colorScheme.surfaceContainer
+        color = if (selected) colors.primary else colors.surfaceContainer
     ) {
         Text(
             text = name,
-            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-            else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
             fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
         )
     }

@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -237,7 +238,7 @@ internal object ForumActionUrls {
     }
 }
 
-private data class NativeForumBlockTarget(
+internal data class NativeForumBlockTarget(
     val type: String,
     val id: String,
     val title: String,
@@ -804,12 +805,10 @@ internal fun rememberCenteredLazyListState(
             listState.scrollToItem(target)
         }
         val updated = listState.layoutInfo
-        val viewportWidth = updated.viewportEndOffset - updated.viewportStartOffset
-        val itemSize = updated.visibleItemsInfo.firstOrNull { it.index == target }?.size ?: 0
-        val centerOffset = if (viewportWidth > 0 && itemSize > 0) {
-            -((viewportWidth - itemSize) / 2).coerceAtLeast(0)
-        } else 0
-        listState.animateScrollToItem(target, centerOffset)
+        val item = updated.visibleItemsInfo.firstOrNull { it.index == target }
+            ?: return@LaunchedEffect
+        val viewportCenter = (updated.viewportStartOffset + updated.viewportEndOffset) / 2f
+        listState.animateScrollBy(item.offset + item.size / 2f - viewportCenter)
     }
     return listState
 }
@@ -2532,7 +2531,14 @@ private fun ForumPostMediaV2(url: String, onOpenLink: (String) -> Unit) {
 }
 
 @Composable
-private fun NativeBlockMenuV2(target: NativeForumBlockTarget, onDismiss: () -> Unit) {
+internal fun NativeBlockMenuV2(target: NativeForumBlockTarget, onDismiss: () -> Unit) {
+    val contentName = when (target.type) {
+        ForumBlockedItem.TYPE_THREAD -> "主题"
+        ForumBlockedItem.TYPE_BLOG -> "日志"
+        ForumBlockedItem.TYPE_DOING -> "记录"
+        else -> "楼层"
+    }
+    val spaceContent = target.type == ForumBlockedItem.TYPE_BLOG || target.type == ForumBlockedItem.TYPE_DOING
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         YamiboDialogSurface(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
@@ -2546,10 +2552,7 @@ private fun NativeBlockMenuV2(target: NativeForumBlockTarget, onDismiss: () -> U
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    when (target.type) {
-                        ForumBlockedItem.TYPE_THREAD -> "主题：${target.title}"
-                        else -> "楼层：${target.title}"
-                    },
+                    "$contentName：${target.title}",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium,
                     maxLines = 2,
@@ -2565,11 +2568,13 @@ private fun NativeBlockMenuV2(target: NativeForumBlockTarget, onDismiss: () -> U
                 }
                 Spacer(Modifier.height(16.dp))
 
-                if (target.authorUid.isNotBlank() && target.authorUid != GlobalData.currentUid) {
+                if (target.authorUid.toLongOrNull()?.let { it > 0 } == true &&
+                    target.authorUid != GlobalData.currentUid && target.authorName.isNotBlank()
+                ) {
                     BlockActionRowV2(
                         icon = Icons.Default.Person,
                         title = "屏蔽用户",
-                        description = "隐藏该用户的主题和楼层",
+                        description = if (spaceContent) "隐藏该用户的内容，并同步到论坛黑名单" else "隐藏该用户的主题和楼层",
                         onClick = {
                             ForumBlocklistManager.add(
                                 ForumBlockedItem.TYPE_USER,
@@ -2584,10 +2589,10 @@ private fun NativeBlockMenuV2(target: NativeForumBlockTarget, onDismiss: () -> U
                     Spacer(Modifier.height(8.dp))
                 }
 
-                BlockActionRowV2(
+                if (!spaceContent || target.id.toLongOrNull()?.let { it > 0 } == true) BlockActionRowV2(
                     icon = Icons.Default.Block,
-                    title = if (target.type == ForumBlockedItem.TYPE_THREAD) "屏蔽主题" else "屏蔽楼层",
-                    description = "只隐藏当前${if (target.type == ForumBlockedItem.TYPE_THREAD) "主题" else "楼层"}",
+                    title = "屏蔽$contentName",
+                    description = if (spaceContent) "只在本机隐藏这条$contentName" else "只隐藏当前$contentName",
                     onClick = {
                         ForumBlocklistManager.add(
                             target.type,
@@ -2977,159 +2982,168 @@ private fun ForumRatingsDialog(
     }
     val showLoading = ratings == null && loadError == null
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(20.dp),
-        title = {
-            Text(
-                text = localizedUiText("查看全部评分"),
-                modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
+    Dialog(onDismissRequest = onDismiss) {
+        YamiboDialogSurface(tonalElevation = 0.dp) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(0.dp)
+                    .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 6.dp)
             ) {
-                Row(
+                Text(
+                    text = localizedUiText("查看全部评分"),
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(16.dp))
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .weight(1f, fill = false)
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
-                    Text(
-                        text = localizedUiText("评分"),
-                        modifier = Modifier.weight(1f),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                    Text(
-                        text = localizedUiText("用户名"),
-                        modifier = Modifier.weight(1.2f),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                    Text(
-                        text = localizedUiText("时间"),
-                        modifier = Modifier.weight(1.25f),
-                        textAlign = TextAlign.End,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                when {
-                    showLoading -> {
-                        Box(
-                            Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                        }
-                    }
-                    displayRatings.isEmpty() -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
                         Text(
-                            text = localizedUiText(loadError ?: "暂无评分明细"),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 24.dp),
-                            textAlign = TextAlign.Center,
-                            color = if (loadError != null) MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.onSurfaceVariant
+                            text = localizedUiText("评分"),
+                            modifier = Modifier.weight(1f),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                        Text(
+                            text = localizedUiText("用户名"),
+                            modifier = Modifier.weight(1.2f),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                        Text(
+                            text = localizedUiText("时间"),
+                            modifier = Modifier.weight(1.25f),
+                            textAlign = TextAlign.End,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelMedium
                         )
                     }
-                    else -> {
-                        displayRatings.forEach { rating ->
-                            Row(
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    when {
+                        showLoading -> {
+                            Box(
+                                Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                            }
+                        }
+                        displayRatings.isEmpty() -> {
+                            Text(
+                                text = localizedUiText(loadError ?: "暂无评分明细"),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = rating.score.ifBlank { "—" },
-                                    modifier = Modifier.weight(1f),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Bold,
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                                Text(
-                                    text = rating.userName.ifBlank { localizedUiText("未知用户") },
-                                    modifier = Modifier.weight(1.2f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                                Text(
-                                    text = rating.createdAt.orEmpty().ifBlank { "—" },
-                                    modifier = Modifier.weight(1.25f),
-                                    textAlign = TextAlign.End,
-                                    maxLines = 1,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                            }
-                            if (rating.reason.isNotBlank()) {
-                                Text(
-                                    text = rating.reason,
+                                    .padding(vertical = 24.dp),
+                                textAlign = TextAlign.Center,
+                                color = if (loadError != null) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        else -> {
+                            displayRatings.forEach { rating ->
+                                Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
+                                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = rating.score.ifBlank { "—" },
+                                        modifier = Modifier.weight(1f),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Text(
+                                        text = rating.userName.ifBlank { localizedUiText("未知用户") },
+                                        modifier = Modifier.weight(1.2f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Text(
+                                        text = rating.createdAt.orEmpty().ifBlank { "—" },
+                                        modifier = Modifier.weight(1.25f),
+                                        textAlign = TextAlign.End,
+                                        maxLines = 1,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)
+                                    )
+                                }
+                                if (rating.reason.isNotBlank()) {
+                                    Text(
+                                        text = rating.reason,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             }
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         }
                     }
-                }
-                if (summary.scoreText.isNotBlank() || summary.participantText.isNotBlank()) {
-                    Spacer(Modifier.height(10.dp))
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                    if (summary.scoreText.isNotBlank() || summary.participantText.isNotBlank()) {
+                        Spacer(Modifier.height(10.dp))
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
                         ) {
-                            Text(
-                                text = if (summary.scoreText.isNotBlank()) {
-                                    localizedUiText("总计") + ": " + summary.scoreText
-                                } else {
-                                    summary.participantText
-                                },
-                                fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.bodyLarge
-                            )
-                            if (
-                                summary.scoreText.isNotBlank() &&
-                                summary.participantText.isNotBlank()
+                            Column(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 Text(
-                                    text = summary.participantText,
-                                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
-                                    style = MaterialTheme.typography.labelSmall
+                                    text = if (summary.scoreText.isNotBlank()) {
+                                        localizedUiText("总计") + ": " + summary.scoreText
+                                    } else {
+                                        summary.participantText
+                                    },
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.bodySmall
                                 )
+                                if (
+                                    summary.scoreText.isNotBlank() &&
+                                    summary.participantText.isNotBlank()
+                                ) {
+                                    Text(
+                                        text = summary.participantText,
+                                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)
+                                    )
+                                }
                             }
                         }
                     }
                 }
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .align(Alignment.End)
+                        .padding(top = 4.dp)
+                ) {
+                    Text(localizedUiText("关闭"))
+                }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(localizedUiText("关闭")) }
         }
-    )
+    }
 }
 
 @Composable

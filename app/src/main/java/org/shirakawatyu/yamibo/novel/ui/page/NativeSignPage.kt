@@ -138,8 +138,6 @@ fun NativeSignPage(
                         year = state.year,
                         month = state.month,
                         days = state.calendar(),
-                        signedToday = state.signedToday,
-                        streakDays = state.streakDays,
                         canGoToNextMonth = state.canGoToNextMonth,
                         onPrevious = {
                             val year = if (state.month == 1) state.year - 1 else state.year
@@ -165,6 +163,13 @@ fun NativeSignPage(
                             fontSize = 16.sp
                         )
                     }
+                    Text(
+                        text = "${localizedUiText("连续打卡")} ${state.streakDays} ${localizedUiText("天")}",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                    )
                     if (!state.signedToday) {
                         Text(
                             text = localizedUiText("论坛给打卡加了人机验证，请在打卡页面亲手点击完成；点完返回这里会自动更新。"),
@@ -209,30 +214,11 @@ private fun SignCalendar(
     year: Int,
     month: Int,
     days: List<SignCalendarDay?>,
-    signedToday: Boolean,
-    streakDays: Int,
     canGoToNextMonth: Boolean,
     onPrevious: () -> Unit,
     onNext: () -> Unit
 ) {
     SignSection {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = localizedUiText(if (signedToday) "今日已打卡" else "今日未打卡"),
-                color = if (signedToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = "${localizedUiText("连续打卡")} $streakDays ${localizedUiText("天")}",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 13.sp
-            )
-        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,

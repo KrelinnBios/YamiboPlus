@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,7 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -33,6 +34,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import org.shirakawatyu.yamibo.novel.ui.component.AccountListCard
+import org.shirakawatyu.yamibo.novel.ui.component.AccountListCardSpacing
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboTabRow
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
@@ -48,6 +51,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,6 +69,8 @@ import org.shirakawatyu.yamibo.novel.util.forum.ForumBlockedItem
 import org.shirakawatyu.yamibo.novel.util.forum.ForumBlocklistManager
 
 @OptIn(ExperimentalMaterial3Api::class)
+private const val BlockedUserLabel = "用户"
+
 @Composable
 fun NativeBlocklistPage(
     onBack: () -> Unit,
@@ -78,7 +84,7 @@ fun NativeBlocklistPage(
     var searchText by remember { mutableStateOf("") }
     var isSearchBarExpanded by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
-    val tabs = listOf("全部", "主题", "楼层", "用户")
+    val tabs = listOf("全部", "主题", "楼层", BlockedUserLabel, "日志", "记录")
 
     val syncState by ForumBlocklistManager.syncState.collectAsState()
     var wasSyncing by remember { mutableStateOf(false) }
@@ -108,7 +114,9 @@ fun NativeBlocklistPage(
                 0 -> true
                 1 -> item.type == "thread"
                 2 -> item.type == "post"
-                3 -> item.type == "user"
+                3 -> item.type == ForumBlockedItem.TYPE_USER
+                4 -> item.type == ForumBlockedItem.TYPE_BLOG
+                5 -> item.type == ForumBlockedItem.TYPE_DOING
                 else -> true
             }
             matchesSearch && matchesTab
@@ -195,7 +203,9 @@ fun NativeBlocklistPage(
                 YamiboTabRow(
                     labels = tabs,
                     selectedIndex = selectedTab,
-                    onSelect = { selectedTab = it }
+                    onSelect = { selectedTab = it },
+                    verbatimLabels = setOf(BlockedUserLabel),
+                    compact = true
                 )
 
                 // Content
@@ -215,11 +225,16 @@ fun NativeBlocklistPage(
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(AccountListCardSpacing.Gap),
+                        contentPadding = PaddingValues(
+                            horizontal = AccountListCardSpacing.Edge,
+                            vertical = AccountListCardSpacing.Gap
+                        )
                     ) {
-                        items(filteredItems, key = { "${it.type}-${it.id}" }) { item ->
+                        itemsIndexed(filteredItems, key = { _, item -> "${item.type}-${item.id}" }) { index, item ->
                             BlocklistItem(
                                 item = item,
+                                containerColor = if (index % 2 == 0) componentColors.baseRow else componentColors.alternateRow,
                                 onRemove = {
                                     scope.launch(Dispatchers.IO) {
                                         ForumBlocklistManager.remove(item.type, item.id)
@@ -282,41 +297,40 @@ fun NativeBlocklistPage(
 @Composable
 private fun BlocklistItem(
     item: ForumBlockedItem,
+    containerColor: Color,
     onRemove: () -> Unit,
     onOpenPost: (String) -> Unit
 ) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(14.dp),
-        tonalElevation = 0.dp,
-        shadowElevation = 1.dp
-    ) {
+    AccountListCard(containerColor = containerColor) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable {
                     blockedItemPostUrl(item)?.let(onOpenPost)
                 }
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(
+                    horizontal = AccountListCardSpacing.ContentHorizontal,
+                    vertical = AccountListCardSpacing.ContentVertical
+                ),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
                 shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+                color = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
             ) {
                 Text(
                     text = when (item.type) {
                         ForumBlockedItem.TYPE_THREAD -> "主题"
                         ForumBlockedItem.TYPE_POST -> "楼层"
-                        ForumBlockedItem.TYPE_USER -> "用户"
+                        ForumBlockedItem.TYPE_USER -> BlockedUserLabel
+                        ForumBlockedItem.TYPE_BLOG -> "日志"
+                        ForumBlockedItem.TYPE_DOING -> "记录"
                         else -> item.type
                     },
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
             }
             Spacer(Modifier.width(9.dp))

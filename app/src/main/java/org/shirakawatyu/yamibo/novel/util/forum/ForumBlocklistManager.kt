@@ -38,6 +38,8 @@ data class ForumBlockedItem @JSONCreator constructor(
         const val TYPE_THREAD = "thread"
         const val TYPE_POST = "post"
         const val TYPE_USER = "user"
+        const val TYPE_BLOG = "blog"
+        const val TYPE_DOING = "doing"
     }
 }
 
@@ -539,6 +541,8 @@ object ForumBlocklistManager {
         ForumBlockedItem.TYPE_THREAD -> ForumBlockedItem.TYPE_THREAD
         ForumBlockedItem.TYPE_POST -> ForumBlockedItem.TYPE_POST
         ForumBlockedItem.TYPE_USER -> ForumBlockedItem.TYPE_USER
+        ForumBlockedItem.TYPE_BLOG -> ForumBlockedItem.TYPE_BLOG
+        ForumBlockedItem.TYPE_DOING -> ForumBlockedItem.TYPE_DOING
         else -> null
     }
 }

@@ -1,5 +1,7 @@
 package org.shirakawatyu.yamibo.novel.ui.component
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ScrollableTabRow
@@ -30,7 +32,9 @@ internal fun YamiboTabRow(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     scrollable: Boolean = false,
-    edgePadding: Dp = 12.dp
+    edgePadding: Dp = 12.dp,
+    verbatimLabels: Set<String> = emptySet(),
+    compact: Boolean = false
 ) {
     if (labels.isEmpty()) return
     val safeIndex = selectedIndex.coerceIn(0, labels.lastIndex)
@@ -54,23 +58,34 @@ internal fun YamiboTabRow(
     val tabsSlot: @Composable () -> Unit = {
         labels.forEachIndexed { index, rawLabel ->
             val selected = index == safeIndex
-            val displayLabel = remember(languageMode, rawLabel) {
-                LanguageModeUtil.displayText(rawLabel)
+            val verbatim = rawLabel in verbatimLabels
+            val displayLabel = remember(languageMode, rawLabel, verbatim) {
+                if (verbatim) rawLabel else LanguageModeUtil.displayText(rawLabel)
             }
-            Tab(
+            val label: @Composable () -> Unit = {
+                Text(
+                    text = displayLabel,
+                    modifier = if (compact) Modifier.padding(horizontal = 2.dp) else Modifier,
+                    fontSize = 14.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = if (compact) 2 else 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (compact) {
+                Tab(
+                    selected = selected,
+                    onClick = { onSelect(index) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    selectedContentColor = selectedColor,
+                    unselectedContentColor = unselectedColor
+                ) { label() }
+            } else Tab(
                 selected = selected,
                 onClick = { onSelect(index) },
                 selectedContentColor = selectedColor,
                 unselectedContentColor = unselectedColor,
-                text = {
-                    Text(
-                        text = displayLabel,
-                        fontSize = 14.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                text = label
             )
         }
     }

@@ -135,7 +135,7 @@ class FavoriteVM(private val applicationContext: Context) : ViewModel() {
     var lastPauseTime = 0L
     private var favoritePageVisible = false
 
-    fun setFavoritePageVisible(visible: Boolean) {
+    fun onFavoritePageVisibilityChanged(visible: Boolean) {
         favoritePageVisible = visible
         if (visible) {
             viewModelScope.launch {

@@ -1,7 +1,6 @@
 package org.shirakawatyu.yamibo.novel.item
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -12,7 +11,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -28,20 +26,17 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,12 +45,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import org.shirakawatyu.yamibo.novel.ui.component.AccountListCard
+import org.shirakawatyu.yamibo.novel.ui.component.AccountListCardSpacing
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -101,6 +98,7 @@ fun FavoriteItem(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.colorScheme.surface,
     isManageMode: Boolean = false,
     isSelected: Boolean = false,
     isHidden: Boolean = false,
@@ -138,56 +136,35 @@ fun FavoriteItem(
         }
     }
 
-    // 管理模式下随选中/隐藏状态平滑切换卡片底色。
-    val color by animateColorAsState(
-        targetValue = when {
-            isManageMode && isSelected -> MaterialTheme.colorScheme.primaryContainer
-            isManageMode && isHidden -> MaterialTheme.colorScheme.surfaceVariant
-            // 不使用 tertiary：部分自定义主题未显式提供 tertiary 时，Material 3
-            // 会回退到默认紫红色，导致收藏卡片脱离当前主题。
-            else -> MaterialTheme.colorScheme.surfaceContainer
-        },
-        label = "color_animation"
-    )
-
-    val typeColor = when (type) {
-        1 -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.secondary
-        2 -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.outline
-    }
-
-    // 小说标记浅色保持原本棕红，暗黑模式改为青色，和顶部分类菜单样例保持一致。
-    val middleColor = if (type == 1) {
-        MaterialTheme.colorScheme.secondary
-    } else {
-        lerp(typeColor.first, typeColor.second, 0.75f)
-    }
+    val typeColor = favoriteTypeStripeColor(type)
+    val typeLabel = LanguageModeUtil.displayText(when (type) {
+        1 -> "小说"
+        2 -> "漫画"
+        else -> "主题"
+    })
     val pinColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
 
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(5.dp)
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick
-            ),
-        colors = CardDefaults.cardColors(containerColor = color),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    AccountListCard(
+        modifier = modifier.combinedClickable(
+            onClick = onClick,
+            onLongClick = onLongClick
+        ),
+        selected = isManageMode && isSelected,
+        containerColor = containerColor
     ) {
-        Box(Modifier.fillMaxWidth()) {
-            // 文字层：左侧保留 3dp 主题色竖条；右侧给图钉/刷新留一个不大的固定余量。
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .drawBehind { drawRect(typeColor, size = Size(3.dp.toPx(), size.height)) }
+                .semantics { contentDescription = typeLabel }
+        ) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .drawBehind {
-                        drawRect(
-                            color = middleColor,
-                            topLeft = Offset(0f, 0f),
-                            size = Size(3.dp.toPx(), size.height)
-                        )
-                    }
-                    .padding(start = 15.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                    .padding(
+                        horizontal = AccountListCardSpacing.ContentHorizontal,
+                        vertical = AccountListCardSpacing.ContentVertical
+                    ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // 管理模式下在卡片左侧展示选框（与浏览历史一致）；点击整张卡片切换选中，
@@ -361,5 +338,15 @@ private fun UpdateStatusHandle(
                 )
             }
         }
+    }
+}
+
+@Composable
+internal fun favoriteTypeStripeColor(type: Int): Color {
+    val scheme = MaterialTheme.colorScheme
+    return when (type) {
+        1 -> scheme.secondary
+        2 -> lerp(scheme.primaryContainer, scheme.primary, 0.75f)
+        else -> lerp(scheme.surfaceVariant, scheme.outline, 0.75f)
     }
 }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import org.shirakawatyu.yamibo.novel.ui.component.AccountListCardSpacing
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -103,6 +104,7 @@ import org.shirakawatyu.yamibo.novel.bean.Favorite
 import org.shirakawatyu.yamibo.novel.bean.MangaUpdateCheckStrategy
 import org.shirakawatyu.yamibo.novel.global.GlobalData
 import org.shirakawatyu.yamibo.novel.item.FavoriteItem
+import org.shirakawatyu.yamibo.novel.item.favoriteTypeStripeColor
 import org.shirakawatyu.yamibo.novel.openNativeForumPost
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboComponentColors
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboDangerColor
@@ -197,9 +199,9 @@ fun FavoritePage(
         }
     }
     DisposableEffect(Unit) {
-        favoriteVM.setFavoritePageVisible(true)
+        favoriteVM.onFavoritePageVisibilityChanged(true)
         onDispose {
-            favoriteVM.setFavoritePageVisible(false)
+            favoriteVM.onFavoritePageVisibilityChanged(false)
             YamiboToast.dismiss(FAVORITE_REFRESH_TOAST_KEY)
         }
     }
@@ -462,9 +464,9 @@ fun FavoritePage(
     // 分类数据
     val categoryOptions = listOf(
         Triple(-1, "全部", Color.Transparent),
-        Triple(1, "小说", MaterialTheme.colorScheme.primary),
-        Triple(2, "漫画", MaterialTheme.colorScheme.primary),
-        Triple(3, "其他", MaterialTheme.colorScheme.onSurfaceVariant)
+        Triple(1, "小说", favoriteTypeStripeColor(1)),
+        Triple(2, "漫画", favoriteTypeStripeColor(2)),
+        Triple(3, "其他", favoriteTypeStripeColor(3))
     )
 
     var currentCategoryId by rememberSaveable { mutableIntStateOf(favoriteVM.currentCategory) }
@@ -772,10 +774,9 @@ fun FavoritePage(
                                 expanded = categoryMenuExpanded,
                                 onDismissRequest = { categoryMenuExpanded = false },
                                 offset = DpOffset(x = 0.dp, y = 16.dp),
-                                modifier = Modifier
-                                    .width(120.dp)
-                                    .background(MaterialTheme.colorScheme.surface)
-                                    .clip(RoundedCornerShape(12.dp))
+                                modifier = Modifier.width(120.dp),
+                                containerColor = componentColors.baseRow,
+                                shape = RoundedCornerShape(12.dp)
                             ) {
                                 categoryOptions.forEach { (typeId, name, color) ->
                                     DropdownMenuItem(
@@ -894,15 +895,19 @@ fun FavoritePage(
             // 收藏列表
             LazyColumn(
                 state = lazyListState,
-                contentPadding = PaddingValues(bottom = 40.dp),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(0.dp, 3.dp)
+                contentPadding = PaddingValues(
+                    start = AccountListCardSpacing.Edge,
+                    end = AccountListCardSpacing.Edge,
+                    top = AccountListCardSpacing.Gap,
+                    bottom = 40.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(AccountListCardSpacing.Gap),
+                modifier = Modifier.fillMaxSize()
             ) {
                 itemsIndexed(
                     items = searchedFavoriteList,
                     key = { _, item -> item.url }
-                ) { _, item ->
+                ) { index, item ->
                     val currentOnClick = remember(item, isInManageMode, openMangaFavorite) {
                         {
                             if (isInManageMode) {
@@ -974,6 +979,7 @@ fun FavoritePage(
                             itemActionTarget = item
                         },
                         modifier = Modifier.animateItem(),
+                        containerColor = if (index % 2 == 0) componentColors.baseRow else componentColors.alternateRow,
                         isManageMode = isInManageMode,
                         isSelected = isSelected,
                         isHidden = item.isHidden,

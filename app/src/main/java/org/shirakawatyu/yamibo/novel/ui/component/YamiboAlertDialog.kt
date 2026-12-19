@@ -41,6 +41,7 @@ fun yamiboDialogContainerColor(): Color {
 @Composable
 fun YamiboDialogSurface(
     modifier: Modifier = Modifier,
+    tonalElevation: Dp = 6.dp,
     content: @Composable () -> Unit
 ) {
     Surface(
@@ -48,7 +49,7 @@ fun YamiboDialogSurface(
         shape = YamiboDialogShape,
         color = yamiboDialogContainerColor(),
         contentColor = MaterialTheme.colorScheme.onSurface,
-        tonalElevation = 6.dp,
+        tonalElevation = tonalElevation,
         border = pureBlackDialogBorder(),
         content = content
     )
@@ -89,7 +90,7 @@ fun YamiboAlertDialog(
         iconContentColor = scheme.primary,
         titleContentColor = scheme.primary,
         textContentColor = scheme.onSurface,
-        tonalElevation = 6.dp,
+        tonalElevation = tonalElevation ?: 6.dp,
         icon = icon,
         title = title,
         text = text,

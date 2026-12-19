@@ -10,6 +10,38 @@ import org.shirakawatyu.yamibo.novel.bean.space.BlogContentBlock
 import org.shirakawatyu.yamibo.novel.util.blog.BlogReactionRemoteClient
 
 class SpaceDesktopBlogAndPrivacyTest {
+    @Test
+    fun blogAuthorUsesOwnerTextInsteadOfAvatarLinkOrSignedInAccount() {
+        val html = """
+            <header><a href="space-uid-12.html">signed-in-reader</a></header>
+            <div id="pcd"><div class="hm">
+              <a href="space-uid-55.html"><img src="/owner.png"></a>
+              <h2><a href="space-uid-55.html">correct-author</a></h2>
+            </div></div>
+            <div class="vw"><h1 class="ph">Example</h1><div id="blog_article">Body</div></div>
+        """.trimIndent()
+        val detail = SpaceDesktopParser.parseBlogDetail(html, "https://bbs.yamibo.com/blog-55-10.html")
+        assertEquals("55", detail.ownerUid)
+        assertEquals("correct-author", detail.authorName)
+        assertEquals("https://bbs.yamibo.com/owner.png", detail.authorAvatarUrl)
+    }
+
+    @Test
+    fun blogAuthorWithoutMatchingNameDoesNotBorrowUnrelatedIdentity() {
+        val html = """
+            <div id="pcd"><div class="hm"><a href="space-uid-12.html">signed-in-reader</a></div></div>
+            <div class="vw"><h1 class="ph">Example</h1><div id="blog_article">
+              <a href="space-uid-55.html">mentioned in article</a>
+            </div></div>
+        """.trimIndent()
+        val detail = SpaceDesktopParser.parseBlogDetail(
+            html, "https://bbs.yamibo.com/home.php?mod=space&uid=55&do=blog&id=10"
+        )
+        assertEquals("55", detail.ownerUid)
+        assertEquals("", detail.authorName)
+        assertEquals("https://bbs.yamibo.com/uc_server/avatar.php?uid=55&size=small", detail.authorAvatarUrl)
+    }
+
     @Test fun visitorNameComesFromHeadingEvenWhenLastLinkIsPrivateMessage() {
         val html = """
             <div id="friend_ul"><ul class="buddy cl"><li id="friend_42_li">

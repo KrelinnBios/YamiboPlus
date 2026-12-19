@@ -32,6 +32,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -99,13 +101,23 @@ fun NativeUsageGuidePage(onBack: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(localizedUiText(section.title), Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleMedium, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        style = MaterialTheme.typography.bodyLarge, fontSize = 16.sp, fontWeight = FontWeight.Normal)
                     Icon(if (isOpen) Icons.Default.ExpandMore else Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = null)
                 }
                 if (isOpen) {
+                    val guideRailColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
                     Column(
-                        Modifier.padding(top = 4.dp, bottom = 18.dp),
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp, bottom = 18.dp)
+                            .drawBehind {
+                                drawRect(
+                                    color = guideRailColor,
+                                    size = Size(2.dp.toPx(), size.height)
+                                )
+                            }
+                            .padding(start = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         section.entries.forEach { entry ->

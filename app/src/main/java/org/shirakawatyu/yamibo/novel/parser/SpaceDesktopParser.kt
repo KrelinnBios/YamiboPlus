@@ -550,20 +550,24 @@ object SpaceDesktopParser {
         val document = Jsoup.parse(html, ORIGIN)
         val article = document.selectFirst("#blog_article")
             ?: throw IllegalStateException("日志内容为空")
-        val authorLink = document.selectFirst("#pcd .hm a[href*='space-uid-']")
-            ?: document.selectFirst("#pcd .hm a[href*='mod=space'][href*='uid=']")
-            ?: document.selectFirst("#pcd .hm a.xw1")
-            ?: document.selectFirst(".vw .hm a[href*='space-uid-']")
-            ?: document.selectFirst(".vw .hm a[href*='mod=space'][href*='uid=']")
-            ?: document.selectFirst(".vw .hm a.xw1")
-            ?: document.selectFirst("#pcd a[href*='space-uid-']")
-            ?: document.selectFirst(".vw a[href*='space-uid-']")
-        val ownerUid = extractUid(authorLink?.attr("href").orEmpty())
-            ?: Regex("blog-(\\d+)-\\d+")
-                .find(url)
-                ?.groupValues
-                ?.getOrNull(1)
-                .orEmpty()
+        val expectedOwnerUid = Regex("blog-([1-9][0-9]*)-[0-9]+")
+            .find(url)?.groupValues?.get(1)
+            ?: Regex("[?&]uid=([1-9][0-9]*)(?:[&#]|$)").find(url)?.groupValues?.get(1)
+        val profileLinks = document.select(
+            "#pcd a[href], .vw .hm a[href], .vw .h a.xw1[href]"
+        ).mapNotNull { link ->
+            val href = link.attr("href")
+            val isProfile = href.contains("space-uid-") ||
+                (href.contains("mod=space") && !href.contains("mod=spacecp") && !href.contains("do=blog"))
+            if (isProfile) extractUid(href)?.takeIf { it.toLongOrNull()?.let { uid -> uid > 0 } == true }
+                ?.let { it to link }
+            else null
+        }
+        val ownerUid = expectedOwnerUid ?: profileLinks.map { it.first }.distinct().singleOrNull().orEmpty()
+        val ownerLinks = profileLinks.filter { it.first == ownerUid }.map { it.second }
+        val authorName = ownerLinks.firstNotNullOfOrNull { it.text().trim().takeIf(String::isNotBlank) }.orEmpty()
+        val authorAvatar = ownerLinks.firstNotNullOfOrNull { it.selectFirst("img")?.let(::avatarUrl) }
+            ?: ownerUid.takeIf(String::isNotBlank)?.let { "$ORIGIN/uc_server/avatar.php?uid=$it&size=small" }
         val blogId = Regex("blog-\\d+-(\\d+)")
             .find(url)
             ?.groupValues
@@ -591,18 +595,6 @@ object SpaceDesktopParser {
             ?.groupValues
             ?.getOrNull(1)
             .orEmpty()
-        val authorName = authorLink?.text()?.trim().orEmpty().ifBlank {
-            document.select("a[href*='space-uid-']")
-                .map { it.text().trim() }
-                .firstOrNull(String::isNotBlank)
-                .orEmpty()
-        }
-        if (authorName.isBlank()) {
-            val authorLinkCount = document.select("a[href*='uid='], a[href*='space-uid-']").size
-            AppErrorLog.record(
-                "桌面版日志作者名为空：作者链接数=$authorLinkCount，pcd作者区=${document.selectFirst("#pcd .hm") != null}，vw作者区=${document.selectFirst(".vw .hm") != null}"
-            )
-        }
         val time = datePattern.find(metaText)?.value.orEmpty()
         val comments = parseComments(document)
         val actionLinks = document.select(".vw .o a")
@@ -622,7 +614,7 @@ object SpaceDesktopParser {
             category = category,
             title = title,
             authorName = authorName,
-            authorAvatarUrl = document.selectFirst("#pcd .hm img")?.let { avatarUrl(it) },
+            authorAvatarUrl = authorAvatar,
             time = time,
             viewCount = viewCount,
             commentCount = document.selectFirst("#comment_replynum")?.text()?.trim().orEmpty(),

@@ -745,15 +745,22 @@ fun NativeUserGroupPage(
             onBack = { navController.popBackStack() }
         )
 
-        val tabs = groupInfo?.tabs.orEmpty()
+        val tabs = groupInfo?.tabs.orEmpty().mapNotNull { tab ->
+            val name = tab.name.trim()
+            val label = when {
+                Regex("^(我的)?(用户组|用戶組|使用者組)(\\s*[:：]|$)").containsMatchIn(name) -> "用户组"
+                name in setOf("购买用户组", "購買用戶組", "購買使用者組") -> "购买用户组"
+                name in setOf("我的论坛权限", "我的論壇權限", "我的論壇許可權", "论坛权限", "站点权限") -> "论坛权限"
+                else -> return@mapNotNull null
+            }
+            label to tab
+        }.groupBy { it.first }.values.map { matches -> matches.firstOrNull { it.second.active } ?: matches.first() }
         if (tabs.size > 1) {
-            val selectedTab = tabs.indexOfFirst { it.active }.coerceAtLeast(0)
+            val selectedTab = tabs.indexOfFirst { it.second.active }.coerceAtLeast(0)
             YamiboTabRow(
-                labels = tabs.map { it.name },
+                labels = tabs.map { it.first },
                 selectedIndex = selectedTab,
-                onSelect = { index -> load(tabs[index].url) },
-                scrollable = true,
-                edgePadding = 12.dp
+                onSelect = { index -> load(tabs[index].second.url) }
             )
         }
 
