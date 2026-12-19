@@ -74,6 +74,7 @@ import com.alibaba.fastjson2.JSON
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.shirakawatyu.yamibo.novel.constant.RequestConfig
@@ -82,6 +83,7 @@ import org.shirakawatyu.yamibo.novel.global.GlobalData
 import org.shirakawatyu.yamibo.novel.ui.theme.effectiveScheme
 import org.shirakawatyu.yamibo.novel.global.YamiboRetrofit
 import org.shirakawatyu.yamibo.novel.module.YamiboWebViewClient
+import org.shirakawatyu.yamibo.novel.repository.SignRepository
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboLoadError
 import org.shirakawatyu.yamibo.novel.ui.vm.BottomNavBarVM
 import org.shirakawatyu.yamibo.novel.ui.widget.ObserveBottomBarWebViewScroll
@@ -91,6 +93,7 @@ import org.shirakawatyu.yamibo.novel.util.ActivityWebViewLifecycleObserver
 import org.shirakawatyu.yamibo.novel.util.ComposeUtil.Companion.SetStatusBarColor
 import org.shirakawatyu.yamibo.novel.util.CookieUtil
 import org.shirakawatyu.yamibo.novel.util.AccountSyncManager
+import org.shirakawatyu.yamibo.novel.util.AutoSignManager
 import org.shirakawatyu.yamibo.novel.util.YamiboSession
 import org.shirakawatyu.yamibo.novel.util.Waf405RecoveryPolicy
 import org.shirakawatyu.yamibo.novel.ui.widget.YamiboToast
@@ -637,23 +640,39 @@ fun OtherWebPage(
                     isManualSignPluginUrl(finishedUrl) && finishedUrl == view.url
                 ) {
                     val generation = navigationGeneration
+                    fun stillCurrent() = !manualSignCompleted && navigationGeneration == generation &&
+                        finishedUrl == view.url && navController.currentBackStackEntry == webEntry
                     view.evaluateJavascript(
                         "(function(){return [location.href, document.documentElement.outerHTML];})();"
                     ) result@{ raw ->
-                        if (manualSignCompleted || navigationGeneration != generation ||
-                            finishedUrl != view.url || navController.currentBackStackEntry != webEntry
-                        ) return@result
+                        if (!stillCurrent()) return@result
                         val response = runCatching { JSON.parseArray(raw) }.getOrNull()
                             ?: return@result
                         if (response.getString(0) != finishedUrl) return@result
                         val terminal = manualSignTerminal(finishedUrl, response.getString(1).orEmpty())
                             ?: return@result
-                        manualSignCompleted = true
-                        YamiboToast.show(message = when (terminal) {
-                            ManualSignTerminal.SIGNED -> "打卡成功"
-                            ManualSignTerminal.ALREADY_SIGNED -> "今日已打卡"
-                        })
-                        performExit()
+                        scope.launch {
+                            if (terminal == ManualSignTerminal.CHECK_CREDITS) {
+                                // 仅显示“成功”时，读取最新一页流水确认，不重复提交打卡。
+                                val account = AutoSignManager.getCurrentAccountHash() ?: return@launch
+                                val date = AutoSignManager.getServerTodayPublic()
+                                val today = date.replace("-", "").toInt()
+                                val dates = runCatching {
+                                    SignRepository().signedDates(today / 10000, today / 100 % 100).first()
+                                }.getOrNull() ?: return@launch
+                                if (today !in dates || account != AutoSignManager.getCurrentAccountHash() ||
+                                    date != AutoSignManager.getServerTodayPublic()
+                                ) return@launch
+                            }
+                            if (!stillCurrent()) return@launch
+                            manualSignCompleted = true
+                            YamiboToast.show(message = if (terminal == ManualSignTerminal.ALREADY_SIGNED) {
+                                "今日已打卡"
+                            } else {
+                                "打卡成功"
+                            })
+                            performExit()
+                        }
                     }
                 }
                 if (returnToNativeMineAfterLogin && !nativeLoginCompleted) {

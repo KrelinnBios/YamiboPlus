@@ -27,6 +27,32 @@ class ManualSignTerminalTest {
     }
 
     @Test
+    fun successNoticeCanIncludeFormattingRewardsAndReturnLink() {
+        val returnLink = """<a href="javascript:history.back()">[ 点击这里返回上一页 ]</a>"""
+        for (message in listOf(
+            "<strong>打卡成功！</strong>获得积分 +2",
+            "恭喜您，签到成功。<br>获得积分 +2",
+            "您已成功打卡！",
+            "簽到成功，獲得積分 +2"
+        )) {
+            val html = """<div class="jump_c"><p>$message</p><p>$returnLink</p></div>"""
+            assertEquals(message, ManualSignTerminal.SIGNED, manualSignTerminal(official, html))
+        }
+        assertEquals(
+            ManualSignTerminal.SIGNED,
+            manualSignTerminal(official, """<div class="jump_c"><b>打卡成功</b><br>$returnLink</div>""")
+        )
+    }
+
+    @Test
+    fun bareSuccessWithReturnLinkRequiresCreditConfirmation() {
+        val html = duplicate.replace("您今天已经打过卡了，请勿重复操作！", "成功！")
+        assertEquals(ManualSignTerminal.CHECK_CREDITS, manualSignTerminal(official, html))
+        assertNull(manualSignTerminal(official, "<div class='jump_c'>成功</div>"))
+        assertNull(manualSignTerminal(official, "<form id='challenge-form'></form>$html"))
+    }
+
+    @Test
     fun unrelatedAndAmbiguousRoutesDoNotReturn() {
         listOf(
             "http://bbs.yamibo.com/plugin.php?id=zqlj_sign",
@@ -47,6 +73,10 @@ class ManualSignTerminalTest {
             "<div hidden>$duplicate</div>",
             "<div id='messagetext'><p>请先登录。</p></div>",
             "<div class='showmessage'>人机验证成功</div>",
+            "<div class='jump_c'><p>验证成功！</p><a>点击返回</a></div>",
+            "<div class='jump_c'><p>打卡成功后可领取积分</p></div>",
+            "<div class='jump_c'><p>上次打卡成功！</p><a>点击返回</a></div>",
+            "<div class='jump_c'><p>打卡失败</p><a>打卡成功</a></div>",
             "<form id='challenge-form'></form>$duplicate",
             "<form><input type='password'></form>$duplicate",
             "<div class='signbtn'><button>我要打卡</button></div>$duplicate",

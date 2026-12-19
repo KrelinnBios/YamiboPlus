@@ -4,7 +4,11 @@ import java.net.URI
 import java.net.URLDecoder
 import org.jsoup.Jsoup
 
-internal enum class ManualSignTerminal { SIGNED, ALREADY_SIGNED }
+internal enum class ManualSignTerminal { SIGNED, ALREADY_SIGNED, CHECK_CREDITS }
+
+private val signSuccess = Regex(
+    """^(?:恭喜您?,?)?(?:您)?(?:已[经經]?)?(?:(?:打卡|签到|簽到)成功|成功(?:打卡|签到|簽到))(?:$|[!！。,.;；])"""
+)
 
 internal fun isManualSignPluginUrl(url: String?): Boolean {
     if (url.isNullOrBlank()) return false
@@ -44,8 +48,11 @@ internal fun manualSignTerminal(url: String?, html: String): ManualSignTerminal?
     }
     if (primary != null && primary.isNotBlank()) return null
 
-    val notices = document.select("#messagetext p, #messagetext, .jump_c p, .jump_c, .showmessage p, .showmessage")
-        .map { it.ownText().ifBlank { it.text() }.normalizedSignText() }
+    val messages = document.select("#messagetext, .jump_c, .showmessage")
+    val hasReturnLink = messages.select("a").any { "返回" in it.text() }
+    // 结果页可能把提示拆在多个标签中，返回链接不是提示正文。
+    messages.select("a").remove()
+    val notices = (messages + messages.select("p")).map { it.text().normalizedSignText() }
     if (notices.any {
             it in setOf(
                 "您今天已经打过卡了,请勿重复操作",
@@ -55,9 +62,10 @@ internal fun manualSignTerminal(url: String?, html: String): ManualSignTerminal?
             )
         }
     ) return ManualSignTerminal.ALREADY_SIGNED
-    if (notices.any { it in setOf("打卡成功", "签到成功", "簽到成功", "恭喜您,打卡成功") }) {
+    if (notices.any { signSuccess.containsMatchIn(it) }) {
         return ManualSignTerminal.SIGNED
     }
+    if (hasReturnLink && notices.any { it == "成功" }) return ManualSignTerminal.CHECK_CREDITS
     return null
 }
 
