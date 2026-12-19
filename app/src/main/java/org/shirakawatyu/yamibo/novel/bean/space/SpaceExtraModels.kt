@@ -117,9 +117,16 @@ data class BlogEditorData(
     val form: DiscuzForm
 )
 
+data class ForumPermissionRow(
+    val boardName: String,
+    val permissions: List<Pair<String, String>>
+)
+
 data class UserGroupInfo(
     val currentGroupTitle: String,
     val summaryLines: List<String> = emptyList(),
     val permissions: List<Pair<String, String>> = emptyList(),
-    val tabs: List<SpaceTabLink> = emptyList()
+    val tabs: List<SpaceTabLink> = emptyList(),
+    val isForumPermissions: Boolean = false,
+    val boardPermissions: List<ForumPermissionRow> = emptyList()
 )

@@ -32,7 +32,9 @@ data class ForumThread(
     val viewCount: Int,
     val displayOrder: Int,
     val typeId: String? = null,
-    val typeName: String? = null
+    val typeName: String? = null,
+    val isDigest: Boolean = false,
+    val isPoll: Boolean = false
 ) {
     val isSticky: Boolean
         get() = displayOrder > 0

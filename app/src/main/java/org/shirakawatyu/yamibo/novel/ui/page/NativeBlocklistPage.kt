@@ -67,6 +67,7 @@ import org.shirakawatyu.yamibo.novel.ui.widget.blockedItemPostUrl
 import org.shirakawatyu.yamibo.novel.ui.widget.favorite.FavoriteTopSearchField
 import org.shirakawatyu.yamibo.novel.util.forum.ForumBlockedItem
 import org.shirakawatyu.yamibo.novel.util.forum.ForumBlocklistManager
+import org.shirakawatyu.yamibo.novel.util.localizedUiText
 
 @OptIn(ExperimentalMaterial3Api::class)
 private const val BlockedUserLabel = "用户"
@@ -207,6 +208,17 @@ fun NativeBlocklistPage(
                     verbatimLabels = setOf(BlockedUserLabel),
                     compact = true
                 )
+
+                if (!isSearchBarExpanded) {
+                    Text(
+                        text = localizedUiText("长按他人的主题、楼层、日志或记录，即可屏蔽该条内容或作者。"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AccountListCardSpacing.Edge, vertical = 8.dp)
+                    )
+                }
 
                 // Content
                 if (filteredItems.isEmpty()) {

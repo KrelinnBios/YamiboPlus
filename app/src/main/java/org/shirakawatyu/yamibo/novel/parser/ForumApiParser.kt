@@ -232,6 +232,7 @@ object ForumApiParser {
                 replyCount = value.intValue("replies"),
                 viewCount = value.intValue("views"),
                 displayOrder = value.intValue("displayorder"),
+                isPoll = value.intValue("special") == 1,
                 typeId = typeId,
                 typeName = typeId?.let(typeNames::get)?.takeIf(String::isNotBlank)
             )
@@ -285,7 +286,8 @@ object ForumApiParser {
     fun parseDesktopThreadPage(
         rawHtml: String,
         forumId: String,
-        requestedPage: Int
+        requestedPage: Int,
+        digestOnly: Boolean = false
     ): ForumThreadPage {
         val document = Jsoup.parse(rawHtml, "$FORUM_ORIGIN/")
         val resolvedPage = document.selectFirst("#fd_page_top .pg strong, .pg strong")
@@ -374,6 +376,11 @@ object ForumApiParser {
                     viewCount = row.selectFirst("td.num em")?.text()?.replace(",", "")
                         ?.toIntOrNull() ?: 0,
                     displayOrder = if (row.id().startsWith("stickthread_")) 1 else 0,
+                    isDigest = digestOnly,
+                    isPoll = row.selectFirst(
+                        "td.icn .fico-vote, th .fico-vote, td.icn img[src*=poll], th img[src*=poll], " +
+                            "td.icn [title=投票], th [title=投票], td.icn img[alt=投票], th img[alt=投票]"
+                    ) != null,
                     typeId = typeId,
                     typeName = typeId?.let(typeNames::get)
                         ?: collectText(typeLink?.text()).takeIf(String::isNotBlank)
@@ -1630,7 +1637,12 @@ object ForumApiParser {
         }
 
         fun appendText(value: String, style: ForumPostTextPart) {
-            val normalized = value
+            // Ignore HTML source whitespace at the start of a rendered line.
+            // In particular, indentation between <br> and a list is not another line.
+            val lineText = if (textParts.lastOrNull()?.text?.endsWith('\n') == true) {
+                value.trimStart { it in " \t\r\n\u000C" }
+            } else value
+            val normalized = lineText
                 .replace(160.toChar(), ' ')
                 .replace(Regex("[\\r\\n\\t]+"), " ")
                 .replace(Regex(" {2,}"), " ")

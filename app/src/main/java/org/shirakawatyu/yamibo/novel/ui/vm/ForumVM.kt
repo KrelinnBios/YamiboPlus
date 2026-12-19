@@ -883,6 +883,22 @@ class ForumThreadVM(
 
     fun goToPage(targetPage: Int) = loadPage(targetPage, force = false)
 
+    internal suspend fun loadReplyPinForm(post: ForumPost): org.shirakawatyu.yamibo.novel.util.forum.ForumReplyPinForm {
+        val thread = _uiState.value.thread
+        require(!post.isOriginalPost && post.threadId == threadId) { "只能置顶当前主题的回复" }
+        return kotlinx.coroutines.withContext(Dispatchers.IO) {
+            repository.loadReplyPinForm(threadId, thread?.forumId.orEmpty(), post.id, thread?.author?.id.orEmpty())
+        }
+    }
+
+    internal suspend fun submitReplyPin(form: org.shirakawatyu.yamibo.novel.util.forum.ForumReplyPinForm, pin: Boolean) {
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            repository.submitReplyPin(form, pin)
+            repository.invalidateThreadCache(threadId)
+        }
+        reloadEditedPage()
+    }
+
     fun reloadEditedPage() = loadPage(_uiState.value.page, force = true)
 
     private fun loadPage(targetPage: Int, force: Boolean) {

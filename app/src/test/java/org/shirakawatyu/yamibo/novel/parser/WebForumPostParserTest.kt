@@ -5,9 +5,30 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.jsoup.Jsoup
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumPostBlock
 
 class WebForumPostParserTest {
+    @Test
+    fun parsePostBlocks_doesNotAddBlankLineBeforeDiscuzList() {
+        val html = """
+            <strong>【项目简介】</strong><br />
+            一段正文。<br />
+            <br />
+            <strong>【功能概览】</strong><br />
+            <ul><li>论坛浏览<li>帖子续读</ul>
+        """.trimIndent()
+        val root = Jsoup.parseBodyFragment(html).body()
+
+        val post = ForumApiParser.parsePostBlocks(root).single() as ForumPostBlock.Text
+
+        assertEquals(
+            "【项目简介】\n一段正文。\n\n【功能概览】\n论坛浏览\n帖子续读",
+            post.parts.joinToString("") { it.text }
+        )
+        assertTrue(post.parts.any { it.bold && it.text.trim() == "【功能概览】" })
+    }
+
     @Test
     fun parseWebPostPage_keepsStructuredPostPollRatingAndPagination() {
         val rawJson = """

@@ -40,6 +40,9 @@ import org.shirakawatyu.yamibo.novel.util.YamiboSession
 import org.shirakawatyu.yamibo.novel.util.browser.ForumVerificationRequiredException
 import org.shirakawatyu.yamibo.novel.util.forum.DiscuzForm
 import org.shirakawatyu.yamibo.novel.util.forum.DiscuzFormClient
+import org.shirakawatyu.yamibo.novel.util.forum.ForumReplyPinForm
+import org.shirakawatyu.yamibo.novel.util.forum.parseForumReplyPinForm
+import org.shirakawatyu.yamibo.novel.util.forum.pinnedReplyIdsFromFirstPage
 import org.shirakawatyu.yamibo.novel.util.forum.UploadTicket
 import org.shirakawatyu.yamibo.novel.util.forum.confirmPublication
 import retrofit2.HttpException
@@ -466,7 +469,9 @@ class ForumRepository(
             digest = digest
         ).string()
         val threadPage = withContext(Dispatchers.Default) {
-            ForumApiParser.parseDesktopThreadPage(html, forumId, page)
+            ForumApiParser.parseDesktopThreadPage(
+                html, forumId, page, digestOnly = filter == "digest" && (digest ?: 0) > 0
+            )
         }
         threadPage.forum.headImageUrl?.let { imageUrl ->
             synchronized(cachedHeadImages) { cachedHeadImages[forumId] = imageUrl }
@@ -526,6 +531,38 @@ class ForumRepository(
         authorId = authorId,
         reverseOrder = reverseOrder
     )
+
+    internal suspend fun loadReplyPinForm(threadId: String, forumId: String, postId: String, ownerUid: String): ForumReplyPinForm {
+        val account = replyAccountUidProvider()
+        val session = GlobalData.sessionGeneration
+        require(account.isNotBlank() && ownerUid == account) { "只能在自己的主题下操作" }
+        require(listOf(threadId, forumId, postId).all { (it.toLongOrNull() ?: 0) > 0 && it.all(Char::isDigit) }) {
+            "楼层信息不完整，请刷新帖子"
+        }
+        val target = "https://bbs.yamibo.com/forum.php?mod=topicadmin&action=stickreply" +
+            "&tid=$threadId&fid=$forumId&topiclist%5B%5D=$postId&mobile=no"
+        val (html, source) = DiscuzFormClient.fetchDesktopHtml(target, threadReferer(threadId))
+        check(account == replyAccountUidProvider() && session == GlobalData.sessionGeneration) { "账号已切换，请重试" }
+        // Later pages and author filters omit the copies of the pinned replies.
+        val firstPage = api.getThreadPage(threadId = threadId, page = 1, pageSize = 20).string()
+        val page = ForumApiParser.parseDesktopPostPage(firstPage, threadId, 1)
+        check(page.page == 1 && page.posts.any { it.isOriginalPost && it.author.id == account }) {
+            "无法确认楼层置顶状态，请刷新帖子"
+        }
+        check(account == replyAccountUidProvider() && session == GlobalData.sessionGeneration) { "账号已切换，请重试" }
+        val pinned = postId in pinnedReplyIdsFromFirstPage(firstPage)
+        return parseForumReplyPinForm(html, source, threadId, forumId, postId, account, session, pinned).also {
+            check((if (pinned) "0" else "1") in it.options) { "论坛未开放这项操作" }
+        }
+    }
+
+    internal fun submitReplyPin(form: ForumReplyPinForm, pin: Boolean) {
+        check(form.account == replyAccountUidProvider() && form.session == GlobalData.sessionGeneration) {
+            "账号已切换，请重新打开操作"
+        }
+        val (html, finalUrl) = DiscuzFormClient.submitDesktopForm(form.action, form.submission(pin), form.source)
+        DiscuzFormClient.requireActionSuccess(html, form.action, finalUrl, isAjax = true)
+    }
 
     fun invalidateThreadCache(threadId: String) {
         postPageCache.invalidateThread(threadId)

@@ -30,7 +30,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Refresh
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog as AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -191,7 +193,7 @@ fun MangaChapterPanel(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.45f))
-                    .clickable { dismiss() }
+                    .clickable(onClickLabel = localizedUiText("关闭目录")) { dismiss() }
             )
         }
 
@@ -230,9 +232,6 @@ fun MangaChapterPanel(
                             maxLines = if (isTitleExpanded) Int.MAX_VALUE else 2,
                             overflow = TextOverflow.Ellipsis
                         )
-                        IconButton(onClick = { dismiss() }) {
-                            Icon(Icons.Default.Close, contentDescription = "关闭目录")
-                        }
                     }
 
                     Row(
@@ -241,21 +240,26 @@ fun MangaChapterPanel(
                             .padding(horizontal = 12.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TextButton(
+                        IconButton(
                             onClick = {
                                 ascending = !ascending
                                 MangaSettings.saveIsAscending(context, ascending)
                             }
                         ) {
-                            Text(localizedUiText(if (ascending) "正序" else "倒序"))
+                            Icon(
+                                imageVector = if (ascending) Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,
+                                contentDescription = localizedUiText(
+                                    if (ascending) "当前正序，点按倒序" else "当前倒序，点按正序"
+                                )
+                            )
                         }
-                        TextButton(
+                        IconButton(
                             onClick = {
                                 editTitleText = title
                                 showEditDialog = true
                             }
                         ) {
-                            Text(localizedUiText("更新"))
+                            Icon(Icons.Default.Refresh, contentDescription = localizedUiText("更新目录"))
                         }
                     }
 

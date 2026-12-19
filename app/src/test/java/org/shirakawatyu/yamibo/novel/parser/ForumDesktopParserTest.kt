@@ -14,6 +14,7 @@ class ForumDesktopParserTest {
               <tr>
                 <th><em>[<a href="forum.php?mod=forumdisplay&amp;fid=33&amp;filter=typeid&amp;typeid=411">水库科研</a>]</em>
                   <a class="s xst" href="thread-${575400 + index}-1-1.html">普通主题 $index</a>
+                  ${if (index == 19) """<i class="fico-vote"></i>""" else ""}
                 </th>
                 <td class="by"><cite><a href="space-uid-${1000 + index}.html">作者$index</a></cite><em>2026-8-22 04:38</em></td>
                 <td class="num"><a>12</a><em>169</em></td>
@@ -69,5 +70,12 @@ class ForumDesktopParserTest {
         assertEquals(12, result.threads.last().replyCount)
         assertEquals(169, result.threads.last().viewCount)
         assertFalse(result.threads.last().isSticky)
+        assertTrue(result.threads.last().isPoll)
+        assertFalse(result.threads.first().isPoll)
+        assertTrue(result.threads.none { it.isDigest })
+
+        val digests = ForumApiParser.parseDesktopThreadPage(html, forumId = "33", requestedPage = 2, digestOnly = true)
+        assertTrue(digests.threads.last().isDigest)
+        assertFalse(digests.threads.last().isSticky)
     }
 }

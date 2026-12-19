@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.PaddingValues
@@ -215,11 +216,22 @@ fun NativeUserProfilePage(
                                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                                     ) {
                                         val size = (LocalConfiguration.current.screenWidthDp - 282).coerceIn(76, 104)
+                                        val actionGap = 8.dp
                                         Column(
-                                            modifier = Modifier.width(size.dp),
+                                            modifier = Modifier.width(size.dp)
+                                                .height(ProfileActionButtonHeight * 3 + actionGap * 2),
                                             horizontalAlignment = Alignment.CenterHorizontally
                                         ) {
-                                            SpaceAvatar(currentProfile.avatarUrl, size)
+                                            BoxWithConstraints(
+                                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                SpaceAvatar(
+                                                    currentProfile.avatarUrl,
+                                                    maxHeight.value.toInt().coerceIn(1, size),
+                                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                                )
+                                            }
                                             Spacer(Modifier.height(6.dp))
                                             Text(
                                                 currentProfile.username.ifBlank { "用户 $spaceUid" },
@@ -230,11 +242,15 @@ fun NativeUserProfilePage(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             if (spaceUid.isNotBlank()) {
-                                                Text("UID $spaceUid", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text(
+                                                    "UID $spaceUid", fontSize = 12.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                                                )
                                             }
                                         }
                                         if (spaceUid.toLongOrNull()?.let { it > 0 } == true) {
-                                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(actionGap)) {
                                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                                     ProfileActionButton(
                                                         LanguageModeUtil.uiText("主题"), R.drawable.ic_mine_threads,
@@ -796,7 +812,43 @@ fun NativeUserGroupPage(
                         ),
                         verticalArrangement = Arrangement.spacedBy(AccountListCardSpacing.Gap)
                     ) {
-                        item(key = "group-header") {
+                        if (current.isForumPermissions) {
+                            if (current.boardPermissions.isEmpty()) {
+                                item(key = "forum-permissions-empty") {
+                                    AccountSectionCard(title = LanguageModeUtil.displayText("论坛权限")) {
+                                        Text(
+                                            LanguageModeUtil.displayText("暂无可显示的权限明细。可以下拉刷新重试。"),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                            items(current.boardPermissions) { board ->
+                                AccountSectionCard(title = LanguageModeUtil.displayText(board.boardName)) {
+                                    board.permissions.forEachIndexed { index, (label, value) ->
+                                        if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                LanguageModeUtil.displayText(label),
+                                                modifier = Modifier.weight(1f),
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                            Text(
+                                                LanguageModeUtil.displayText(value),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (!current.isForumPermissions) item(key = "group-header") {
                             AccountSectionCard(title = LanguageModeUtil.displayText(current.currentGroupTitle)) {
                                 if (current.summaryLines.isEmpty()) {
                                     Text(
@@ -817,7 +869,7 @@ fun NativeUserGroupPage(
                             }
                         }
 
-                        if (current.permissions.isNotEmpty()) {
+                        if (!current.isForumPermissions && current.permissions.isNotEmpty()) {
                             item(key = "group-permissions") {
                                 AccountSectionCard(title = LanguageModeUtil.displayText("组别权限详情")) {
                                     current.permissions.forEachIndexed { index, (label, value) ->

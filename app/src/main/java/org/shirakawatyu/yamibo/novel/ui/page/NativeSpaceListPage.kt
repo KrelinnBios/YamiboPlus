@@ -139,7 +139,8 @@ internal fun Modifier.nativeProfileClickable(uid: String?, onOpenProfile: (Strin
 fun SpaceAvatar(
     url: String?,
     size: Int,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    border: BorderStroke? = null
 ) {
     val context = LocalContext.current
     val sizePx = with(LocalDensity.current) { size.dp.roundToPx() }
@@ -157,7 +158,8 @@ fun SpaceAvatar(
     Surface(
         modifier = modifier.size(size.dp),
         shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = border
     ) {
         if (request != null && !loadFailed) {
             AsyncImage(
@@ -1912,17 +1914,15 @@ private fun UserThreadItemRow(item: SpaceListItem.UserThread, onClick: () -> Uni
                 )
                 Spacer(Modifier.weight(1f))
                 if (item.viewCount.isNotBlank()) {
-                    Text(
-                        text = "浏览 ${item.viewCount}",
-                        fontSize = 12.sp,
+                    ForumThreadMetric(
+                        item.viewCount, ForumMetric.Views,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                     )
                 }
                 if (item.replyCount.isNotBlank()) {
                     Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = "回复 ${item.replyCount}",
-                        fontSize = 12.sp,
+                    ForumThreadMetric(
+                        item.replyCount, ForumMetric.Replies,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                     )
                 }

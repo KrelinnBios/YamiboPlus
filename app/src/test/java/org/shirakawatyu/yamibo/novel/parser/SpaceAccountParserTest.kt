@@ -287,6 +287,25 @@ class SpaceAccountParserTest {
     }
 
     @Test
+    fun parseUserGroupPage_readsForumPermissionMatrix() {
+        val html = """
+            <table class="tdat ftb mtm mbm">
+              <tr><th>版块名称</th><td>浏览版块</td><td>发表主题</td></tr>
+              <tr><th><a href="forum.php?mod=forumdisplay&amp;fid=33">海域区</a></th>
+                <td><i class="fico-valid fc-v"></i></td>
+                <td><img src="static/image/common/data_invalid.gif">需认证</td>
+              </tr>
+              <tr><th><a href="forum-35-1.html">摘星区</a></th><td></td><td></td></tr>
+            </table>
+        """.trimIndent()
+        val page = SpaceAccountParser.parseUserGroupPage(html, "https://bbs.yamibo.com/home.php?mod=spacecp&ac=usergroup&do=forum")
+        assertTrue(page.isForumPermissions)
+        val board = page.boardPermissions.single()
+        assertEquals("海域区", board.boardName)
+        assertEquals(listOf("浏览版块" to "支持", "发表主题" to "不支持 · 需认证"), board.permissions)
+    }
+
+    @Test
     fun parseUserGroupPage_readsTitleTabsAndPermissionIcons() {
         val html = """
             <html><body>

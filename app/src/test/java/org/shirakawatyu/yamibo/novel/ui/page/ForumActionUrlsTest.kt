@@ -14,7 +14,7 @@ class ForumActionUrlsTest {
         assertEquals(true, desktop.endsWith("mobile=no"))
         assertEquals(true, ForumActionUrls.desktopThread("21").endsWith("mobile=no"))
         listOf(
-            ForumActionUrls.thread("21"), ForumActionUrls.topicAdmin("30", "21"),
+            ForumActionUrls.thread("21"),
             SignRepository.MANUAL_SIGN_URL, ReaderReturnBridge.forceMobileTemplate(desktop),
             ReaderReturnBridge.forceMobileTemplate(ForumActionUrls.newThread("30")),
             ReaderReturnBridge.forceMobileTemplate(ForumActionUrls.edit("21", "30", "7")),

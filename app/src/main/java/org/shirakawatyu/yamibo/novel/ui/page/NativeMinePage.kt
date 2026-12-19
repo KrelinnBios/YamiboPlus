@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -613,6 +614,8 @@ private fun ProfileStatText(
     }
 }
 
+internal val ProfileActionButtonHeight = 40.dp
+
 @Composable
 internal fun ProfileActionButton(
     text: String,
@@ -624,13 +627,15 @@ internal fun ProfileActionButton(
 ) {
     Box(modifier = modifier) {
         Surface(
-            modifier = Modifier.fillMaxWidth().height(40.dp),
+            modifier = Modifier.fillMaxWidth().height(ProfileActionButtonHeight),
             onClick = onClick,
             enabled = enabled,
             shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLowest
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
             Row(
+                modifier = Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
             ) {
@@ -642,6 +647,8 @@ internal fun ProfileActionButton(
                 )
                 Text(
                     text = text,
+                    // Balance the visible glyphs against the centered icon.
+                    modifier = Modifier.offset(y = (-1).dp),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface,

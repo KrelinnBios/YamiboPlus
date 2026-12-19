@@ -38,10 +38,11 @@ fun yamiboDialogContainerColor(): Color {
 }
 
 /** 用于输入框、菜单等需要自定义内容的弹窗容器。 */
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun YamiboDialogSurface(
     modifier: Modifier = Modifier,
-    tonalElevation: Dp = 6.dp,
+    tonalElevation: Dp = 0.dp,
     content: @Composable () -> Unit
 ) {
     Surface(
@@ -49,7 +50,8 @@ fun YamiboDialogSurface(
         shape = YamiboDialogShape,
         color = yamiboDialogContainerColor(),
         contentColor = MaterialTheme.colorScheme.onSurface,
-        tonalElevation = tonalElevation,
+        // Do not tint the background differently from standard alerts.
+        tonalElevation = 0.dp,
         border = pureBlackDialogBorder(),
         content = content
     )
@@ -90,7 +92,7 @@ fun YamiboAlertDialog(
         iconContentColor = scheme.primary,
         titleContentColor = scheme.primary,
         textContentColor = scheme.onSurface,
-        tonalElevation = tonalElevation ?: 6.dp,
+        tonalElevation = 0.dp,
         icon = icon,
         title = title,
         text = text,

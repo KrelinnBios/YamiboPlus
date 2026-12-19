@@ -1025,13 +1025,6 @@ fun App(webChromeClient: WebChromeClient) {
                                                     }
                                                 }
                                             },
-                                            onOpenWeb = { url ->
-                                                coroutineScope.launch {
-                                                    if (!openNativeForumPost(navController, url)) {
-                                                        navController.navigate("OtherWebPage/" + Uri.encode(url))
-                                                    }
-                                                }
-                                            },
                                             onOpenManga = { tid ->
                                                 val mangaUrl = URLEncoder.encode(
                                                     "https://bbs.yamibo.com/forum.php?mod=viewthread&tid=$tid&mobile=no",

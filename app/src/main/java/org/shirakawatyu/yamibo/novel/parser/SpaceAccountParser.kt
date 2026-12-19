@@ -16,6 +16,7 @@ import org.shirakawatyu.yamibo.novel.bean.space.SpaceTabLink
 import org.shirakawatyu.yamibo.novel.bean.space.SpaceWallComment
 import org.shirakawatyu.yamibo.novel.bean.space.SpaceWallPage
 import org.shirakawatyu.yamibo.novel.bean.space.UserGroupInfo
+import org.shirakawatyu.yamibo.novel.bean.space.ForumPermissionRow
 import org.shirakawatyu.yamibo.novel.bean.space.UserSpaceProfile
 import org.shirakawatyu.yamibo.novel.util.forum.BlogImagePublishing
 import org.shirakawatyu.yamibo.novel.util.forum.DiscuzFormClient
@@ -420,15 +421,22 @@ object SpaceAccountParser {
             .filter { it.isNotBlank() && it != currentGroupTitle }
             .distinct()
 
-        fun formatPermissionCell(cell: Element?): String {
+        val isForumPermissions = queryParam(currentUrl, "do") == "forum" ||
+            tabs.any { it.active && queryParam(it.url, "do") == "forum" }
+
+        fun formatPermissionCell(cell: Element?, includeCondition: Boolean = false): String {
             if (cell == null) return ""
-            val imgSrc = cell.selectFirst("img")?.attr("src").orEmpty().lowercase()
+            val img = cell.selectFirst("img")
+            val marker = (img?.attr("src").orEmpty() + " " + img?.attr("alt").orEmpty()).lowercase()
             val text = cell.text().trim()
-            return when {
-                imgSrc.contains("data_valid") || text == "✓" || text == "是" -> "支持"
-                imgSrc.contains("data_invalid") || text == "✗" || text == "✘" || text == "否" -> "不支持"
-                else -> text
+            val allowed = marker.contains("data_valid") || cell.selectFirst(".fico-valid") != null
+            val denied = marker.contains("data_invalid") || cell.selectFirst(".fico-invalid") != null
+            val status = when {
+                allowed || text == "✓" || text == "是" -> "支持"
+                denied || text == "✗" || text == "✘" || text == "否" -> "不支持"
+                else -> return text
             }
+            return if (includeCondition && (allowed || denied) && text.isNotBlank()) "$status · $text" else status
         }
 
         val permissions = mutableListOf<Pair<String, String>>()
@@ -454,11 +462,30 @@ object SpaceAccountParser {
             }
         }
 
+        // The forum tab has one row per board and one column per permission, not the group key/value table.
+        val boardPermissions = if (isForumPermissions) doc.select("table.tdat").flatMap { table ->
+            val rows = table.select("tr")
+            fun cells(row: Element) = row.children().filter { it.normalName() in setOf("td", "th") }
+            val headers = rows.firstOrNull()?.let(::cells).orEmpty().drop(1).map { it.text().trim() }
+            if (headers.isEmpty() || headers.any(String::isBlank)) emptyList() else rows.drop(1).mapNotNull { row ->
+                val columns = cells(row)
+                if (columns.size != headers.size + 1) return@mapNotNull null
+                val boardName = columns.first().selectFirst("a[href*=forumdisplay], a[href*=forum-]")
+                    ?.text()?.trim()?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+                val values = headers.zip(columns.drop(1)).mapNotNull { (label, cell) ->
+                    formatPermissionCell(cell, includeCondition = true).takeIf(String::isNotBlank)?.let { label to it }
+                }
+                if (values.isEmpty()) null else ForumPermissionRow(boardName, values)
+            }
+        } else emptyList()
+
         return UserGroupInfo(
             currentGroupTitle = currentGroupTitle,
             summaryLines = summaryLines,
             permissions = permissions.distinctBy { it.first },
-            tabs = tabs
+            tabs = tabs,
+            isForumPermissions = isForumPermissions,
+            boardPermissions = boardPermissions
         )
     }
 

@@ -108,9 +108,21 @@ internal fun NativeForumSearchPage(nav: NavController, vm: ForumSearchVM = viewM
                                         MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Text(listOf(item.forumName, item.createdAt, "${item.replyCount} 回复")
-                                .filter(String::isNotBlank).joinToString(" · "),
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val metadata = listOf(item.forumName, item.createdAt)
+                                    .filter(String::isNotBlank).joinToString(" · ")
+                                if (metadata.isNotBlank()) {
+                                    Text(
+                                        metadata, modifier = Modifier.weight(1f, fill = false),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                ForumThreadMetric(item.replyCount.toString(), ForumMetric.Replies)
+                            }
                         }
                     }
                     HorizontalDivider()

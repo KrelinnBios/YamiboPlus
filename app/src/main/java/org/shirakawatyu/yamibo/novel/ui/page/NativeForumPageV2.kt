@@ -68,6 +68,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.HowToVote
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
@@ -93,7 +94,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -143,6 +145,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.sp
@@ -230,8 +233,6 @@ internal object ForumActionUrls {
         "$ORIGIN/forum.php?mod=misc&action=postreview&tid=$tid&pid=$pid&mobile=no"
     fun rate(tid: String, pid: String) =
         "$ORIGIN/forum.php?mod=misc&action=rate&tid=$tid&pid=$pid&mobile=no"
-    fun topicAdmin(fid: String, tid: String) =
-        "$ORIGIN/forum.php?mod=topicadmin&action=stick&fid=$fid&tid=$tid&mobile=2"
     fun userSpace(uid: String, section: String) = when (section) {
         "reply" -> "$ORIGIN/home.php?mod=space&uid=$uid&do=thread&view=me&type=reply&mobile=no"
         "postcomment" -> "$ORIGIN/home.php?mod=space&uid=$uid&do=thread&view=me&type=postcomment&mobile=no"
@@ -1103,13 +1104,25 @@ private fun ForumPaginationV2(
             onDismissRequest = { showPicker = false },
             title = { Text(forumText(36339, 36716, 39029, 30721)) },
             text = {
-                TextField(
+                val pageLabel = localizedUiText("页码")
+                OutlinedTextField(
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = pageLabel },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                    ),
                     value = pageInput,
                     onValueChange = { value -> pageInput = value.filter(Char::isDigit) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    label = {
-                        Text(forumText(39029, 30721) + " (1-${totalPages.coerceAtLeast(1)})")
+                    suffix = {
+                        Text(
+                            text = "/ ${totalPages.coerceAtLeast(1)}",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 )
             },
@@ -1139,7 +1152,11 @@ private fun ForumThreadCardV2(
     Surface(
         modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = BorderStroke(
+            1.dp,
+            if (thread.isSticky || thread.isDigest) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.outlineVariant
+        )
     ) {
         Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
@@ -1189,9 +1206,23 @@ private fun ForumThreadCardV2(
                     }
                 }
             }
+            val pollLabel = localizedUiText("投票帖")
             Text(
-                thread.subject,
-                style = MaterialTheme.typography.titleMedium,
+                text = buildAnnotatedString {
+                    if (thread.isPoll) appendInlineContent("poll", pollLabel)
+                    append(thread.subject)
+                },
+                inlineContent = if (thread.isPoll) mapOf("poll" to InlineTextContent(
+                    Placeholder(21.sp, 16.sp, PlaceholderVerticalAlign.TextCenter)
+                ) {
+                    Icon(
+                        Icons.Filled.HowToVote,
+                        contentDescription = pollLabel,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }) else emptyMap(),
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 22.sp),
                 fontWeight = FontWeight.Bold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -1200,17 +1231,9 @@ private fun ForumThreadCardV2(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    "${localizedUiText("查看")} ${thread.viewCount}",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelSmall
-                )
+                ForumThreadMetric(thread.viewCount.toString(), ForumMetric.Views)
                 Spacer(Modifier.width(12.dp))
-                Text(
-                    "${localizedUiText("回复")} ${thread.replyCount}",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelSmall
-                )
+                ForumThreadMetric(thread.replyCount.toString(), ForumMetric.Replies)
                 Spacer(Modifier.weight(1f))
                 Text(
                     if (thread.lastPoster.isBlank()) localizedUiText("暂无回复") else "${localizedUiText("最后回复")} ${thread.lastPoster}",
@@ -1245,7 +1268,6 @@ fun NativeThreadPageV2(
     onBack: () -> Unit,
     onGoHome: () -> Unit,
     onOpenLink: (String) -> Unit,
-    onOpenWeb: (String) -> Unit,
     onOpenManga: (String) -> Unit = {},
     onOpenReader: (String) -> Unit = {},
     bottomNavBarVM: BottomNavBarVM,
@@ -1276,6 +1298,11 @@ fun NativeThreadPageV2(
     var ratingDialog by remember { mutableStateOf<ForumPost?>(null) }
     var commentDialog by remember { mutableStateOf<ForumPost?>(null) }
     var rateDialog by remember { mutableStateOf<ForumPost?>(null) }
+    val replyPinScope = rememberCoroutineScope()
+    var replyPinForm by remember(threadId) {
+        mutableStateOf<org.shirakawatyu.yamibo.novel.util.forum.ForumReplyPinForm?>(null)
+    }
+    var replyPinBusy by remember(threadId) { mutableStateOf(false) }
     var replyTargetKey by rememberSaveable(threadId) { mutableStateOf<String?>(null) }
     var cachedQuotePost by remember { mutableStateOf<ForumPost?>(null) }
     var imagePreview by remember { mutableStateOf<ForumImagePreview?>(null) }
@@ -1530,7 +1557,6 @@ fun NativeThreadPageV2(
                     cookie,
                     listState,
                     onOpenLink,
-                    onOpenWeb,
                     vm::goToPage,
                     { post -> ratingDialog = post },
                     { poll, optionIds ->
@@ -1571,11 +1597,19 @@ fun NativeThreadPageV2(
                         YamiboToast.show(message = "已复制链接")
                     },
                     { post ->
-                        val fid = state.thread?.forumId.orEmpty()
-                        if (fid.isBlank()) {
-                            YamiboToast.show(message = "板块信息缺失，请刷新页面")
-                        } else {
-                            onOpenWeb(ForumActionUrls.topicAdmin(fid, post.threadId))
+                        if (!replyPinBusy) {
+                            replyPinBusy = true
+                            replyPinScope.launch {
+                                try {
+                                    replyPinForm = vm.loadReplyPinForm(post)
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    YamiboToast.show(message = e.message ?: "无法打开楼层置顶操作")
+                                } finally {
+                                    replyPinBusy = false
+                                }
+                            }
                         }
                     },
                     { post, url -> openPostImage(post, url) }
@@ -1606,6 +1640,41 @@ fun NativeThreadPageV2(
         }
     }
     blockTarget?.let { NativeBlockMenuV2(it) { blockTarget = null } }
+    replyPinForm?.let { form ->
+        fun submit(pin: Boolean) {
+            if (replyPinBusy) return
+            replyPinBusy = true
+            replyPinScope.launch {
+                try {
+                    vm.submitReplyPin(form, pin)
+                    replyPinForm = null
+                    YamiboToast.show(message = if (pin) "已置顶回复" else "已取消置顶")
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    replyPinForm = null
+                    YamiboToast.show(message = e.message ?: "未能确认操作，请刷新帖子")
+                } finally {
+                    replyPinBusy = false
+                }
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { if (!replyPinBusy) replyPinForm = null },
+            title = { Text(localizedUiText("回帖置顶")) },
+            text = { Text(localizedUiText("只影响这条回复，不会置顶整个主题。")) },
+            confirmButton = {
+                TextButton(onClick = { submit(!form.isPinned) }, enabled = !replyPinBusy) {
+                    Text(localizedUiText(if (form.isPinned) "取消置顶" else "置顶"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { replyPinForm = null }, enabled = !replyPinBusy) {
+                    Text(localizedUiText("关闭"))
+                }
+            }
+        )
+    }
     ratingDialog?.let { post ->
         post.ratingSummary?.let { summary ->
             ForumRatingsDialog(
@@ -1690,7 +1759,6 @@ private fun ThreadBodyV2(
     cookie: String,
     listState: androidx.compose.foundation.lazy.LazyListState,
     onOpenLink: (String) -> Unit,
-    onOpenWeb: (String) -> Unit,
     onGoToPage: (Int) -> Unit,
     onOpenRatings: (ForumPost) -> Unit,
     onVotePoll: (ForumPoll, List<String>) -> Unit,
@@ -1699,7 +1767,7 @@ private fun ThreadBodyV2(
     onReply: (ForumPost?) -> Unit,
     onEdit: (ForumPost) -> Unit,
     onShare: (ForumPost) -> Unit,
-    onManage: (ForumPost) -> Unit,
+    onPinReply: (ForumPost) -> Unit,
     onOpenImage: (ForumPost, String) -> Unit,
     onLongClick: (ForumPost) -> Unit
 ) {
@@ -1722,7 +1790,6 @@ private fun ThreadBodyV2(
             ForumPostCardV2(
                 post = post,
                 thread = state.thread.takeIf { post.isOriginalPost },
-                isThreadAuthor = state.thread?.author?.id == GlobalData.currentUid,
                 onlyOriginalPoster = state.onlyOriginalPoster,
                 cookie = cookie,
                 onOpenLink = onOpenLink,
@@ -1733,7 +1800,9 @@ private fun ThreadBodyV2(
                 onComment = { onComment(post) },
                 onRate = { onRate(post) },
                 onShare = { onShare(post) },
-                onManage = { onManage(post) },
+                onPinReply = if (!post.isOriginalPost && GlobalData.currentUid.isNotBlank() &&
+                    state.thread?.author?.id == GlobalData.currentUid
+                ) ({ onPinReply(post) }) else null,
                 onOpenRatings = onOpenRatings,
                 onVotePoll = onVotePoll
             )
@@ -1772,11 +1841,10 @@ private fun ThreadSummaryV2(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "${localizedUiText("查看")} ${thread.viewCount} · ${localizedUiText("回复")} ${thread.replyCount}",
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.labelSmall
-            )
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ForumThreadMetric(thread.viewCount.toString(), ForumMetric.Views)
+                ForumThreadMetric(thread.replyCount.toString(), ForumMetric.Replies)
+            }
             if (thread.lastPoster.isNotBlank()) {
                 Text(
                     text = "${localizedUiText("最后回复")} ${thread.lastPoster}",
@@ -1798,7 +1866,6 @@ private fun ThreadSummaryV2(
 private fun ForumPostCardV2(
     post: ForumPost,
     thread: ForumThreadDetail?,
-    isThreadAuthor: Boolean,
     onlyOriginalPoster: Boolean,
     cookie: String,
     onOpenLink: (String) -> Unit,
@@ -1809,7 +1876,7 @@ private fun ForumPostCardV2(
     onComment: () -> Unit,
     onRate: () -> Unit,
     onShare: () -> Unit,
-    onManage: () -> Unit,
+    onPinReply: (() -> Unit)?,
     onOpenRatings: (ForumPost) -> Unit,
     onVotePoll: (ForumPoll, List<String>) -> Unit
 ) {
@@ -1890,7 +1957,7 @@ private fun ForumPostCardV2(
                     SmallActionText("点评", onComment)
                     SmallActionText("回复", onReply)
                     if (!post.isOriginalPost) SmallActionText("分享", onShare)
-                    if (isThreadAuthor && !post.isOriginalPost) SmallActionText("管理", onManage)
+                    if (onPinReply != null) SmallActionText("置顶", onPinReply)
                 }
             }
         }
