@@ -95,7 +95,7 @@ internal fun NativeForumSearchPage(nav: NavController, vm: ForumSearchVM = viewM
                 items(rows.distinctBy { it.id }, key = { it.id }) { item ->
                     Surface(onClick = { nav.navigate("NativeThreadPage/${item.id}") }, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(item.title, style = MaterialTheme.typography.titleMedium)
+                            Text(item.title, style = forumListTitleStyle())
                             if (item.excerpt.isNotBlank()) Text(item.excerpt, maxLines = 3, style = MaterialTheme.typography.bodyMedium)
                             if (item.authorName.isNotBlank()) {
                                 Text(

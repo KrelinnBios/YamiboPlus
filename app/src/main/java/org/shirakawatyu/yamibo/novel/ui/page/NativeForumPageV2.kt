@@ -1222,7 +1222,7 @@ private fun ForumThreadCardV2(
                         modifier = Modifier.size(16.dp)
                     )
                 }) else emptyMap(),
-                style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 22.sp),
+                style = forumListTitleStyle(),
                 fontWeight = FontWeight.Bold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis

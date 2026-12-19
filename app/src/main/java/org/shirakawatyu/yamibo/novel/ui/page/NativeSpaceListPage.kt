@@ -1541,7 +1541,7 @@ private fun BlogItemRow(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = item.title,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = forumListTitleStyle(),
                         fontWeight = FontWeight.Bold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -1551,7 +1551,7 @@ private fun BlogItemRow(
             } else {
                 Text(
                     text = item.title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = forumListTitleStyle(),
                     fontWeight = FontWeight.Bold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
