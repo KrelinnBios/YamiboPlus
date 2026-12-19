@@ -1,5 +1,8 @@
 package org.shirakawatyu.yamibo.novel.ui.page
 
+import org.shirakawatyu.yamibo.novel.util.localizedUiText
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboSearchField
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -32,7 +35,6 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Search
 import org.shirakawatyu.yamibo.novel.ui.component.AccountListCard
 import org.shirakawatyu.yamibo.novel.ui.component.AccountListCardSpacing
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog as AlertDialog
@@ -41,8 +43,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -459,6 +459,7 @@ fun HistoryPage(navController: NavController) {
     val historyList by HistoryUtil.getHistoryFlow().collectAsState(initial = emptyList())
 
     // 搜索与日期筛选状态
+    val searchFocus = LocalFocusManager.current
     var searchQuery by remember { mutableStateOf("") }
     var selectedStartDateMillis by remember { mutableStateOf<Long?>(null) }
     var selectedEndDateMillis by remember { mutableStateOf<Long?>(null) }
@@ -475,7 +476,6 @@ fun HistoryPage(navController: NavController) {
     val topBarColor = componentColors.topBarContainer
     val topBarContentColor = componentColors.topBarContent
     // 使用主题容器色，避免未定义 tertiary 时回退成默认紫红色。
-    val searchBoxContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
 
     // 将搜索词按空格分词，实现组合搜索
     val searchTerms = remember(searchQuery) {
@@ -720,53 +720,28 @@ fun HistoryPage(navController: NavController) {
                 .padding(paddingValues)
         ) {
             // 搜索栏
-            OutlinedTextField(
+            YamiboSearchField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .padding(top = 8.dp, bottom = 4.dp),
-                placeholder = { Text("支持组合查询", fontSize = 12.sp) },
-                leadingIcon = {
-                    Icon(
-                        Icons.Default.Search,
-                        contentDescription = "搜索",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                },
-                trailingIcon = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = "清除",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        IconButton(
-                            onClick = { showDatePicker = true },
-                            enabled = historyList.isNotEmpty()
-                        ) {
-                            Icon(
-                                CalendarIcon,
-                                contentDescription = "按日期筛选",
-                                tint = if (selectedStartDateMillis != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                placeholder = localizedUiText("支持组合查询"),
+                onSubmit = { searchFocus.clearFocus() },
+                onClear = { searchQuery = "" },
+                modifier = Modifier.padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 4.dp),
+                trailingActions = {
+                    val scheme = MaterialTheme.colorScheme
+                    IconButton(
+                        onClick = { showDatePicker = true },
+                        enabled = historyList.isNotEmpty(),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            CalendarIcon,
+                            contentDescription = localizedUiText("按日期筛选"),
+                            tint = if (selectedStartDateMillis != null) scheme.primary else scheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
-                },
-                singleLine = true,
-                shape = MaterialTheme.shapes.medium,
-                colors = OutlinedTextFieldDefaults.colors(
-                    // 搜索框使用当前主题的容器色，和历史卡片保持同一视觉层级。
-                    focusedContainerColor = searchBoxContainerColor,
-                    unfocusedContainerColor = searchBoxContainerColor,
-                    focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
-                    unfocusedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
-                )
+                }
             )
 
             // 日期过滤标签
