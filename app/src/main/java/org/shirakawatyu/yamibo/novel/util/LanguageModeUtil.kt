@@ -121,6 +121,12 @@ object LanguageModeUtil {
             ChineseConvertUtil.toSimplifiedBatch(fields, context)
         }
     }
+    internal fun displayForumPostTexts(fields: Set<String>): Map<String, String> {
+        if (fields.isEmpty()) return emptyMap()
+        val context = displayContext ?: return fields.associateWith { it }
+        return ChineseConvertUtil.convertForumScriptBatch(fields, displayMode == TRADITIONAL, context)
+    }
+
     fun applyForumCookies(mode: String?, currentUrl: String? = null) {
         val normalized = normalize(mode)
         displayMode = normalized

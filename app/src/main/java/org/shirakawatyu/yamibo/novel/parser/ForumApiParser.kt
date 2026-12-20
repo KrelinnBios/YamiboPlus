@@ -238,6 +238,7 @@ object ForumApiParser {
             )
         }
         val translations = LanguageModeUtil.displayLabels(fields)
+        val subjects = LanguageModeUtil.displayForumPostTexts(threads.mapTo(linkedSetOf()) { it.subject })
         fun display(text: String): String = translations[text] ?: text
         fun translateBoard(board: ForumBoard): ForumBoard = board.copy(
             name = display(board.name),
@@ -247,7 +248,7 @@ object ForumApiParser {
         val translatedTypeNames = typeNames.mapValues { (_, v) -> display(v) }
         val translatedThreads = threads.map { thread ->
             thread.copy(
-                subject = display(thread.subject),
+                subject = subjects[thread.subject] ?: thread.subject,
                 authorName = display(thread.authorName),
                 createdAt = display(thread.createdAt),
                 lastPostAt = display(thread.lastPostAt),
@@ -402,6 +403,7 @@ object ForumApiParser {
         }
 
         val translations = LanguageModeUtil.displayLabels(fields)
+        val subjects = LanguageModeUtil.displayForumPostTexts(threads.mapTo(linkedSetOf()) { it.subject })
         fun display(text: String) = translations[text] ?: LanguageModeUtil.displayText(text)
         val metadata = parseForumPageMetadata(document)
         return ForumThreadPage(
@@ -422,7 +424,7 @@ object ForumApiParser {
             ),
             threads = threads.map { thread ->
                 thread.copy(
-                    subject = display(thread.subject),
+                    subject = subjects[thread.subject] ?: thread.subject,
                     authorName = display(thread.authorName),
                     createdAt = display(thread.createdAt),
                     lastPostAt = display(thread.lastPostAt),
@@ -728,11 +730,14 @@ object ForumApiParser {
             )
         }.distinctBy(ForumSearchItem::id)
         val translations = LanguageModeUtil.displayLabels(fields)
+        val authored = LanguageModeUtil.displayForumPostTexts(buildSet {
+            items.forEach { item -> add(item.title); add(item.excerpt) }
+        })
         fun tr(text: String): String = translations[text] ?: text
         val translatedItems = items.map { item ->
             item.copy(
-                title = tr(item.title),
-                excerpt = tr(item.excerpt),
+                title = authored[item.title] ?: item.title,
+                excerpt = authored[item.excerpt] ?: item.excerpt,
                 authorName = tr(item.authorName),
                 forumName = tr(item.forumName),
                 createdAt = tr(item.createdAt)
@@ -1308,7 +1313,7 @@ object ForumApiParser {
         }
         fields.removeAll { it.isBlank() }
         if (fields.isEmpty()) return page
-        val translations = LanguageModeUtil.displayLabels(fields)
+        val translations = LanguageModeUtil.displayForumPostTexts(fields)
         fun tr(value: String): String = translations[value] ?: value
         fun translateBlock(block: ForumPostBlock): ForumPostBlock = when (block) {
             is ForumPostBlock.Text -> block.copy(

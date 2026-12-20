@@ -15,6 +15,8 @@ object ChineseConvertUtil {
 
     private const val MODE_SIMPLIFIED = 1
     private const val MODE_TRADITIONAL = 2
+    private const val MODE_SIMPLIFIED_SCRIPT_ONLY = 3
+    private const val MODE_TRADITIONAL_SCRIPT_ONLY = 4
 
     // 单次 OpenCC 调用上限。超过此长度分块转换，避免超大拼接文本导致 native 库内部失败。
     private const val CHUNK_CHAR_LIMIT = 80_000
@@ -154,6 +156,20 @@ object ChineseConvertUtil {
     fun toSimplifiedBatch(texts: Collection<String>, context: Context): Map<String, String> =
         convertBatch(texts, MODE_SIMPLIFIED, context)
 
+    /**
+     * Forum posts retain the author's vocabulary. The reader's regional phrase conversion
+     * is intentionally not used for forum detail.
+     */
+    fun convertForumScriptBatch(
+        texts: Collection<String>,
+        traditional: Boolean,
+        context: Context
+    ): Map<String, String> = convertBatch(
+        texts,
+        if (traditional) MODE_TRADITIONAL_SCRIPT_ONLY else MODE_SIMPLIFIED_SCRIPT_ONLY,
+        context
+    )
+
     private fun convertOnce(text: String, mode: Int, context: Context): String {
         return try {
             when (mode) {
@@ -164,6 +180,8 @@ object ChineseConvertUtil {
                 MODE_TRADITIONAL -> {
                     ChineseConverter.convert(text, ConversionType.S2TWP, context)
                 }
+                MODE_SIMPLIFIED_SCRIPT_ONLY -> ChineseConverter.convert(text, ConversionType.T2S, context)
+                MODE_TRADITIONAL_SCRIPT_ONLY -> ChineseConverter.convert(text, ConversionType.S2T, context)
                 else -> text
             }
         } catch (_: Exception) {

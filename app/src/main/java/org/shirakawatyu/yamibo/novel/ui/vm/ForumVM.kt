@@ -678,9 +678,9 @@ class ForumThreadVM(
         val normalized = LanguageModeUtil.normalize(mode)
         LanguageModeUtil.setDisplayMode(normalized)
         val translations = withContext(Dispatchers.Default) {
-            LanguageModeUtil.displayLabels(fields)
+            LanguageModeUtil.displayForumPostTexts(fields)
         }
-        fun tr(value: String): String = translations[value] ?: LanguageModeUtil.displayText(value)
+        fun tr(value: String): String = translations[value] ?: value
         fun translateBlock(block: ForumPostBlock): ForumPostBlock = when (block) {
             is ForumPostBlock.Text -> block.copy(
                 parts = block.parts.map { part ->

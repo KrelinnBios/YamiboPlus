@@ -63,6 +63,15 @@ internal class BlogDetailVM(
         }
     }
 
+    private fun applyFreshDetail(updated: BlogDetail) {
+        // A pre-edit read must not replace the detail fetched after the mutation.
+        ++loadGeneration
+        loadJob?.cancel()
+        isLoading.value = false
+        error.value = null
+        detail.value = updated
+    }
+
     private fun loadReactionsAsync() {
         val current = detail.value ?: return
         viewModelScope.launch {
@@ -161,9 +170,10 @@ internal class BlogDetailVM(
         commentBusy.value = true
         viewModelScope.launch {
             try {
-                detail.value = withContext(Dispatchers.IO) {
+                val updated = withContext(Dispatchers.IO) {
                     repository.submitBlogComment(url, current, text)
                 }
+                applyFreshDetail(updated)
                 onResult("评论已发表", true)
             } catch (e: Exception) {
                 onResult(e.message ?: "评论失败，请稍后重试", false)
@@ -192,9 +202,10 @@ internal class BlogDetailVM(
         commentBusy.value = true
         viewModelScope.launch {
             try {
-                detail.value = withContext(Dispatchers.IO) {
+                val updated = withContext(Dispatchers.IO) {
                     repository.submitBlogCommentAction(url, actionUrl, message)
                 }
+                applyFreshDetail(updated)
                 onResult(successMessage, true)
             } catch (e: Exception) {
                 onResult(e.message ?: "评论操作失败，请稍后重试", false)
