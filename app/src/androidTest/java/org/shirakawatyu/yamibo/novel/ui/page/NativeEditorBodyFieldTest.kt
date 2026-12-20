@@ -1,5 +1,6 @@
 package org.shirakawatyu.yamibo.novel.ui.page
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -74,7 +75,8 @@ class NativeEditorBodyFieldTest {
     private fun checkLongEditor(original: String, attachment: String) {
         val body = mutableStateOf(original)
         val viewport = mutableStateOf(520.dp)
-        showEditor(body, viewport)
+        val bodyScroll = ScrollState(0)
+        showEditor(body, viewport, bodyScroll)
         val editor = compose.onNodeWithTag("editor-body")
         repeat(4) {
             editor.performTouchInput {
@@ -82,12 +84,15 @@ class NativeEditorBodyFieldTest {
             }
             compose.waitForIdle()
         }
+        val beforeFocus = compose.runOnIdle { bodyScroll.value }
+        assertTrue(beforeFocus > 0)
         editor.performTouchInput { click(Offset(center.x, center.y)) }
         val tapped = editor.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
         assertTrue("Expected a caret below the first page, got $tapped", tapped.start > original.indexOf("Line 10 "))
         assertEquals(tapped.start, tapped.end)
 
         compose.runOnIdle { viewport.value = 260.dp }
+        compose.runOnIdle { assertTrue("Visible text must remain near the tapped lines", bodyScroll.value >= beforeFocus / 2) }
         assertEquals(tapped, editor.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
         val withAttachment = "$original\n$attachment"
         compose.runOnIdle { body.value = withAttachment }
@@ -104,7 +109,8 @@ class NativeEditorBodyFieldTest {
 
     private fun showEditor(
         body: MutableState<String>,
-        viewport: MutableState<Dp>
+        viewport: MutableState<Dp>,
+        bodyScroll: ScrollState = ScrollState(0)
     ) {
         compose.setContent {
             MaterialTheme {
@@ -119,7 +125,8 @@ class NativeEditorBodyFieldTest {
                         modifier = Modifier.fillMaxWidth().testTag("editor-body"),
                         textStyle = MaterialTheme.typography.bodyLarge,
                         placeholder = { Text("Body") },
-                        colors = TextFieldDefaults.colors()
+                        colors = TextFieldDefaults.colors(),
+                        scrollState = bodyScroll
                     )
                     Spacer(Modifier.height(96.dp))
                 }

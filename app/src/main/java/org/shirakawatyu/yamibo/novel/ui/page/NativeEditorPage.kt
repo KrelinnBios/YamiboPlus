@@ -10,12 +10,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import org.shirakawatyu.yamibo.novel.util.forum.PollDraft
 import org.shirakawatyu.yamibo.novel.util.forum.MAX_POLL_OPTIONS
 import org.shirakawatyu.yamibo.novel.util.forum.MAX_POLL_OPTION_LENGTH
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,6 +26,9 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -409,27 +412,36 @@ internal fun NativeEditorBodyField(
     enabled: Boolean = true,
     textStyle: TextStyle,
     placeholder: @Composable () -> Unit,
-    colors: TextFieldColors
+    colors: TextFieldColors,
+    scrollState: ScrollState = rememberScrollState()
 ) {
-    var editingValue by remember { mutableStateOf(TextFieldValue(text)) }
-    // A loaded draft or attachment can replace the text outside the IME. Keep the cursor
-    // when possible, but do not carry a composing region into that replacement.
-    val value = if (editingValue.text == text) editingValue
-        else editingValue.copy(text = text, composition = null)
-
-    SideEffect {
-        if (editingValue.text != text) editingValue = value
+    // The state-based field owns selection and viewport throughout the input session.
+    val field = remember { TextFieldState(initialText = text) }
+    val latestText by rememberUpdatedState(text)
+    val publish by rememberUpdatedState(onTextChange)
+    LaunchedEffect(field, text) {
+        if (field.text.toString() != text) {
+            val currentSelection = field.selection
+            field.edit {
+                replace(0, length, text)
+                selection = TextRange(
+                    currentSelection.start.coerceAtMost(length),
+                    currentSelection.end.coerceAtMost(length)
+                )
+            }
+        }
+    }
+    LaunchedEffect(field) {
+        snapshotFlow { field.text.toString() }.collect { edited ->
+            if (edited != latestText) publish(edited)
+        }
     }
     TextField(
-        value = value,
-        onValueChange = { next ->
-            editingValue = next
-            if (next.text != text) onTextChange(next.text)
-        },
+        state = field,
+        scrollState = scrollState,
         modifier = modifier,
         enabled = enabled,
-        minLines = 9,
-        maxLines = 16,
+        lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 9, maxHeightInLines = 16),
         textStyle = textStyle,
         placeholder = placeholder,
         colors = colors
