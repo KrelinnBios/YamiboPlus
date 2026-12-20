@@ -1,5 +1,6 @@
 package org.shirakawatyu.yamibo.novel.ui.component
 
+import org.shirakawatyu.yamibo.novel.ui.theme.yamiboDangerColor
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboOutlinedInputColors
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -117,7 +119,7 @@ fun YamiboTextEditorDialog(
                 .imePadding()
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -211,6 +213,7 @@ fun YamiboTextEditorDialog(
                     )
                     if (inputVisible && onDiscard != null && value.text.isNotEmpty()) {
                         TextButton(
+                            colors = ButtonDefaults.textButtonColors(contentColor = yamiboDangerColor()),
                             enabled = !busy,
                             onClick = {
                                 value = TextFieldValue("")

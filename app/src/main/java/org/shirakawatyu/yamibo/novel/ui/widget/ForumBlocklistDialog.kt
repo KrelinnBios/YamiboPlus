@@ -358,7 +358,7 @@ fun ForumBlocklistDialog(
                 ) {
                     Text(
                         "确认",
-                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        color = yamiboDangerColor(),
                         fontSize = 15.sp
                     )
                 }

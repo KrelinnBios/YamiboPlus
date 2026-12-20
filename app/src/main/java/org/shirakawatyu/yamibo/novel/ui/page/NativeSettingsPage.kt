@@ -362,7 +362,7 @@ fun NativeSettingsPage(
                     restoreDefaultSettings()
                     showResetSettingsDialog = false
                     YamiboToast.show(message = "已恢复原始设置")
-                }) { Text("确认") }
+                }) { Text("确认", color = yamiboDangerColor()) }
             },
             dismissButton = {
                 TextButton(onClick = { showResetSettingsDialog = false }) { Text("取消") }

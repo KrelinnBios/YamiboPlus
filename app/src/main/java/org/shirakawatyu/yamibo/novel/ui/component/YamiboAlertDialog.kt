@@ -1,8 +1,18 @@
 package org.shirakawatyu.yamibo.novel.ui.component
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.border
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.window.Dialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -62,6 +72,7 @@ fun YamiboDialogSurface(
  * 旧调用保留了部分 Material AlertDialog 颜色参数，这里有意忽略它们，避免各页面重新分叉。
  */
 @Suppress("UNUSED_PARAMETER")
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun YamiboAlertDialog(
     onDismissRequest: () -> Unit,
@@ -81,22 +92,33 @@ fun YamiboAlertDialog(
 ) {
     val scheme = MaterialTheme.colorScheme
 
-    val border = yamiboDialogBorder()
-
-    AlertDialog(
-        onDismissRequest = onDismissRequest,
-        modifier = if (border != null) modifier.border(border, YamiboDialogShape) else modifier,
-        properties = properties,
-        shape = YamiboDialogShape,
-        containerColor = yamiboDialogContainerColor(),
-        iconContentColor = scheme.primary,
-        titleContentColor = scheme.primary,
-        textContentColor = scheme.onSurface,
-        tonalElevation = 0.dp,
-        icon = icon,
-        title = title,
-        text = text,
-        confirmButton = confirmButton,
-        dismissButton = dismissButton
-    )
+    Dialog(onDismissRequest = onDismissRequest, properties = properties) {
+        YamiboDialogSurface(modifier.widthIn(min = 280.dp, max = 560.dp)) {
+            Column(Modifier.padding(start = 24.dp, top = 24.dp, end = 24.dp, bottom = 6.dp)) {
+                CompositionLocalProvider(LocalContentColor provides scheme.primary) {
+                    if (icon != null) {
+                        Box(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 16.dp)) { icon() }
+                    }
+                    if (title != null) {
+                        val alignment = if (icon == null) Alignment.Start else Alignment.CenterHorizontally
+                        Box(Modifier.align(alignment).padding(bottom = 16.dp)) {
+                            ProvideTextStyle(MaterialTheme.typography.headlineSmall, title)
+                        }
+                    }
+                }
+                if (text != null) {
+                    Box(Modifier.weight(1f, fill = false).padding(bottom = 12.dp)) {
+                        ProvideTextStyle(MaterialTheme.typography.bodyMedium, text)
+                    }
+                }
+                FlowRow(
+                    modifier = Modifier.align(Alignment.End),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                ) {
+                    dismissButton?.invoke()
+                    confirmButton()
+                }
+            }
+        }
+    }
 }

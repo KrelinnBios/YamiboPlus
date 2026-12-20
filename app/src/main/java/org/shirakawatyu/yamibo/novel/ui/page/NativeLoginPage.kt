@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -14,7 +15,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -27,6 +32,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.shirakawatyu.yamibo.novel.R
 import org.shirakawatyu.yamibo.novel.MainActivity
 import org.shirakawatyu.yamibo.novel.repository.SpaceAccountRepository
 import org.shirakawatyu.yamibo.novel.ui.widget.YamiboToast
@@ -83,25 +89,50 @@ internal fun NativeLoginPage(nav: NavController) {
         }
     }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).navigationBarsPadding().imePadding()) {
-        AccountTopBar("登录百合会") { if (!submitting) nav.popBackStack() }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (!ready && error == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-            YamiboLabeledFormField(username, { username = it }, Modifier.fillMaxWidth(), label = localizedUiText("用户名"),
-                singleLine = true, enabled = !submitting)
-            YamiboLabeledFormField(password, { password = it }, Modifier.fillMaxWidth(), label = localizedUiText("密码"),
-                singleLine = true, visualTransformation = PasswordVisualTransformation(), enabled = !submitting,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-            if (choices.isNotEmpty()) {
-                EditorChoice(localizedUiText("安全问题"), question, choices, !submitting) { question = it; answer = "" }
+        AccountTopBar("登录") { if (!submitting) nav.popBackStack() }
+        Column(
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .widthIn(max = 480.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Image(
+                    painter = painterResource(R.drawable.ic_launcher),
+                    contentDescription = null,
+                    modifier = Modifier.size(76.dp).clip(MaterialTheme.shapes.extraLarge)
+                )
+                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineSmall)
             }
-            if (question != "0") {
-                YamiboLabeledFormField(answer, { answer = it }, Modifier.fillMaxWidth(), label = localizedUiText("安全问题答案"),
-                singleLine = true, enabled = !submitting, visualTransformation = PasswordVisualTransformation())
+            OutlinedCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.extraLarge
+            ) {
+                Column(
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    YamiboLabeledFormField(username, { username = it }, Modifier.fillMaxWidth(), label = localizedUiText("用户名"),
+                        singleLine = true, enabled = !submitting)
+                    YamiboLabeledFormField(password, { password = it }, Modifier.fillMaxWidth(), label = localizedUiText("密码"),
+                        singleLine = true, visualTransformation = PasswordVisualTransformation(), enabled = !submitting,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                    if (choices.isNotEmpty()) {
+                        EditorChoice(localizedUiText("安全问题"), question, choices, !submitting) { question = it; answer = "" }
+                    }
+                    if (question != "0") {
+                        YamiboLabeledFormField(answer, { answer = it }, Modifier.fillMaxWidth(), label = localizedUiText("安全问题答案"),
+                        singleLine = true, enabled = !submitting, visualTransformation = PasswordVisualTransformation())
+                    }
+                }
             }
             error?.let { Text(localizedUiText(it), color = MaterialTheme.colorScheme.error) }
             Button(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                 enabled = ready && !submitting && username.isNotBlank() && password.isNotBlank() &&
                     (question == "0" || answer.isNotBlank()),
                 onClick = {
@@ -134,16 +165,22 @@ internal fun NativeLoginPage(nav: NavController) {
                         }
                     }
                 }
-            ) { Text(localizedUiText(if (submitting) "正在登录…" else "登录")) }
+            ) {
+                if (submitting || (!ready && error == null)) {
+                    CircularProgressIndicator(Modifier.size(18.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(localizedUiText(if (submitting) "正在登录…" else "登录"), style = MaterialTheme.typography.titleMedium)
+            }
             if (error != null) {
                 TextButton(onClick = { reload++ }) { Text(localizedUiText("重新加载登录表单")) }
-                OutlinedButton(onClick = { openForumBrowser(context,
+                TextButton(onClick = { openForumBrowser(context,
                     org.shirakawatyu.yamibo.novel.util.reader.ReaderReturnBridge.forceMobileTemplate(SpaceAccountRepository.LOGIN_URL)
                 ) }) {
                     Text(localizedUiText("在浏览器中完成验证"))
                 }
                 Text(localizedUiText("浏览器和应用的登录状态相互独立。返回后会重新读取表单，仍需在应用内登录。"),
-                    style = MaterialTheme.typography.bodySmall)
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

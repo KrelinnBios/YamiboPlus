@@ -1584,7 +1584,7 @@ fun MinePage(
                                     start = 24.dp,
                                     top = 24.dp,
                                     end = 24.dp,
-                                    bottom = 16.dp
+                                    bottom = 6.dp
                                 )
                             ) {
                                 Text(
