@@ -2742,9 +2742,15 @@ private fun Modifier.forumAuthorClickable(onOpenProfile: (() -> Unit)?): Modifie
 private fun AuthorAvatarV2(name: String, avatarUrl: String?, size: Int, onOpenProfile: (() -> Unit)? = null) {
     val context = LocalContext.current
     val sizePx = with(LocalDensity.current) { size.dp.roundToPx() }
-    var loadFailed by remember(avatarUrl) { mutableStateOf(false) }
-    val request = remember(context, avatarUrl, sizePx) {
-        avatarUrl?.takeIf(String::isNotBlank)?.let { url ->
+    val candidates = remember(avatarUrl) {
+        listOfNotNull(avatarUrl?.takeIf(String::isNotBlank), ForumImageSessionPolicy.fallbackStaticAvatarUrl(avatarUrl))
+    }
+    var attempt by remember(avatarUrl) { mutableStateOf(0) }
+    var loaded by remember(avatarUrl, sizePx) { mutableStateOf(false) }
+    val activeAttempt = attempt
+    val target = candidates.getOrNull(activeAttempt)
+    val request = remember(context, target, sizePx) {
+        target?.let { url ->
             ImageRequest.Builder(context)
                 .data(url)
                 .size(sizePx, sizePx)
@@ -2754,15 +2760,25 @@ private fun AuthorAvatarV2(name: String, avatarUrl: String?, size: Int, onOpenPr
         }
     }
     Surface(Modifier.size(size.dp).forumAuthorClickable(onOpenProfile), CircleShape, MaterialTheme.colorScheme.surfaceVariant) {
-        if (request != null && !loadFailed) AsyncImage(
-            model = request,
-            contentDescription = name,
-            contentScale = ContentScale.Crop,
-            onError = { loadFailed = true },
-            onSuccess = { loadFailed = false },
-            modifier = Modifier.clip(CircleShape)
-        ) else Box(contentAlignment = Alignment.Center) {
-            Text(name.take(1).ifBlank { "?" }, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            if (!loaded) {
+                Text(name.take(1).ifBlank { "?" }, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (request != null) {
+                AsyncImage(
+                    model = request,
+                    contentDescription = name,
+                    contentScale = ContentScale.Crop,
+                    onError = {
+                        if (attempt == activeAttempt) {
+                            loaded = false
+                            attempt = activeAttempt + 1
+                        }
+                    },
+                    onSuccess = { if (attempt == activeAttempt) loaded = true },
+                    modifier = Modifier.fillMaxSize().clip(CircleShape)
+                )
+            }
         }
     }
 }

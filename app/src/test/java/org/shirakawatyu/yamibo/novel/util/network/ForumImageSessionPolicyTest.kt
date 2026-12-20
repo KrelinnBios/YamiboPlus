@@ -362,6 +362,16 @@ class ForumImageSessionPolicyTest {
     }
 
     @Test
+    fun fallbackStaticAvatarUrlUsesSameTrustedUidAndOnlyFallsBackFromSmall() {
+        assertEquals(
+            "https://bbs.yamibo.com/uc_server/data/avatar/000/50/99/57_avatar_middle.jpg",
+            ForumImageSessionPolicy.fallbackStaticAvatarUrl("https://bbs.yamibo.com/uc_server/avatar.php?uid=509957&size=small")
+        )
+        assertNull(ForumImageSessionPolicy.fallbackStaticAvatarUrl("https://bbs.yamibo.com/uc_server/avatar.php?uid=509957&size=middle"))
+        assertNull(ForumImageSessionPolicy.fallbackStaticAvatarUrl("https://example.org/uc_server/avatar.php?uid=509957&size=small"))
+    }
+
+    @Test
     fun directStaticAvatarUrlMapsTrustedNumericAvatarPhpAndRejectsOthers() {
         assertEquals(
             "https://bbs.yamibo.com/uc_server/data/avatar/000/66/53/62_avatar_small.jpg",

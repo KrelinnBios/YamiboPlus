@@ -78,6 +78,14 @@ object ForumImageSessionPolicy {
             "${padded.substring(7, 9)}_avatar_${size}.jpg"
     }
 
+    internal fun fallbackStaticAvatarUrl(url: String?): String? {
+        val primary = directStaticAvatarUrl(url) ?: return null
+        val suffix = "_avatar_small.jpg"
+        return primary.takeIf { it.endsWith(suffix) }
+            ?.removeSuffix(suffix)
+            ?.plus("_avatar_middle.jpg")
+    }
+
     internal fun shouldAttachForumSession(url: HttpUrl): Boolean =
         isTrustedForumOrigin(url) && !isPublicForumStaticImage(url)
 
