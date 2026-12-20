@@ -43,8 +43,8 @@ class MobileBlogJsScriptsTest {
 
         assertTrue(script.contains("var currentUid = '615797';"))
         assertTrue(script.contains("var isOwnBlog = Boolean(currentUid && ownerUid === currentUid);"))
-        assertTrue(script.contains("button.disabled = isOwnBlog || busy;"))
-        assertTrue(script.contains("if (!button || busy || isOwnBlog) return;"))
+        assertTrue(script.contains("button.disabled = isOwnBlog || hasReacted || busy;"))
+        assertTrue(script.contains("if (!button || busy || isOwnBlog || hasReacted) return;"))
         assertTrue(script.contains("isOwnBlog ? '自己的日志仅可查看表态'"))
         assertTrue(script.contains("window.AndroidBlogReaction.load(ownerUid, blogId, activeRequest)"))
         assertFalse(MobileBlogJsScripts.enhancementsJs("615797';alert(1)").contains("alert(1)"))

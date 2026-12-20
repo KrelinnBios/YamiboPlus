@@ -120,6 +120,7 @@ internal object MobileBlogJsScripts {
             var optionsBox = section.querySelector('.ybr-options');
             var statusBox = section.querySelector('.ybr-status');
             var activeRequest = '';
+            var hasReacted = false;
             var busy = false;
             var counts = {};
 
@@ -130,7 +131,7 @@ internal object MobileBlogJsScripts {
             function setBusy(nextBusy) {
                 busy = nextBusy;
                 section.querySelectorAll('.ybr-option').forEach(function(button) {
-                    button.disabled = isOwnBlog || nextBusy;
+                    button.disabled = isOwnBlog || hasReacted || nextBusy;
                 });
             }
 
@@ -148,7 +149,7 @@ internal object MobileBlogJsScripts {
                     var button = document.createElement('button');
                     button.type = 'button';
                     button.className = 'ybr-option';
-                    button.disabled = isOwnBlog || busy;
+                    button.disabled = isOwnBlog || hasReacted || busy;
                     button.setAttribute('data-clickid', type.clickId);
                     button.setAttribute('aria-label', '给帖主表态：' + type.label);
 
@@ -184,11 +185,12 @@ internal object MobileBlogJsScripts {
                     if (!reactionTypes.some(function(type) { return type.clickId === clickId; })) return;
                     nextCounts[clickId] = Math.max(0, Number(option.count) || 0);
                 });
+                hasReacted = payload.hasReacted === true;
                 counts = nextCounts;
                 renderOptions();
                 statusBox.textContent = String(
                     payload.message ||
-                    (isOwnBlog ? '自己的日志仅可查看表态' : '点击选项即可给帖主表态')
+                    (isOwnBlog ? '自己的日志仅可查看表态' : hasReacted ? '你已表态' : '点击选项即可给帖主表态')
                 );
                 setBusy(false);
             }
@@ -208,7 +210,7 @@ internal object MobileBlogJsScripts {
                 var button = event.target && event.target.closest
                     ? event.target.closest('.ybr-option[data-clickid]')
                     : null;
-                if (!button || busy || isOwnBlog) return;
+                if (!button || busy || isOwnBlog || hasReacted) return;
                 var clickId = button.getAttribute('data-clickid') || '';
                 if (!/^[1-5]$/.test(clickId)) return;
                 if (!window.AndroidBlogReaction || !/^[1-9]\d*$/.test(ownerUid)) {

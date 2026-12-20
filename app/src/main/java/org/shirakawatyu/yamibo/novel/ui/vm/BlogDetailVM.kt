@@ -19,6 +19,7 @@ internal class BlogDetailVM(
     private val repository: SpaceRepository = SpaceRepository()
 ) : ViewModel() {
     val detail = mutableStateOf<BlogDetail?>(null)
+    val preview = mutableStateOf<BlogDetail?>(null)
     val isLoading = mutableStateOf(true)
     val error = mutableStateOf<String?>(null)
     val reactionSnapshot = mutableStateOf<BlogReactionSnapshot?>(null)
@@ -41,8 +42,15 @@ internal class BlogDetailVM(
             error.value = null
             var hasInlineReactions = false
             try {
+                val onPreview: ((BlogDetail) -> Unit)? = if (detail.value != null) null else { partial ->
+                    viewModelScope.launch {
+                        if (generation == loadGeneration && isLoading.value && detail.value == null) {
+                            preview.value = partial
+                        }
+                    }
+                }
                 val (loaded, inlineReactions) = withContext(Dispatchers.IO) {
-                    repository.getBlogDetailWithReactions(url)
+                    repository.getBlogDetailWithReactions(url, onPreview)
                 }
                 if (generation != loadGeneration) return@launch
                 detail.value = loaded
@@ -55,7 +63,10 @@ internal class BlogDetailVM(
             } catch (e: Exception) {
                 if (generation == loadGeneration) error.value = e.message ?: "日志加载失败"
             } finally {
-                if (generation == loadGeneration) isLoading.value = false
+                if (generation == loadGeneration) {
+                    preview.value = null
+                    isLoading.value = false
+                }
             }
             if (generation == loadGeneration && !hasInlineReactions && detail.value != null && error.value == null) {
                 loadReactionsAsync()
@@ -69,6 +80,7 @@ internal class BlogDetailVM(
         loadJob?.cancel()
         isLoading.value = false
         error.value = null
+        preview.value = null
         detail.value = updated
     }
 

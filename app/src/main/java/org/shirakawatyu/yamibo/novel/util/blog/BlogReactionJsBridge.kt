@@ -70,6 +70,7 @@ internal class BlogReactionJsBridge(webView: WebView) {
         message: String = ""
     ): Map<String, Any> = linkedMapOf(
         "totalCount" to snapshot.totalCount,
+        "hasReacted" to snapshot.hasReacted(GlobalData.currentUid),
         "options" to snapshot.options.map { option ->
             linkedMapOf(
                 "clickId" to option.clickId,

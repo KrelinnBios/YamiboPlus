@@ -546,6 +546,16 @@ object SpaceDesktopParser {
             ?: image.absUrl("zsrc").takeIf(String::isNotBlank))
             ?.replaceFirst(Regex("^http://(?=[^/]*yamibo\\.com)", RegexOption.IGNORE_CASE), "https://")
 
+    // 正文开始前的分类区才算读取完整，null 表示还需继续读取。
+    fun parseBlogCategory(html: String): String? {
+        val document = Jsoup.parse(html, ORIGIN)
+        if (document.getElementById("blog_article") == null) return null
+        return blogCategory(document)
+    }
+
+    private fun blogCategory(document: Document): String =
+        document.selectFirst(".vw .h p.xg2 a[href*='classid=']")?.text()?.trim().orEmpty()
+
     fun parseBlogDetail(html: String, url: String): BlogDetail {
         val document = Jsoup.parse(html, ORIGIN)
         val article = document.selectFirst("#blog_article")
@@ -578,10 +588,7 @@ object SpaceDesktopParser {
                 ?.getOrNull(1)
                 .orEmpty()
         val title = document.selectFirst(".vw .ph")?.text()?.trim().orEmpty()
-        val category = document.selectFirst(".vw .h p.xg2 a[href*='classid=']")
-            ?.text()
-            ?.trim()
-            .orEmpty()
+        val category = blogCategory(document)
         val tags = document.select(".vw .h p.xg2 .ptg a")
             .map { it.text().trim() }
             .filter(String::isNotBlank)
@@ -720,6 +727,7 @@ object SpaceDesktopParser {
                 .ifBlank { "[表情]" }
             val url = if (captureSmileys) {
                 sequenceOf("src", "data-src", "file")
+                    .filter { image.blogImageSource(it) != null }
                     .map { image.absUrl(it) }
                     .firstOrNull(::isTrustedForumSmiley)
                     .orEmpty()
@@ -764,6 +772,14 @@ object SpaceDesktopParser {
             append(normalized.substring(cursor))
         }
         return ParsedForumText(text, images)
+    }
+
+    // 内嵌图片可能长达数百 KB，先排除本地数据，避免 absUrl 把整段 Base64 当成网址解析。
+    private fun Element.blogImageSource(name: String): String? {
+        val value = attr(name).trim()
+        return value.takeUnless {
+            it.isEmpty() || it.startsWith("data:", ignoreCase = true) || it.startsWith("blob:", ignoreCase = true)
+        }
     }
 
     private fun isTrustedForumSmiley(url: String): Boolean {
@@ -815,8 +831,7 @@ object SpaceDesktopParser {
         fun extractBlogImageUrl(image: Element): String? {
             val raw = listOf("zoomfile", "file", "data-src", "src")
                 .firstNotNullOfOrNull { attr ->
-                    val value = image.attr(attr).trim()
-                    if (value.isBlank() || value.startsWith("data:") || value.startsWith("blob:")) return@firstNotNullOfOrNull null
+                    val value = image.blogImageSource(attr) ?: return@firstNotNullOfOrNull null
                     val resolved = image.absUrl(attr).ifBlank { absoluteUrl(value) }
                     resolved.takeIf { it.startsWith("http", ignoreCase = true) && "/none.gif" !in it }
                 }
@@ -842,6 +857,7 @@ object SpaceDesktopParser {
                         tag == "br" -> textBuffer.append('\n')
                         tag == "img" -> {
                             val smileyCandidates = sequenceOf("src", "data-src", "file", "zoomfile")
+                                .filter { node.blogImageSource(it) != null }
                                 .map { node.absUrl(it) }
                                 .filter { url ->
                                     url.toHttpUrlOrNull()?.encodedPath?.contains("/smiley/", ignoreCase = true) == true

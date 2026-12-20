@@ -1,6 +1,12 @@
 package org.shirakawatyu.yamibo.novel.repository
 
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
@@ -9,6 +15,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.shirakawatyu.yamibo.novel.bean.space.BlogContentBlock
 import org.shirakawatyu.yamibo.novel.bean.space.PrivateMessageConversation
 import org.shirakawatyu.yamibo.novel.bean.space.ReplyCursor
 import org.shirakawatyu.yamibo.novel.bean.space.SpaceListItem
@@ -18,6 +25,70 @@ import org.shirakawatyu.yamibo.novel.network.SpaceApi
 import retrofit2.Retrofit
 
 class SpaceRepositoryTest {
+    @Test
+    fun cancellingBlogDetailStopsTheActiveHttpCall() = runBlocking {
+        val started = LinkedBlockingQueue<Call>()
+        val release = CountDownLatch(1)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            started.add(chain.call())
+            release.await(5, TimeUnit.SECONDS)
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body("<div id='blog_article'>正文</div>".toResponseBody()).build()
+        }.build()
+        val api = Retrofit.Builder().baseUrl("https://bbs.yamibo.com/").client(client).build().create(SpaceApi::class.java)
+        val repository = SpaceRepository(
+            api, rawHttpClientProvider = { client }, desktopCookieProvider = { "" },
+            setCookieRecorder = { _, _ -> }
+        )
+        val fetch = launch(Dispatchers.IO) {
+            repository.getBlogDetail("https://bbs.yamibo.com/blog-42-1.html")
+        }
+        try {
+            val call = checkNotNull(started.poll(5, TimeUnit.SECONDS))
+            fetch.cancel()
+            assertTrue(call.isCanceled())
+        } finally {
+            release.countDown()
+            fetch.join()
+        }
+    }
+
+    @Test
+    fun fastBlogCategoryArrivesBeforeSlowRequestCompletes() = runBlocking {
+        val fastDelivered = CountDownLatch(1)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            assertEquals(60_000, chain.readTimeoutMillis())
+            val longHeader = request.url.encodedPath.contains("blog-42-1.html")
+            if (longHeader) {
+                assertTrue(fastDelivered.await(5, TimeUnit.SECONDS))
+            }
+            // 超过预读上限时，仍需从完整响应中解析分类。
+            val prefix = if (longHeader) " ".repeat(20 * 1024) else ""
+            val html = prefix + """
+                <div class="vw"><div class="h"><h1 class="ph">日志</h1>
+                <p class="xg2"><a href="home.php?classid=3">随笔</a></p></div>
+                <div id="blog_article">正文</div></div>
+            """.trimIndent()
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body(html.toResponseBody()).build()
+        }.build()
+        val api = Retrofit.Builder().baseUrl("https://bbs.yamibo.com/").client(client).build().create(SpaceApi::class.java)
+        val repository = SpaceRepository(
+            api, rawHttpClientProvider = { client }, desktopCookieProvider = { "" },
+            setCookieRecorder = { _, _ -> }
+        )
+        val blogs = listOf("1", "2").map { id ->
+            SpaceListItem.Blog(id, "", "日志", "", "", "作者", "https://bbs.yamibo.com/blog-42-$id.html")
+        }
+        val delivered = mutableListOf<Pair<String, String>>()
+        repository.getMissingBlogCategories(blogs) { id, category ->
+            synchronized(delivered) { delivered.add(id to category) }
+            if (id == "2") fastDelivered.countDown()
+        }
+        assertEquals(listOf("2" to "随笔", "1" to "随笔"), delivered)
+    }
+
     @Test
     fun failedConversationRefreshDoesNotRepeatPrivateMessageSubmission() = runBlocking {
         val methods = mutableListOf<String>()
@@ -200,7 +271,7 @@ class SpaceRepositoryTest {
             <div id="pcd"><div class="hm"><a href="home.php?mod=space&uid=1">作者</a></div></div>
             <div class="vw">
               <div class="h"><h1 class="ph">测试日志</h1><p class="xg2">2026-12-18 01:00 | 已有 5 次阅读</p></div>
-              <div id="blog_article" class="d">正文</div>
+              <div id="blog_article" class="d">正文<img src="data:image/png;base64,${"A".repeat(20000)}">后文</div>
               <div id="click_div">
                 <div class="atd">
                   <a id="click_4" href="home.php?mod=spacecp&ac=click&op=add&clickid=4&idtype=blogid&id=88"><em>3</em>鲜花</a>
@@ -226,7 +297,12 @@ class SpaceRepositoryTest {
             setCookieRecorder = { _, _ -> }
         )
 
-        val (detail, snapshot) = repository.getBlogDetailWithReactions("https://bbs.yamibo.com/blog-1-88.html")
+        var firstText: String? = null
+        val (detail, snapshot) = repository.getBlogDetailWithReactions("https://bbs.yamibo.com/blog-1-88.html") {
+            firstText = (it.blocks.first() as BlogContentBlock.Text).value
+        }
+        assertEquals("正文", firstText)
+        assertEquals("正文后文", (detail.blocks.first() as BlogContentBlock.Text).value)
         assertEquals(1, requests)
         assertEquals("测试日志", detail.title)
         assertEquals(3, snapshot?.options?.single()?.count)

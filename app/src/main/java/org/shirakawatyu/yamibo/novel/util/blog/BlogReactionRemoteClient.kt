@@ -6,6 +6,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import org.jsoup.Jsoup
 import org.jsoup.parser.Parser
+import org.shirakawatyu.yamibo.novel.global.GlobalData
 import org.shirakawatyu.yamibo.novel.global.YamiboRetrofit
 import org.shirakawatyu.yamibo.novel.util.ForumRedirectCookieUtil
 import org.shirakawatyu.yamibo.novel.util.YamiboSession
@@ -29,7 +30,10 @@ internal data class BlogReactionSnapshot(
     val options: List<BlogReactionOption>,
     val totalCount: Int,
     val reactors: List<BlogReactor> = emptyList()
-)
+) {
+    fun hasReacted(uid: String): Boolean =
+        uid.isNotBlank() && uid != "0" && reactors.any { it.uid == uid }
+}
 
 internal data class BlogReactionUpdate(
     val snapshot: BlogReactionSnapshot,
@@ -75,6 +79,9 @@ internal object BlogReactionRemoteClient {
             ?: throw IOException("无效的表态类型")
         val blogUrl = desktopBlogUrl(ownerUid, blogId)
         val before = fetchSnapshot(ownerUid, blogId)
+        if (before.hasReacted(GlobalData.currentUid)) {
+            return BlogReactionUpdate(before, "你已表态")
+        }
         val option = before.options.firstOrNull { it.clickId == normalizedClickId }
             ?: throw IOException("该表态选项已失效，请刷新后重试")
         val cookie = YamiboSession.cookieFor(FORUM_ROOT)

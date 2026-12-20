@@ -1,14 +1,18 @@
 package org.shirakawatyu.yamibo.novel.repository
 
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -137,6 +141,10 @@ class SpaceRepository(
         YamiboSession.storeSetCookies(url, headers, flush = true)
     }
 ) {
+    // 部分长日志返回页头后，正文还会停顿数十秒。只放宽日志详情的读取时限。
+    private val blogDetailClient by lazy {
+        rawHttpClientProvider().newBuilder().readTimeout(60, TimeUnit.SECONDS).build()
+    }
     private val blogCategoryCache = ConcurrentHashMap<String, String>()
     private val userThreadTimeCache = ConcurrentHashMap<String, String>()
 
@@ -450,9 +458,30 @@ class SpaceRepository(
     suspend fun getBlogDetail(url: String): BlogDetail =
         getBlogDetailWithReactions(url).first
 
-    internal suspend fun getBlogDetailWithReactions(url: String): Pair<BlogDetail, BlogReactionSnapshot?> {
+    internal suspend fun getBlogDetailWithReactions(
+        url: String,
+        onPreview: ((BlogDetail) -> Unit)? = null
+    ): Pair<BlogDetail, BlogReactionSnapshot?> {
         val desktopUrl = desktopUrl(url)
-        val html = executeDesktopGet(desktopUrl, url)
+        val html = readBlogPage(url) { response ->
+            // 内嵌图片可能占据数 MB。预读不消耗原响应，完整页面仍沿用同一次请求。
+            if (onPreview != null) {
+                val limit = 16 * 1024L
+                val head = response.peekBody(limit)
+                if (head.contentLength() == limit) {
+                    val prefix = head.string().trimEnd('\uFFFD')
+                    if ("blog_article" in prefix && !prefix.contains("</html>", ignoreCase = true)) {
+                        val preview = try {
+                            SpaceDesktopParser.parseBlogDetail(prefix, desktopUrl)
+                        } catch (_: IllegalStateException) {
+                            null // 正文起点尚未读全，等待完整响应。
+                        }
+                        if (preview != null && preview.blocks.isNotEmpty()) onPreview(preview)
+                    }
+                }
+            }
+            response.body?.string().orEmpty()
+        }
         if (!html.contains("blog_article") && SpaceMobileParser.isLoginRequired(html)) {
             throw IllegalStateException("请先登录后再查看日志")
         }
@@ -571,35 +600,36 @@ class SpaceRepository(
      * 在列表先显示后于后台调用；限制并发并缓存空结果，避免刷新或切页重复打论坛。
      */
     suspend fun getMissingBlogCategories(
-        items: List<SpaceListItem.Blog>
-    ): Map<String, String> = coroutineScope {
+        items: List<SpaceListItem.Blog>,
+        onCategory: suspend (String, String) -> Unit
+    ) = coroutineScope {
         val candidates = items
             .filter { it.category.isBlank() && it.blogId.isNotBlank() && it.url.isNotBlank() }
             .distinctBy { it.blogId }
         val semaphore = Semaphore(3)
-        candidates.map { blog ->
-            async {
+        candidates.forEach { blog ->
+            launch(Dispatchers.IO) {
                 val cached = blogCategoryCache[blog.blogId]
-                if (cached != null) {
-                    blog.blogId to cached
-                } else {
-                    val category = semaphore.withPermit {
-                        try {
-                            getBlogDetail(blog.url).category
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            AppErrorLog.record(
-                                "好友日志分类补全失败 blogId=${blog.blogId}：${e.message}"
-                            )
-                            ""
+                val category = cached ?: semaphore.withPermit {
+                    try {
+                        readBlogPage(blog.url) { response ->
+                            val header = response.peekBody(16 * 1024L).string()
+                            SpaceDesktopParser.parseBlogCategory(header)
+                                ?: SpaceDesktopParser.parseBlogCategory(response.body?.string().orEmpty())
+                                ?: throw IllegalStateException("日志内容为空")
                         }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        AppErrorLog.record(
+                            "好友日志分类补全失败 blogId=${blog.blogId}：${e.message}"
+                        )
+                        return@launch
                     }
-                    blogCategoryCache.putIfAbsent(blog.blogId, category)
-                    blog.blogId to category
-                }
+                }.also { blogCategoryCache.putIfAbsent(blog.blogId, it) }
+                if (category.isNotBlank()) onCategory(blog.blogId, category)
             }
-        }.awaitAll().toMap()
+        }
     }
 
     suspend fun submitBlogComment(
@@ -652,7 +682,24 @@ class SpaceRepository(
         return getBlogDetail(pageUrl)
     }
 
-    private fun executeDesktopGet(url: String, referer: String): String {
+    private suspend fun readBlogPage(url: String, read: (okhttp3.Response) -> String): String =
+        suspendCancellableCoroutine { continuation ->
+            continuation.resumeWith(runCatching {
+                executeDesktopGet(
+                    desktopUrl(url), url, blogDetailClient,
+                    onCall = { call -> continuation.invokeOnCancellation { call.cancel() } },
+                    read = read
+                )
+            })
+        }
+
+    private fun executeDesktopGet(
+        url: String,
+        referer: String,
+        client: OkHttpClient = rawHttpClientProvider(),
+        onCall: (Call) -> Unit = {},
+        read: (okhttp3.Response) -> String = { it.body?.string().orEmpty() }
+    ): String {
         val cookie = desktopCookieProvider(url)
         val request = Request.Builder()
             .url(url)
@@ -663,7 +710,7 @@ class SpaceRepository(
             .header("Pragma", "no-cache")
             .get()
             .build()
-        return rawHttpClientProvider().newCall(request).execute().use { response ->
+        return client.newCall(request).also(onCall).execute().use { response ->
             if (!response.isSuccessful) {
                 throw IllegalStateException("电脑版空间页面请求失败：HTTP ${response.code}")
             }
@@ -671,7 +718,7 @@ class SpaceRepository(
                 response.request.url.toString(),
                 response.headers("Set-Cookie")
             )
-            response.body?.string().orEmpty()
+            read(response)
         }
     }
 

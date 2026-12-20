@@ -11,6 +11,27 @@ import org.shirakawatyu.yamibo.novel.util.blog.BlogReactionRemoteClient
 
 class SpaceDesktopBlogAndPrivacyTest {
     @Test
+    fun embeddedImageDoesNotHideAlternativePhotoOrSmileySources() {
+        val data = "data:image/png;base64," + "A".repeat(96 * 1024)
+        val html = """
+            <div id="blog_article"><p>开头<img src="$data">正文</p>
+              <img src="$data" zoomfile="/data/attachment/album/one.jpg">
+              <p>结尾<img src="$data" data-src="/static/image/smiley/yami/5.gif" alt="笑"></p>
+              <blockquote><img src="$data" file="/static/image/smiley/yami/6.gif" alt="赞"></blockquote>
+            </div>
+        """.trimIndent()
+        val blocks = SpaceDesktopParser.parseBlogDetail(html, "https://bbs.yamibo.com/blog-55-10.html").blocks
+        assertEquals(4, blocks.size)
+        assertEquals(BlogContentBlock.Text("开头正文"), blocks[0])
+        assertEquals(BlogContentBlock.Image("https://bbs.yamibo.com/data/attachment/album/one.jpg"), blocks[1])
+        val text = blocks[2] as BlogContentBlock.Text
+        assertEquals("结尾笑", text.value)
+        assertEquals("https://bbs.yamibo.com/static/image/smiley/yami/5.gif", text.inlineImages.single().url)
+        val quote = blocks[3] as BlogContentBlock.Quote
+        assertEquals("https://bbs.yamibo.com/static/image/smiley/yami/6.gif", quote.inlineImages.single().url)
+    }
+
+    @Test
     fun blogAuthorUsesOwnerTextInsteadOfAvatarLinkOrSignedInAccount() {
         val html = """
             <header><a href="space-uid-12.html">signed-in-reader</a></header>

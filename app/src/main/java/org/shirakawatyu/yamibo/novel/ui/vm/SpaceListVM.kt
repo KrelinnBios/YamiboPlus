@@ -397,24 +397,21 @@ class SpaceListVM(
         if (blogs.isEmpty()) return
 
         blogCategoryJobs[request]?.cancel()
-        blogCategoryJobs[request] = viewModelScope.launch {
-            val categories = withContext(Dispatchers.IO) {
-                repository.getMissingBlogCategories(blogs)
-            }
-            if (categories.values.none(String::isNotBlank)) return@launch
-            val current = states[request] ?: return@launch
-            states[request] = current.copy(
-                items = current.items.map { item ->
-                    if (item is SpaceListItem.Blog && item.category.isBlank()) {
-                        categories[item.blogId]
-                            ?.takeIf(String::isNotBlank)
-                            ?.let { item.copy(category = it) }
-                            ?: item
-                    } else {
-                        item
-                    }
+        blogCategoryJobs[request] = viewModelScope.launch(Dispatchers.IO) {
+            repository.getMissingBlogCategories(blogs) { blogId, category ->
+                withContext(Dispatchers.Main.immediate) {
+                    val current = states[request] ?: return@withContext
+                    states[request] = current.copy(
+                        items = current.items.map { item ->
+                            if (item is SpaceListItem.Blog && item.blogId == blogId && item.category.isBlank()) {
+                                item.copy(category = category)
+                            } else {
+                                item
+                            }
+                        }
+                    )
                 }
-            )
+            }
         }
     }
 

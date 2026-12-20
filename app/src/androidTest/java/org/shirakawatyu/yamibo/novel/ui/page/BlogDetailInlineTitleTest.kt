@@ -25,6 +25,7 @@ class BlogDetailInlineTitleTest {
     @Test
     fun categoryOnlyTakesWidthOnFirstLine() {
         show("随笔")
+        assertFullLabel("随笔")
         val layout = titleLayout()
         val badge = checkNotNull(layout.placeholderRects.single())
         assertTrue(badge.center.y in layout.getLineTop(0)..layout.getLineBottom(0))
@@ -36,15 +37,25 @@ class BlogDetailInlineTitleTest {
     }
 
     @Test
-    fun bothBadgesFitOnFirstLineEvenWithLargeFont() {
-        show("这是一个非常长的分类名", "仅好友可见", 1.65f)
+    fun longCategoryAndVisibilityStayCompleteWithLargeFont() {
+        val category = "这是一个非常长的分类名需要换行才能完整显示"
+        show(category, "仅好友可见", 1.65f)
+        assertFullLabel(category)
+        assertFullLabel("仅好友可见")
         val layout = titleLayout()
         val badges = layout.placeholderRects.map { checkNotNull(it) }
         assertEquals(2, badges.size)
-        assertTrue(badges.all { it.center.y in layout.getLineTop(0)..layout.getLineBottom(0) })
-        assertEquals(0, layout.getLineForOffset(layout.layoutInput.text.text.indexOf(title)))
-        assertTrue(layout.lineCount > 1)
-        assertEquals(0f, layout.getLineLeft(1), 0.5f)
+        assertTrue(badges.toString(), badges.last().top >= badges.first().bottom)
+        assertEquals(0f, layout.getLineLeft(layout.lineCount - 1), 0.5f)
+    }
+
+    private fun assertFullLabel(label: String) {
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(label, useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        assertTrue(!layout.hasVisualOverflow)
+        assertTrue(!layout.isLineEllipsized(layout.lineCount - 1))
     }
 
     @Test

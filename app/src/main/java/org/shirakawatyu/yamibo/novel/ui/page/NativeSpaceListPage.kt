@@ -1690,7 +1690,7 @@ private fun BlogActionMenu(
                 .padding(horizontal = 24.dp)
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 if (target.title.isNotBlank()) {

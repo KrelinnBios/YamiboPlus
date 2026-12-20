@@ -5,9 +5,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -17,11 +23,36 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.shirakawatyu.yamibo.novel.util.blog.BlogReactionOption
+import org.shirakawatyu.yamibo.novel.util.blog.BlogReactionSnapshot
 import org.shirakawatyu.yamibo.novel.util.blog.BlogReactor
 
 class BlogReactorListTest {
     @get:Rule val compose = createComposeRule()
     private var opened: String? = null
+
+    @Test
+    fun existingReactionDisablesEveryOptionOnlyForThatViewer() {
+        val viewer = mutableStateOf("42")
+        val labels = listOf("路过", "雷人", "握手", "鲜花", "鸡蛋")
+        val snapshot = BlogReactionSnapshot(
+            options = labels.mapIndexed { i, label ->
+                BlogReactionOption((i + 1).toString(), label, if (i == 3) 1 else 0, "")
+            },
+            totalCount = 1,
+            reactors = listOf(BlogReactor("42", "测试用户", null, "鲜花"))
+        )
+        compose.setContent {
+            MaterialTheme {
+                BlogReactionPanel(snapshot, false, null, "7", viewer.value, {}, {})
+            }
+        }
+        compose.onNodeWithText("你已表态").assertIsDisplayed()
+        val button = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
+        labels.forEach { compose.onNode(hasText(it) and button).assertIsNotEnabled() }
+        compose.runOnIdle { viewer.value = "43" }
+        labels.forEach { compose.onNode(hasText(it) and button).assertIsEnabled() }
+    }
 
     @Test
     fun threeRowsExpandAndCollapseWithoutLosingProfileLinks() {

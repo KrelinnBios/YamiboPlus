@@ -112,6 +112,7 @@ fun NativeBlogDetailPage(
         factory = BlogDetailVM.Factory(url)
     )
     val detail by vm.detail
+    val displayed = detail ?: vm.preview.value
     val isLoading by vm.isLoading
     val error by vm.error
     val reactions by vm.reactionSnapshot
@@ -166,7 +167,7 @@ fun NativeBlogDetailPage(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, localizedUiText("返回"), tint = colors.topBarContent)
                 }
                 Text(
-                    text = detail?.title ?: localizedUiText("日志"),
+                    text = displayed?.title ?: localizedUiText("日志"),
                     color = colors.topBarContent,
                     fontSize = 17.sp,
                     maxLines = 1,
@@ -210,14 +211,14 @@ fun NativeBlogDetailPage(
         }
 
         when {
-            isLoading && detail == null -> {
+            isLoading && displayed == null -> {
                 Column(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) { CircularProgressIndicator() }
             }
-            detail == null -> {
+            displayed == null -> {
                 YamiboLoadError(
                     title = "日志无法打开",
                     message = error?.takeIf { it.contains("登录") } ?: "日志内容加载失败，请稍后重试",
@@ -226,7 +227,7 @@ fun NativeBlogDetailPage(
                 )
             }
             else -> {
-                val current = detail ?: return@Column
+                val current = displayed
                 if (error != null && !isLoading) {
                     TextButton(onClick = vm::load, modifier = Modifier.fillMaxWidth()) {
                         Text(if (error?.contains("登录") == true) "请先登录后再查看日志" else "日志刷新失败，点击重试")
@@ -251,12 +252,24 @@ fun NativeBlogDetailPage(
                     items(current.blocks) { block ->
                         BlogContentBlockView(block)
                     }
+                    if (detail == null) {
+                        item {
+                            Text(
+                                localizedUiText("正在加载剩余内容…"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                        return@LazyColumn
+                    }
                     item {
                         BlogReactionPanel(
                             snapshot = reactions,
                             busy = reactionBusy,
                             message = reactionMessage,
-                            disabled = current.ownerUid == GlobalData.currentUid,
+                            ownerUid = current.ownerUid,
+                            viewerUid = GlobalData.currentUid,
                             onReact = vm::react,
                             onOpenProfile = { targetUid ->
                                 navController.navigate("NativeUserProfilePage/${Uri.encode(targetUid)}")
@@ -391,24 +404,26 @@ internal fun BlogDetailInlineTitle(
         val inline = linkedMapOf<String, InlineTextContent>()
         fun badge(id: String, label: String, locked: Boolean) {
             if (label.isBlank()) return
-            val labelWidth = with(density) {
-                measurer.measure(AnnotatedString(label), style = labelStyle, maxLines = 1, softWrap = false)
-                    .size.width.toDp()
+            val padding = 7.dp
+            val extraWidth = with(density) {
+                2 * padding.roundToPx() + if (locked) 12.sp.roundToPx() + 3.sp.roundToPx() else 0
             }
-            val iconSpace = if (locked) with(density) { 15.sp.toDp() } else 0.dp
-            val badgeWidth = (labelWidth + 14.dp + iconSpace).coerceAtMost(maxWidth * 0.30f)
+            val labelSize = measurer.measure(
+                AnnotatedString(label), style = labelStyle,
+                constraints = Constraints(maxWidth = (constraints.maxWidth - extraWidth).coerceAtLeast(0))
+            ).size
             val background = if (locked) scheme.tertiaryContainer else scheme.primaryContainer
             val foreground = if (locked) scheme.onTertiaryContainer else scheme.onPrimaryContainer
             inline[id] = InlineTextContent(
                 placeholder = Placeholder(
-                    width = with(density) { badgeWidth.toSp() },
-                    height = 22.sp,
-                    placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter
+                    width = with(density) { (labelSize.width + extraWidth).toSp() },
+                    height = with(density) { (labelSize.height + 6.sp.roundToPx()).toSp() },
+                    placeholderVerticalAlign = PlaceholderVerticalAlign.Center
                 )
             ) {
                 Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(6.dp), color = background) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 7.dp),
+                        modifier = Modifier.padding(horizontal = padding),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
@@ -424,9 +439,7 @@ internal fun BlogDetailInlineTitle(
                         Text(
                             text = label,
                             color = foreground,
-                            style = labelStyle,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            style = labelStyle
                         )
                     }
                 }
@@ -445,7 +458,11 @@ internal fun BlogDetailInlineTitle(
             }
             append(title)
         }
-        Text(annotated, inlineContent = inline, color = titleColor, style = titleStyle)
+        // 多行标签需要由占位符撑开所在行，避免固定行高压住相邻标签。
+        Text(
+            annotated, inlineContent = inline, color = titleColor,
+            style = titleStyle.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified)
+        )
     }
 }
 
@@ -531,16 +548,20 @@ private fun BlogContentBlockView(block: BlogContentBlock) {
 }
 
 @Composable
-private fun BlogReactionPanel(
+internal fun BlogReactionPanel(
     snapshot: BlogReactionSnapshot?,
     busy: Boolean,
     message: String?,
-    disabled: Boolean,
+    ownerUid: String,
+    viewerUid: String,
     onReact: (String) -> Unit,
     onOpenProfile: (String) -> Unit
 ) {
     AccountListCard {
-        Column(Modifier.padding(12.dp)) {
+        val reactors = snapshot?.reactors.orEmpty()
+        val ownBlog = ownerUid == viewerUid
+        val hasReacted = snapshot?.hasReacted(viewerUid) == true
+        Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = if (reactors.isEmpty()) 12.dp else 0.dp)) {
             if (snapshot == null) {
                 Text(
                     localizedUiText(if (busy) "正在提交表态…" else "正在加载票数…"),
@@ -585,7 +606,7 @@ private fun BlogReactionPanel(
                                 }
                             }
                             TextButton(
-                                enabled = !disabled && !busy,
+                                enabled = !ownBlog && !hasReacted && !busy,
                                 onClick = { onReact(option.clickId) }
                             ) {
                                 Text(
@@ -613,8 +634,8 @@ private fun BlogReactionPanel(
                     modifier = Modifier.fillMaxWidth(),
                     textAlign = TextAlign.Center
                 )
-                disabled -> Text(
-                    localizedUiText("自己的日志仅可查看表态"),
+                ownBlog || hasReacted -> Text(
+                    localizedUiText(if (ownBlog) "自己的日志仅可查看表态" else "你已表态"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp,
                     modifier = Modifier.fillMaxWidth(),
@@ -628,7 +649,6 @@ private fun BlogReactionPanel(
                     textAlign = TextAlign.Center
                 )
             }
-            val reactors = snapshot?.reactors.orEmpty()
             if (reactors.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -676,7 +696,7 @@ internal fun BlogReactorList(reactors: List<BlogReactor>, onOpenProfile: (String
             }.single().measure(loose)
         } else null
         val rowsHeight = rows.sumOf { it.first } + gap * (rows.size - 1).coerceAtLeast(0)
-        val height = constraints.constrainHeight(rowsHeight + (toggle?.height ?: 0))
+        val height = constraints.constrainHeight(rowsHeight + (toggle?.height ?: 12.dp.roundToPx()))
         layout(constraints.maxWidth, height) {
             var y = 0
             for ((height, badges) in rows) {
