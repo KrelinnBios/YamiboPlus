@@ -10,6 +10,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import org.shirakawatyu.yamibo.novel.util.forum.PollDraft
 import org.shirakawatyu.yamibo.novel.util.forum.MAX_POLL_OPTIONS
@@ -218,14 +220,13 @@ internal fun NativeEditorPage(url: String, nav: NavController, vm: NativeEditorV
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    TextField(
-                        value = data.body,
-                        onValueChange = { vm.change(data.copy(body = it)) },
+                    NativeEditorBodyField(
+                        text = data.body,
+                        onTextChange = { vm.change(data.copy(body = it)) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .onFocusChanged { bodyFocused = it.isFocused },
                         enabled = enabled,
-                        minLines = 9,
                         textStyle = bodyTextStyle,
                         placeholder = {
                             Text(
@@ -397,6 +398,42 @@ internal fun NativeEditorPage(url: String, nav: NavController, vm: NativeEditorV
             }
         }
     }
+}
+
+/** Keep the text field bounded so IME insets bring its caret, not an entire long post, into view. */
+@Composable
+internal fun NativeEditorBodyField(
+    text: String,
+    onTextChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    textStyle: TextStyle,
+    placeholder: @Composable () -> Unit,
+    colors: TextFieldColors
+) {
+    var editingValue by remember { mutableStateOf(TextFieldValue(text)) }
+    // A loaded draft or attachment can replace the text outside the IME. Keep the cursor
+    // when possible, but do not carry a composing region into that replacement.
+    val value = if (editingValue.text == text) editingValue
+        else editingValue.copy(text = text, composition = null)
+
+    SideEffect {
+        if (editingValue.text != text) editingValue = value
+    }
+    TextField(
+        value = value,
+        onValueChange = { next ->
+            editingValue = next
+            if (next.text != text) onTextChange(next.text)
+        },
+        modifier = modifier,
+        enabled = enabled,
+        minLines = 9,
+        maxLines = 16,
+        textStyle = textStyle,
+        placeholder = placeholder,
+        colors = colors
+    )
 }
 
 @Composable
