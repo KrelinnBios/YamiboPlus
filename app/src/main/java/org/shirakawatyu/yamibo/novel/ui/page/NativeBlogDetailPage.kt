@@ -8,8 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -54,6 +52,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainHeight
+import org.shirakawatyu.yamibo.novel.util.blog.BlogReactor
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -354,58 +367,95 @@ fun NativeBlogDetailPage(
 }
 
 @Composable
+internal fun BlogDetailInlineTitle(
+    title: String,
+    category: String,
+    visibility: String,
+    modifier: Modifier = Modifier
+) {
+    val titleColor = MaterialTheme.colorScheme.onBackground
+    val titleStyle = MaterialTheme.typography.bodyLarge.copy(
+        fontSize = 21.sp,
+        fontWeight = FontWeight.Bold
+    )
+    if (category.isBlank() && visibility.isBlank()) {
+        Text(title, modifier.fillMaxWidth(), color = titleColor, style = titleStyle)
+        return
+    }
+
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val scheme = MaterialTheme.colorScheme
+        val density = LocalDensity.current
+        val measurer = rememberTextMeasurer()
+        val labelStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp, lineHeight = 16.sp)
+        val inline = linkedMapOf<String, InlineTextContent>()
+        fun badge(id: String, label: String, locked: Boolean) {
+            if (label.isBlank()) return
+            val labelWidth = with(density) {
+                measurer.measure(AnnotatedString(label), style = labelStyle, maxLines = 1, softWrap = false)
+                    .size.width.toDp()
+            }
+            val iconSpace = if (locked) with(density) { 15.sp.toDp() } else 0.dp
+            val badgeWidth = (labelWidth + 14.dp + iconSpace).coerceAtMost(maxWidth * 0.30f)
+            val background = if (locked) scheme.tertiaryContainer else scheme.primaryContainer
+            val foreground = if (locked) scheme.onTertiaryContainer else scheme.onPrimaryContainer
+            inline[id] = InlineTextContent(
+                placeholder = Placeholder(
+                    width = with(density) { badgeWidth.toSp() },
+                    height = 22.sp,
+                    placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter
+                )
+            ) {
+                Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(6.dp), color = background) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        if (locked) {
+                            Icon(
+                                Icons.Filled.Lock,
+                                contentDescription = null,
+                                tint = foreground,
+                                modifier = Modifier.size(with(density) { 12.sp.toDp() })
+                            )
+                            Spacer(Modifier.width(with(density) { 3.sp.toDp() }))
+                        }
+                        Text(
+                            text = label,
+                            color = foreground,
+                            style = labelStyle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+        badge("visibility", visibility, locked = true)
+        badge("category", category, locked = false)
+        val annotated = buildAnnotatedString {
+            if (visibility.isNotBlank()) {
+                appendInlineContent("visibility", "［" + visibility + "］")
+                append(" ")
+            }
+            if (category.isNotBlank()) {
+                appendInlineContent("category", "［" + category + "］")
+                append(" ")
+            }
+            append(title)
+        }
+        Text(annotated, inlineContent = inline, color = titleColor, style = titleStyle)
+    }
+}
+
+@Composable
 private fun BlogDetailHeader(
     detail: org.shirakawatyu.yamibo.novel.bean.space.BlogDetail,
     onOpenAuthor: () -> Unit
 ) {
     Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (detail.visibilityText.isNotBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.tertiaryContainer
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Filled.Lock,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Spacer(Modifier.width(3.dp))
-                        Text(
-                            detail.visibilityText,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer,
-                            fontSize = 12.sp
-                        )
-                    }
-                }
-                Spacer(Modifier.size(8.dp))
-            }
-            if (detail.category.isNotBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer
-                ) {
-                    Text(
-                        detail.category,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                    )
-                }
-                Spacer(Modifier.size(8.dp))
-            }
-            Text(
-                detail.title,
-                color = MaterialTheme.colorScheme.onBackground,
-                fontSize = 21.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
+        BlogDetailInlineTitle(detail.title, detail.category, detail.visibilityText)
         Spacer(Modifier.height(10.dp))
         Row(
             modifier = Modifier
@@ -480,7 +530,6 @@ private fun BlogContentBlockView(block: BlogContentBlock) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BlogReactionPanel(
     snapshot: BlogReactionSnapshot?,
@@ -584,62 +633,112 @@ private fun BlogReactionPanel(
                 Spacer(Modifier.height(10.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Spacer(Modifier.height(10.dp))
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    reactors.forEach { reactor ->
-                        val canOpenProfile = reactor.uid.isNotBlank()
-                        Surface(
-                            modifier = Modifier.let { base ->
-                                if (canOpenProfile) {
-                                    base.clickable { onOpenProfile(reactor.uid) }
-                                } else base
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                val badgeTextStyle = TextStyle(
-                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
-                                    lineHeightStyle = LineHeightStyle(
-                                        alignment = LineHeightStyle.Alignment.Center,
-                                        trim = LineHeightStyle.Trim.Both
-                                    )
-                                )
-                                Text(
-                                    text = reactor.name,
-                                    color = if (canOpenProfile) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                    fontSize = 14.sp,
-                                    lineHeight = 16.sp,
-                                    maxLines = 1,
-                                    fontWeight = FontWeight.Medium,
-                                    style = badgeTextStyle
-                                )
-                                if (reactor.reaction.isNotBlank()) {
-                                    Text(
-                                        text = localizedUiText(reactor.reaction),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontSize = 12.sp,
-                                        lineHeight = 14.sp,
-                                        maxLines = 1,
-                                        style = badgeTextStyle
-                                    )
-                                }
-                            }
-                        }
-                    }
+                BlogReactorList(reactors, onOpenProfile)
+            }
+        }
+    }
+}
+
+private const val BLOG_REACTOR_PREVIEW_ROWS = 3
+private object BlogReactorToggleSlot
+
+@Composable
+internal fun BlogReactorList(reactors: List<BlogReactor>, onOpenProfile: (String) -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    SubcomposeLayout(Modifier.fillMaxWidth()) { constraints ->
+        val gap = 8.dp.roundToPx()
+        val loose = Constraints(maxWidth = constraints.maxWidth)
+        val rows = mutableListOf<Pair<Int, List<Placeable>>>()
+        var row = mutableListOf<Placeable>()
+        var rowWidth = 0
+        var rowHeight = 0
+        for ((index, reactor) in reactors.withIndex()) {
+            val badge = subcompose(index) { BlogReactorBadge(reactor, onOpenProfile) }
+                .single().measure(loose)
+            if (row.isNotEmpty() && rowWidth + gap + badge.width > loose.maxWidth) {
+                rows.add(rowHeight to row)
+                row = mutableListOf()
+                rowWidth = 0
+                rowHeight = 0
+                if (!expanded && rows.size == BLOG_REACTOR_PREVIEW_ROWS) break
+            }
+            rowWidth += (if (row.isEmpty()) 0 else gap) + badge.width
+            rowHeight = maxOf(rowHeight, badge.height)
+            row.add(badge)
+        }
+        if (row.isNotEmpty()) rows.add(rowHeight to row)
+        val collapsedHasMore = rows.sumOf { it.second.size } < reactors.size
+        val toggle = if (collapsedHasMore || (expanded && rows.size > BLOG_REACTOR_PREVIEW_ROWS)) {
+            subcompose(BlogReactorToggleSlot) {
+                TextButton(onClick = { expanded = !expanded }) {
+                    Text(localizedUiText(if (expanded) "收起" else "查看全部"))
                 }
+            }.single().measure(loose)
+        } else null
+        val rowsHeight = rows.sumOf { it.first } + gap * (rows.size - 1).coerceAtLeast(0)
+        val height = constraints.constrainHeight(rowsHeight + (toggle?.height ?: 0))
+        layout(constraints.maxWidth, height) {
+            var y = 0
+            for ((height, badges) in rows) {
+                var x = 0
+                for (badge in badges) {
+                    badge.placeRelative(x, y + (height - badge.height) / 2)
+                    x += badge.width + gap
+                }
+                y += height + gap
+            }
+            toggle?.placeRelative((constraints.maxWidth - toggle.width) / 2, rowsHeight)
+        }
+    }
+}
+
+@Composable
+private fun BlogReactorBadge(reactor: BlogReactor, onOpenProfile: (String) -> Unit) {
+    val canOpenProfile = reactor.uid.isNotBlank()
+    Surface(
+        modifier = Modifier.let { base ->
+            if (canOpenProfile) {
+                base.clickable { onOpenProfile(reactor.uid) }
+            } else base
+        },
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            val badgeTextStyle = TextStyle(
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                lineHeightStyle = LineHeightStyle(
+                    alignment = LineHeightStyle.Alignment.Center,
+                    trim = LineHeightStyle.Trim.Both
+                )
+            )
+            Text(
+                text = reactor.name,
+                color = if (canOpenProfile) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                fontSize = 14.sp,
+                lineHeight = 16.sp,
+                maxLines = 1,
+                fontWeight = FontWeight.Medium,
+                style = badgeTextStyle
+            )
+            if (reactor.reaction.isNotBlank()) {
+                Text(
+                    text = localizedUiText(reactor.reaction),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    lineHeight = 14.sp,
+                    maxLines = 1,
+                    style = badgeTextStyle
+                )
             }
         }
     }
