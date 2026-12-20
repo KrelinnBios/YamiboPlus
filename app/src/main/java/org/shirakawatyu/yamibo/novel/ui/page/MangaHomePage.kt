@@ -282,7 +282,7 @@ fun MangaHomePage(
                                     if (state.query.isEmpty()) {
                                         Text(
                                             text = localizedUiText("搜索当前版区漫画"),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp)

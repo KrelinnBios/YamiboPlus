@@ -142,7 +142,7 @@ fun ForumBlocklistDialog(
                                 Text(
                                     "搜索标题、用户名或 ID",
                                     fontSize = 13.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
                                 )
                             },
                             trailingIcon = {

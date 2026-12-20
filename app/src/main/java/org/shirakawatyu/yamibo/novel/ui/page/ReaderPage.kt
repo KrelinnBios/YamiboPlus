@@ -1227,7 +1227,7 @@ fun ChapterDrawerContent(
                                         Text(
                                             "搜索序号 / 章节号",
                                             style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
                                         )
                                     }
                                     innerTextField()

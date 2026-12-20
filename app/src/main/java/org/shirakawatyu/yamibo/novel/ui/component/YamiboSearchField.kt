@@ -118,7 +118,7 @@ internal fun YamiboSearchField(
                         if (value.isEmpty()) {
                             Text(
                                 placeholder,
-                                color = colors.onSurfaceVariant,
+                                color = colors.onSurfaceVariant.copy(alpha = 0.72f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 style = textStyle
