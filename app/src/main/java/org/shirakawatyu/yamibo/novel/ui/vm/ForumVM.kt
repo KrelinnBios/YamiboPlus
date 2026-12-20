@@ -316,15 +316,17 @@ class ForumVM(
             _uiState.update { it.copy(sortBy = ForumSort.LAST_REPLY, page = 1) }
         }
         val targetPage = if (current.error != null && current.threads.isEmpty()) current.page else 1
-        refreshPage(targetPage)
+        refreshPage(targetPage, forceRefresh = true)
     }
 
-    private fun refreshPage(page: Int, showLoading: Boolean = true) {
+    fun refreshAfterEditor() = refreshPage(_uiState.value.page, forceRefresh = true)
+
+    private fun refreshPage(page: Int, showLoading: Boolean = true, forceRefresh: Boolean = false) {
         val state = _uiState.value
         val selectedForum = state.selectedForum
         val target = LoadTarget(selectedForum?.id, page, state.sortBy, state.filterType)
         // 同目标已在加载中则直接复用在途请求，避免网络波动时取消重发并叠加请求量。
-        if (listJob?.isActive == true && inFlightTarget == target) return
+        if (!forceRefresh && listJob?.isActive == true && inFlightTarget == target) return
         inFlightTarget = target
         val version = ++requestVersion
         val cachedHome = if (selectedForum == null && state.categories.isEmpty()) {
@@ -364,7 +366,8 @@ class ForumVM(
                             orderBy = query.orderBy,
                             filter = query.filter,
                             typeId = query.typeId,
-                            digest = query.digest
+                            digest = query.digest,
+                            forceRefresh = forceRefresh
                         )
                     }
                 }
@@ -835,7 +838,7 @@ class ForumThreadVM(
             runCatching {
                 repository.getPosts(
                     threadId = threadId,
-                    page = 1,
+                    page = current.page,
                     authorId = authorId,
                     reverseOrder = current.reverseOrder,
                     forceRefresh = true
@@ -872,12 +875,12 @@ class ForumThreadVM(
     fun toggleOriginalPosterOnly() {
         val state = _uiState.value
         if (state.thread?.author?.id.isNullOrBlank()) return
-        _uiState.update { it.copy(onlyOriginalPoster = !it.onlyOriginalPoster) }
+        _uiState.update { it.copy(onlyOriginalPoster = !it.onlyOriginalPoster, page = 1) }
         refresh()
     }
 
     fun toggleReverseOrder() {
-        _uiState.update { it.copy(reverseOrder = !it.reverseOrder) }
+        _uiState.update { it.copy(reverseOrder = !it.reverseOrder, page = 1) }
         refresh()
     }
 
@@ -904,7 +907,7 @@ class ForumThreadVM(
     private fun loadPage(targetPage: Int, force: Boolean) {
         val state = _uiState.value
         val page = targetPage.coerceIn(1, state.totalPages.coerceAtLeast(1))
-        if (state.isLoading || (!force && page == state.page && state.posts.isNotEmpty())) return
+        if (!force && (state.isLoading || (page == state.page && state.posts.isNotEmpty()))) return
         retryRead = { loadPage(page, force) }
         val version = ++requestVersion
         _uiState.update {

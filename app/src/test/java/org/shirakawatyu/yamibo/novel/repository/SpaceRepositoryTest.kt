@@ -162,6 +162,38 @@ class SpaceRepositoryTest {
     }
 
     @Test
+    fun refreshedBlogListAndDetailReadNewContentInsteadOfCachedContent() = runBlocking {
+        var edited = false
+        val headers = mutableListOf<String?>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            headers += req.header("Cache-Control")
+            val title = if (edited && req.header("Cache-Control") == "no-cache") "Edited entry" else "Original entry"
+            val html = if (req.url.queryParameter("id") == "88" || req.url.encodedPath.startsWith("/blog-")) {
+                """<div class="vw"><div class="h"><h1 class="ph">$title</h1></div><div id="blog_article">$title</div></div>"""
+            } else {
+                """<div class="xld"><dl class="bbda"><dt><a href="blog-1-88.html">$title</a></dt><dd id="blog_article_88">Excerpt</dd></dl></div>"""
+            }
+            Response.Builder().request(req).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body(html.toResponseBody()).build()
+        }.build()
+        val api = Retrofit.Builder().baseUrl("https://bbs.yamibo.com/").client(client).build().create(SpaceApi::class.java)
+        val repository = SpaceRepository(
+            api = api, listCache = SpaceListPageCache(), accountKeyProvider = { "edit-fixture" },
+            rawHttpClientProvider = { client }, desktopCookieProvider = { "" }, setCookieRecorder = { _, _ -> }
+        )
+        val req = SpaceListRequest(SpacePageKind.BLOG, view = "me")
+        val url = "https://bbs.yamibo.com/blog-1-88.html"
+        assertEquals("Original entry", (repository.getList(req, 1).items.single() as SpaceListItem.Blog).title)
+        assertEquals("Original entry", repository.getBlogDetailWithReactions(url).first.title)
+        edited = true
+        assertEquals("Original entry", (repository.getList(req, 1).items.single() as SpaceListItem.Blog).title)
+        assertEquals("Edited entry", (repository.getList(req, 1, forceRefresh = true).items.single() as SpaceListItem.Blog).title)
+        assertEquals("Edited entry", repository.getBlogDetailWithReactions(url).first.title)
+        assertEquals(listOf(null, "no-cache", "no-cache", "no-cache"), headers)
+    }
+
+    @Test
     fun blogDetailParsesInlineReactionsWithoutExtraRequest() = runBlocking {
         var requests = 0
         val html = """

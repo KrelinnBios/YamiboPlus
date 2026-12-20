@@ -185,7 +185,9 @@ class ForumRepository(
     },
     private val replyFormSubmitter: (String, List<Pair<String, String>>, String) -> Pair<String, String> =
         DiscuzFormClient::submitDesktopForm,
-    private val replyAccountUidProvider: () -> String = { GlobalData.currentUid }
+    private val replyAccountUidProvider: () -> String = { GlobalData.currentUid },
+    private val editFormSubmitter: (String, List<Pair<String, String>>, String) -> Pair<String, String> =
+        DiscuzFormClient::submitDesktopForm
 ) {
     private data class CachedForumIndex(
         val accountKey: String,
@@ -456,7 +458,8 @@ class ForumRepository(
         orderBy: String? = null,
         filter: String? = null,
         typeId: String? = null,
-        digest: Int? = null
+        digest: Int? = null,
+        forceRefresh: Boolean = false
     ): ForumThreadPage {
         val languageMode = languageModeProvider()
         val html = api.getForumDisplayPage(
@@ -466,7 +469,8 @@ class ForumRepository(
             orderBy = orderBy,
             filter = filter,
             typeId = typeId,
-            digest = digest
+            digest = digest,
+            cacheControl = "no-cache".takeIf { forceRefresh }
         ).string()
         val threadPage = withContext(Dispatchers.Default) {
             ForumApiParser.parseDesktopThreadPage(
@@ -597,7 +601,8 @@ class ForumRepository(
                 page = targetPage,
                 pageSize = 20,
                 authorId = authorId,
-                orderType = if (reverseOrder) 1 else null
+                orderType = if (reverseOrder) 1 else null,
+                cacheControl = "no-cache".takeIf { forceRefresh }
             ).string()
             return withContext(Dispatchers.Default) {
                 parseAndCacheDesktopPostPage(
@@ -1049,7 +1054,7 @@ suspend fun votePoll(poll: ForumPoll, optionIds: List<String>) {
         attachmentFields.forEach { (k, v) -> values[k] = v }
         val filled = form.with(values)
         val referer = "https://bbs.yamibo.com/forum.php?mod=post&action=edit&fid=$forumId&tid=$threadId&pid=$postId&mobile=no"
-        val (respBody, finalUrl) = DiscuzFormClient.submitDesktopForm(filled.action, filled.fields, referer)
+        val (respBody, finalUrl) = editFormSubmitter(filled.action, filled.fields, referer)
         confirmPublication(respBody, filled.action, finalUrl, blog = false)
         invalidateThreadCache(threadId)
         return ForumApiParser.parsePostActionResponse(respBody) ?: "内容已更新"

@@ -73,6 +73,67 @@ class ForumReplyAndCacheMockTest {
     """.trimIndent()
 
     @Test
+    fun editedFirstPostAndReplyReloadTheirOwnPageWithoutUsingOldResponse() = runBlocking {
+        for (isFirstPost in listOf(true, false)) {
+            val threadId = "99157"
+            val postId = if (isFirstPost) "1001" else "1002"
+            val page = if (isFirstPost) 1 else 2
+            val oldTitle = "Original topic"
+            val newTitle = if (isFirstPost) "Edited topic" else oldTitle
+            val topicRoot = "https://bbs.yamibo.com/forum.php"
+            val editAction = "$topicRoot?mod=post&action=edit&fid=5&tid=$threadId&pid=$postId"
+            val destination = "$topicRoot?mod=viewthread&tid=$threadId&page=$page"
+            var saved = false
+            val refreshHeaders = mutableListOf<String?>()
+            val (forumApi, profileApi) = buildServices { req ->
+                assertEquals(page.toString(), req.url.queryParameter("page"))
+                refreshHeaders += req.header("Cache-Control")
+                val fresh = saved && req.header("Cache-Control") == "no-cache"
+                val narrative = if (fresh) "Edited body" else "Original body"
+                val subject = if (fresh) newTitle else oldTitle
+                """
+                    <h1><span id="thread_subject">$subject</span></h1>
+                    <div class="pg"><strong>$page</strong></div>
+                    <div id="post_$postId">
+                      <div class="authi"><a class="xw1" href="space-uid-77.html">Author</a></div>
+                      <div class="pi"><strong><a><em>${if (isFirstPost) 1 else 21}</em></a></strong></div>
+                      <table><tr><td class="t_f" id="postmessage_$postId">$narrative</td></tr></table>
+                    </div>
+                """.trimIndent()
+            }
+            val repo = ForumRepository(
+                api = forumApi,
+                profileApi = profileApi,
+                accountKeyProvider = { "edit-fixture" },
+                languageModeProvider = { "simplified" },
+                postPageCache = ForumPostPageCache(),
+                editFormSubmitter = { action, fields, _ ->
+                    assertEquals(editAction, action)
+                    assertEquals("Edited body", fields.toMap()["message"])
+                    assertEquals("true", fields.toMap()["editsubmit"])
+                    assertEquals(newTitle.takeIf { isFirstPost }, fields.toMap()["subject"])
+                    saved = true
+                    "<div id=post_$postId>Edited body</div>" to destination
+                }
+            )
+            val initial = repo.getPosts(threadId, page)
+            assertEquals(oldTitle, initial.thread.subject)
+            assertTrue(initial.posts.single().blocks.toString().contains("Original body"))
+            repo.editPost(
+                forumId = "5", threadId = threadId, postId = postId,
+                subject = newTitle.takeIf { isFirstPost }, message = "Edited body",
+                loadedForm = org.shirakawatyu.yamibo.novel.util.forum.DiscuzForm(editAction, emptyList())
+            )
+            assertNull(repo.getCachedPostPage(threadId, page))
+            val refreshed = repo.getPosts(threadId, page, forceRefresh = true)
+            assertEquals(page, refreshed.page)
+            assertEquals(newTitle, refreshed.thread.subject)
+            assertTrue(refreshed.posts.single().blocks.toString().contains("Edited body"))
+            assertEquals(listOf(null, "no-cache"), refreshHeaders)
+        }
+    }
+
+    @Test
     fun replySubmitSuccessSendsRepquoteAndClearsDraftOnlyOnSuccess() = runBlocking {
         var capturedQueryRepquote: String? = null
         var capturedBody: String = ""

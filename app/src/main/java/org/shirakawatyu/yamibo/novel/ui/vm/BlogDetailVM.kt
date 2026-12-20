@@ -4,7 +4,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.shirakawatyu.yamibo.novel.bean.space.BlogDetail
@@ -24,12 +26,17 @@ internal class BlogDetailVM(
     val reactionMessage = mutableStateOf<String?>(null)
     val commentBusy = mutableStateOf(false)
 
+    private var loadJob: Job? = null
+    private var loadGeneration = 0L
+
     init {
         load()
     }
 
     fun load() {
-        viewModelScope.launch {
+        val generation = ++loadGeneration
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             isLoading.value = true
             error.value = null
             var hasInlineReactions = false
@@ -37,17 +44,20 @@ internal class BlogDetailVM(
                 val (loaded, inlineReactions) = withContext(Dispatchers.IO) {
                     repository.getBlogDetailWithReactions(url)
                 }
+                if (generation != loadGeneration) return@launch
                 detail.value = loaded
                 if (inlineReactions != null) {
                     reactionSnapshot.value = inlineReactions
                     hasInlineReactions = true
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                error.value = e.message ?: "日志加载失败"
+                if (generation == loadGeneration) error.value = e.message ?: "日志加载失败"
             } finally {
-                isLoading.value = false
+                if (generation == loadGeneration) isLoading.value = false
             }
-            if (!hasInlineReactions && detail.value != null && error.value == null) {
+            if (generation == loadGeneration && !hasInlineReactions && detail.value != null && error.value == null) {
                 loadReactionsAsync()
             }
         }

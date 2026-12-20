@@ -53,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import org.shirakawatyu.yamibo.novel.ui.page.NativeUsageGuidePage
+import org.shirakawatyu.yamibo.novel.ui.page.EDITOR_SAVED
 import org.shirakawatyu.yamibo.novel.ui.page.NativeWelcomeGuideDialog
 import org.shirakawatyu.yamibo.novel.ui.theme.InterfaceFontSize
 import org.shirakawatyu.yamibo.novel.ui.theme.LocalSystemInterfaceDensity
@@ -994,6 +995,7 @@ fun App(webChromeClient: WebChromeClient) {
                                         NativeThreadPageV2(
                                             editorResult = entry.savedStateHandle,
                                             onOpenEditor = navController::openEditor,
+                                            onEditorReturned = { bbsEntry?.savedStateHandle?.set(EDITOR_SAVED, true) },
                                             onOpenVerification = { url ->
                                                 openForumBrowser(context, url)
                                             },

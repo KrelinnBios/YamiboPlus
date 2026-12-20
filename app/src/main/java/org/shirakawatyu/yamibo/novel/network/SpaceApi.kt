@@ -24,7 +24,8 @@ interface SpaceApi {
         @Query("fuid") friendUid: String? = null,
         @Query("page") page: Int? = null,
         @Query("perpage") perPage: Int = 20,
-        @Query("mobile") mobile: String = "no"
+        @Query("mobile") mobile: String = "no",
+        @Header("Cache-Control") cacheControl: String? = null
     ): ResponseBody
 
     /** 加载「下一页」等由页面给出的完整 URL（仍走统一 Cookie/UA 拦截器）。 */

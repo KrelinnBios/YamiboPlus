@@ -203,7 +203,8 @@ class SpaceRepository(
                 classId = request.categoryId.ifBlank { null },
                 friendUid = request.fuid.ifBlank { null },
                 page = page,
-                perPage = SPACE_PAGE_SIZE
+                perPage = SPACE_PAGE_SIZE,
+                cacheControl = "no-cache".takeIf { forceRefresh }
             ).string()
             SpacePageKind.USER_THREAD -> api.getSpacePage(
                 uid = request.uid,

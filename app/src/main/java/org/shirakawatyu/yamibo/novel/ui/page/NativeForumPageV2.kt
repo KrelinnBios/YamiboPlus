@@ -155,6 +155,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import coil.compose.AsyncImage
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
@@ -268,11 +269,14 @@ fun NativeForumPageV2(
     bottomNavBarVM: BottomNavBarVM
 ) {
     val state by forumVM.uiState.collectAsState()
-    LaunchedEffect(editorResult) {
-        editorResult.remove<String>("linked_board")?.let(YamiboPostLinkUtil::boardLink)?.let { (fid, page) ->
-            forumVM.openLinkedBoard(fid, page)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(editorResult, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            editorResult.remove<String>("linked_board")?.let(YamiboPostLinkUtil::boardLink)?.let { (fid, page) ->
+                forumVM.openLinkedBoard(fid, page)
+            }
+            if (editorResult.remove<Boolean>(EDITOR_SAVED) == true) forumVM.refreshAfterEditor()
         }
-        if (editorResult.remove<Boolean>(EDITOR_SAVED) == true) forumVM.refresh()
     }
     val blocklistEnabled by ForumBlocklistManager.enabled.collectAsState()
     val blockedItems by ForumBlocklistManager.items.collectAsState()
@@ -1260,6 +1264,7 @@ private fun forumPaginationButtonColors() = ButtonDefaults.buttonColors(
 fun NativeThreadPageV2(
     editorResult: androidx.lifecycle.SavedStateHandle,
     onOpenEditor: (String) -> Unit,
+    onEditorReturned: () -> Unit,
     threadId: String,
     onOpenVerification: (String) -> Unit,
     targetPostId: String = "",
@@ -1277,14 +1282,19 @@ fun NativeThreadPageV2(
     )
 ) {
     val state by vm.uiState.collectAsState()
-    LaunchedEffect(editorResult) {
-        if (editorResult.remove<Boolean>(EDITOR_SAVED) == true) vm.reloadEditedPage()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(editorResult, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (editorResult.remove<Boolean>(EDITOR_SAVED) == true) {
+                vm.reloadEditedPage()
+                onEditorReturned()
+            }
+        }
     }
     val cookie by GlobalData.cookieFlow.collectAsState(initial = "")
     val enabled by ForumBlocklistManager.enabled.collectAsState()
     val blockedItems by ForumBlocklistManager.items.collectAsState()
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     val favoriteVM: FavoriteVM = viewModel(
         factory = ViewModelFactory(context.applicationContext)
     )

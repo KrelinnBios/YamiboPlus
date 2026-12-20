@@ -28,7 +28,8 @@ interface ForumApi {
         @Query("filter") filter: String? = null,
         @Query("typeid") typeId: String? = null,
         @Query("digest") digest: Int? = null,
-        @Query("mobile") mobile: String = "no"
+        @Query("mobile") mobile: String = "no",
+        @Header("Cache-Control") cacheControl: String? = null
     ): ResponseBody
 
     @GET("/api/mobile/index.php?module=forumindex&version=4")
@@ -46,7 +47,8 @@ interface ForumApi {
         @Query("ppp") pageSize: Int = 20,
         @Query("authorid") authorId: String? = null,
         @Query("ordertype") orderType: Int? = null,
-        @Query("mobile") mobile: String = "no"
+        @Query("mobile") mobile: String = "no",
+        @Header("Cache-Control") cacheControl: String? = null
     ): ResponseBody
 
     @Headers("User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
