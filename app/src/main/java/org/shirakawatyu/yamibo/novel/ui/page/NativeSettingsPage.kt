@@ -69,6 +69,7 @@ import org.shirakawatyu.yamibo.novel.util.LanguageModeUtil
 import org.shirakawatyu.yamibo.novel.util.SettingsUtil
 import org.shirakawatyu.yamibo.novel.util.forum.ForumBlocklistManager
 import org.shirakawatyu.yamibo.novel.util.reader.LocalCacheUtil
+import org.shirakawatyu.yamibo.novel.util.reader.ReadingBrightness
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -119,16 +120,12 @@ fun NativeSettingsPage(
         }
     }
 
-    fun setInterfaceFontSize(size: InterfaceFontSize) {
-        GlobalData.interfaceFontSize.value = size
-        SettingsUtil.saveInterfaceFontSize(size)
-    }
-
     fun restoreDefaultSettings() {
-        setInterfaceFontSize(InterfaceFontSize.DEFAULT)
+        GlobalData.interfaceFontSize.value = InterfaceFontSize.DEFAULT
         val preference = YamiboThemePreference()
         val resolvedTheme = GlobalData.applyThemePreference(preference, systemDark)
-        SettingsUtil.saveThemePreference(preference, resolvedTheme)
+        SettingsUtil.saveAppearance(preference, resolvedTheme, InterfaceFontSize.DEFAULT)
+        ReadingBrightness.setInterface(context, ReadingBrightness.DEFAULT)
         setLanguageMode(LanguageModeUtil.SIMPLIFIED)
         GlobalData.isDnsOptimizationEnabled.value = true
         SettingsUtil.saveDnsOptimizationEnabled(true)
@@ -359,7 +356,7 @@ fun NativeSettingsPage(
         AlertDialog(
             onDismissRequest = { showResetSettingsDialog = false },
             title = { Text("恢复原始设置") },
-            text = { Text("将恢复主题和本页所有设置，收藏、历史记录和备份不会受影响。") },
+            text = { Text("将恢复主题、界面字号、界面亮度和本页设置。收藏、历史记录、备份和阅读页的独立设置不受影响。") },
             confirmButton = {
                 TextButton(onClick = {
                     restoreDefaultSettings()

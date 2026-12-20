@@ -39,29 +39,36 @@ class SettingsUtil {
         private val languageModeKey = stringPreferencesKey("language_mode")
         private val interfaceFontSizeKey = stringPreferencesKey("interface_font_size")
         private val themePersistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        private val pendingThemeWrites = Channel<Pair<YamiboThemePreference, YamiboAppTheme>>(Channel.CONFLATED)
+        private data class AppearanceWrite(
+            val preference: YamiboThemePreference,
+            val resolvedTheme: YamiboAppTheme,
+            val fontSize: InterfaceFontSize
+        )
+        private val pendingAppearanceWrites = Channel<AppearanceWrite>(Channel.CONFLATED)
 
         init {
             themePersistenceScope.launch {
-                for ((preference, resolvedTheme) in pendingThemeWrites) {
+                for ((preference, resolvedTheme, fontSize) in pendingAppearanceWrites) {
                     GlobalData.dataStore?.let { dataStore ->
                         runCatching {
-                            persistThemePreferenceAtomic(dataStore, preference, resolvedTheme)
+                            persistAppearanceAtomic(dataStore, preference, resolvedTheme, fontSize)
                         }
                     }
                 }
             }
         }
 
-        internal suspend fun persistThemePreferenceAtomic(
+        internal suspend fun persistAppearanceAtomic(
             dataStore: DataStore<Preferences>,
             preference: YamiboThemePreference,
-            resolvedTheme: YamiboAppTheme
+            resolvedTheme: YamiboAppTheme,
+            fontSize: InterfaceFontSize
         ) {
             dataStore.edit { prefs ->
                 prefs[themePaletteKey] = preference.palette.name
                 prefs[themeModeKey] = preference.mode.name
                 prefs[pureBlackKey] = preference.pureBlack.toString()
+                prefs[interfaceFontSizeKey] = fontSize.name
                 // 同步写入旧键，兼容仍读取固定主题的旧版本与备份，并在单事务内完成全部键值落盘。
                 prefs[appThemeKey] = resolvedTheme.name
                 prefs[darkModeKey] = resolvedTheme.isDark.toString()
@@ -69,10 +76,6 @@ class SettingsUtil {
         }
         internal suspend fun getInterfaceFontSize(): InterfaceFontSize =
             InterfaceFontSize.parse(GlobalData.dataStore?.data?.first()?.get(interfaceFontSizeKey))
-
-        internal fun saveInterfaceFontSize(size: InterfaceFontSize) {
-            DataStoreUtil.addData(size.name, interfaceFontSizeKey)
-        }
 
         fun saveSettings(settings: ReaderSettings) {
             DataStoreUtil.addData(JSON.toJSONString(settings), key)
@@ -182,11 +185,12 @@ class SettingsUtil {
             val preferences = GlobalData.dataStore?.data?.first() ?: return YamiboAppTheme.CLASSIC_LIGHT
             return YamiboAppTheme.fromName(preferences[appThemeKey])
         }
-        fun saveThemePreference(
+        internal fun saveAppearance(
             preference: YamiboThemePreference,
-            resolvedTheme: YamiboAppTheme
+            resolvedTheme: YamiboAppTheme,
+            fontSize: InterfaceFontSize
         ) {
-            pendingThemeWrites.trySend(preference to resolvedTheme)
+            pendingAppearanceWrites.trySend(AppearanceWrite(preference, resolvedTheme, fontSize))
         }
         suspend fun getThemePreference(): YamiboThemePreference {
             val preferences = GlobalData.dataStore?.data?.first()

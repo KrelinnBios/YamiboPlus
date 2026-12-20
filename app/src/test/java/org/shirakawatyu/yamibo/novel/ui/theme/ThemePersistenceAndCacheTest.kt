@@ -45,7 +45,7 @@ class ThemePersistenceAndCacheTest {
     }
 
     @Test
-    fun persistThemePreferenceAtomicWritesAllFiveKeysInSingleEdit() = runBlocking {
+    fun persistAppearanceAtomicKeepsResetAsTheFinalSnapshot() = runBlocking {
         val store = FakePreferencesDataStore()
         val rapidSelections = listOf(
             YamiboThemePreference(YamiboThemePalette.CLASSIC, YamiboThemeMode.LIGHT, false),
@@ -54,23 +54,30 @@ class ThemePersistenceAndCacheTest {
             YamiboThemePreference(YamiboThemePalette.PURPLE, YamiboThemeMode.DARK, false)
         )
 
-        val channel = Channel<Pair<YamiboThemePreference, YamiboAppTheme>>(Channel.CONFLATED)
+        val customSize = InterfaceFontSize.entries.last()
+        val customTheme = rapidSelections[1]
+        SettingsUtil.persistAppearanceAtomic(store, customTheme, customTheme.resolve(systemDark = true), customSize)
+        assertEquals(customSize.name, store.current()[stringPreferencesKey("interface_font_size")])
+        val channel = Channel<Triple<YamiboThemePreference, YamiboAppTheme, InterfaceFontSize>>(Channel.CONFLATED)
         rapidSelections.forEach { pref ->
-            channel.trySend(pref to pref.resolve(systemDark = true))
+            channel.trySend(Triple(pref, pref.resolve(systemDark = true), customSize))
         }
+        val defaults = YamiboThemePreference()
+        channel.trySend(Triple(defaults, defaults.resolve(systemDark = true), InterfaceFontSize.DEFAULT))
         channel.close()
-        for ((pref, resolved) in channel) {
-            SettingsUtil.persistThemePreferenceAtomic(store, pref, resolved)
+        for ((pref, resolved, fontSize) in channel) {
+            SettingsUtil.persistAppearanceAtomic(store, pref, resolved, fontSize)
         }
 
-        // Conflated channel collapses rapid taps and writes all 5 keys atomically in one edit.
-        assertEquals(1, store.editCount.get())
+        // The reset supersedes pending picks and persists the theme and font together.
+        assertEquals(2, store.editCount.get())
         val prefs = store.current()
-        assertEquals("PURPLE", prefs[stringPreferencesKey("theme_palette")])
-        assertEquals("DARK", prefs[stringPreferencesKey("theme_mode")])
+        assertEquals(YamiboThemePalette.DEFAULT.name, prefs[stringPreferencesKey("theme_palette")])
+        assertEquals("LIGHT", prefs[stringPreferencesKey("theme_mode")])
         assertEquals("false", prefs[stringPreferencesKey("pure_black")])
-        assertEquals("MIDNIGHT_PURPLE", prefs[stringPreferencesKey("app_theme")])
-        assertEquals("true", prefs[stringPreferencesKey("dark_mode")])
+        assertEquals("CLASSIC_LIGHT", prefs[stringPreferencesKey("app_theme")])
+        assertEquals("false", prefs[stringPreferencesKey("dark_mode")])
+        assertEquals(InterfaceFontSize.DEFAULT.name, prefs[stringPreferencesKey("interface_font_size")])
     }
 
     @Test

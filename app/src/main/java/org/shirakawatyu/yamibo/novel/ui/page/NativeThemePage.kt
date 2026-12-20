@@ -97,7 +97,7 @@ fun NativeThemePage(
     fun updateTheme(next: YamiboThemePreference) {
         if (next == preference) return
         val resolvedTheme = GlobalData.applyThemePreference(next, systemDark)
-        SettingsUtil.saveThemePreference(next, resolvedTheme)
+        SettingsUtil.saveAppearance(next, resolvedTheme, GlobalData.interfaceFontSize.value)
     }
 
     Column(
@@ -198,7 +198,8 @@ fun NativeThemePage(
             InterfaceFontSlider(interfaceFontSize) { size ->
                 if (size != GlobalData.interfaceFontSize.value) {
                     GlobalData.interfaceFontSize.value = size
-                    SettingsUtil.saveInterfaceFontSize(size)
+                    val currentTheme = GlobalData.themePreference.value
+                    SettingsUtil.saveAppearance(currentTheme, currentTheme.resolve(systemDark), size)
                 }
             }
             Spacer(Modifier.height(16.dp))
