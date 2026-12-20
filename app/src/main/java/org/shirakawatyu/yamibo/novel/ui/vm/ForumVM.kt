@@ -32,6 +32,7 @@ import org.shirakawatyu.yamibo.novel.repository.loadThreadStart
 import org.shirakawatyu.yamibo.novel.ui.state.ForumSort
 import org.shirakawatyu.yamibo.novel.ui.state.ForumState
 import org.shirakawatyu.yamibo.novel.ui.state.ForumThreadState
+import org.shirakawatyu.yamibo.novel.ui.state.mergeBoardTypes
 import org.shirakawatyu.yamibo.novel.util.AppErrorLog
 import org.shirakawatyu.yamibo.novel.util.LanguageModeUtil
 import org.shirakawatyu.yamibo.novel.util.browser.ForumVerificationRequiredException
@@ -132,6 +133,7 @@ class ForumVM(
         if (_uiState.value.selectedForum?.id == forum.id) return
         val q = ForumSort.LAST_REPLY.resolveQuery(null)
         val cached = repository.getCachedThreads(forum.id, 1, q.orderBy, q.filter, q.typeId, q.digest)
+        if (cached != null) cancelListRequest()
         _uiState.update { state ->
             val reset = state.forBoard(forum)
             if (cached == null) {
@@ -156,10 +158,14 @@ class ForumVM(
         }
     }
 
-    fun showForumIndex() {
+    private fun cancelListRequest() {
         requestVersion++
         inFlightTarget = null
         listJob?.cancel()
+    }
+
+    fun showForumIndex() {
+        cancelListRequest()
         _uiState.update { it.forBoard(null) }
         if (_uiState.value.categories.isEmpty()) refresh()
         else if (_uiState.value.banners.isEmpty()) refreshBanners()
@@ -173,6 +179,7 @@ class ForumVM(
         val cached = forum?.let {
             repository.getCachedThreads(it.id, 1, q.orderBy, q.filter, q.typeId, q.digest)
         }
+        if (cached != null) cancelListRequest()
         _uiState.update {
             if (cached != null) {
                 it.copy(
@@ -181,12 +188,12 @@ class ForumVM(
                     page = cached.page,
                     totalPages = cached.totalPages,
                     hasMore = cached.hasMore,
-                    availableTypes = cached.availableTypes.ifEmpty { it.availableTypes },
+                    availableTypes = mergeBoardTypes(it.availableTypes, cached.availableTypes, it.filterType),
                     error = null,
                     isLoading = false
                 )
             } else {
-                it.copy(sortBy = sort, threads = emptyList(), page = 1, error = null)
+                it.copy(sortBy = sort, threads = emptyList(), page = 1, totalPages = 1, hasMore = false, error = null)
             }
         }
         if (cached == null) {
@@ -202,6 +209,7 @@ class ForumVM(
         val cached = forum?.let {
             repository.getCachedThreads(it.id, 1, q.orderBy, q.filter, q.typeId, q.digest)
         }
+        if (cached != null) cancelListRequest()
         _uiState.update {
             if (cached != null) {
                 it.copy(
@@ -210,11 +218,12 @@ class ForumVM(
                     page = cached.page,
                     totalPages = cached.totalPages,
                     hasMore = cached.hasMore,
+                    availableTypes = mergeBoardTypes(it.availableTypes, cached.availableTypes, typeId),
                     error = null,
                     isLoading = false
                 )
             } else {
-                it.copy(filterType = typeId, threads = emptyList(), page = 1, error = null)
+                it.copy(filterType = typeId, threads = emptyList(), page = 1, totalPages = 1, hasMore = false, error = null)
             }
         }
         if (cached == null) {
@@ -393,7 +402,7 @@ class ForumVM(
                             hasMore = result.hasMore,
                             isLoading = false,
                             error = null,
-                            availableTypes = result.availableTypes
+                            availableTypes = mergeBoardTypes(state.availableTypes, result.availableTypes, target.filterType)
                         )
                         else -> state.copy(isLoading = false)
                     }
@@ -453,7 +462,7 @@ class ForumVM(
             forum.id, page, query.orderBy, query.filter, query.typeId, query.digest
         )
         if (cached != null) {
-            listJob?.cancel()
+            cancelListRequest()
             _uiState.update {
                 it.copy(
                     selectedForum = cached.forum.copy(
@@ -466,50 +475,14 @@ class ForumVM(
                     page = cached.page,
                     totalPages = cached.totalPages,
                     hasMore = cached.hasMore,
+                    availableTypes = mergeBoardTypes(it.availableTypes, cached.availableTypes, it.filterType),
                     isLoading = false,
                     error = null
                 )
             }
             return
         }
-        val version = ++requestVersion
-        _uiState.update { it.copy(isLoading = true, isLoadingMore = false, error = null) }
-        listJob?.cancel()
-        listJob = viewModelScope.launch {
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    repository.getThreads(
-                        forumId = forum.id,
-                        page = page,
-                        orderBy = query.orderBy,
-                        filter = query.filter,
-                        typeId = query.typeId,
-                        digest = query.digest
-                    )
-                }
-            }.onSuccess { result ->
-                if (version != requestVersion || _uiState.value.selectedForum?.id != forum.id) return@onSuccess
-                _uiState.update {
-                    it.copy(
-                        selectedForum = result.forum.copy(
-                            headImageUrl = result.forum.headImageUrl ?: forum.headImageUrl,
-                            todayPostCount = result.forum.todayPostCount.takeIf { count -> count > 0 }
-                                ?: forum.todayPostCount,
-                            rank = result.forum.rank ?: forum.rank
-                        ),
-                        threads = result.threads.distinctBy { thread -> thread.id },
-                        page = result.page,
-                        totalPages = result.totalPages,
-                        hasMore = result.hasMore,
-                        isLoading = false
-                    )
-                }
-            }.onFailure { error ->
-                if (error is CancellationException) throw error
-                if (version != requestVersion) return@onFailure
-                _uiState.update { it.copy(isLoading = false, error = friendlyError(error)) }
-            }
-        }
+        refreshPage(page)
     }
     private fun friendlyError(error: Throwable): String {
         AppErrorLog.record("论坛错误：${error.message}")

@@ -232,6 +232,7 @@ object ForumApiParser {
                 replyCount = value.intValue("replies"),
                 viewCount = value.intValue("views"),
                 displayOrder = value.intValue("displayorder"),
+                isDigest = value.intValue("digest") > 0,
                 isPoll = value.intValue("special") == 1,
                 typeId = typeId,
                 typeName = typeId?.let(typeNames::get)?.takeIf(String::isNotBlank)
@@ -288,7 +289,8 @@ object ForumApiParser {
         rawHtml: String,
         forumId: String,
         requestedPage: Int,
-        digestOnly: Boolean = false
+        digestOnly: Boolean = false,
+        selectedTypeId: String? = null
     ): ForumThreadPage {
         val document = Jsoup.parse(rawHtml, "$FORUM_ORIGIN/")
         val resolvedPage = document.selectFirst("#fd_page_top .pg strong, .pg strong")
@@ -333,11 +335,14 @@ object ForumApiParser {
             ?: 0
 
         val typeNames = linkedMapOf<String, String>()
-        document.select("#thread_types a[href*='typeid=']").forEach { link ->
+        document.select("#thread_types li > a[href]").forEach { link ->
             val typeId = Regex("[?&]typeid=(\\d+)")
                 .find(link.attr("href"))
                 ?.groupValues
                 ?.getOrNull(1)
+                ?: selectedTypeId?.takeIf {
+                    link.parent()?.let { item -> item.id() != "ttp_all" && item.hasClass("a") } == true
+                }
                 ?: return@forEach
             val nameNode = link.clone()
             nameNode.select("span").remove()
@@ -377,7 +382,9 @@ object ForumApiParser {
                     viewCount = row.selectFirst("td.num em")?.text()?.replace(",", "")
                         ?.toIntOrNull() ?: 0,
                     displayOrder = if (row.id().startsWith("stickthread_")) 1 else 0,
-                    isDigest = digestOnly,
+                    isDigest = digestOnly || row.selectFirst(
+                        "th .tdigest, td.icn .tdigest, th img[src*=digest_], td.icn img[src*=digest_]"
+                    ) != null,
                     isPoll = row.selectFirst(
                         "td.icn .fico-vote, th .fico-vote, td.icn img[src*=poll], th img[src*=poll], " +
                             "td.icn [title=投票], th [title=投票], td.icn img[alt=投票], th img[alt=投票]"
@@ -387,7 +394,8 @@ object ForumApiParser {
                         ?: collectText(typeLink?.text()).takeIf(String::isNotBlank)
                 )
             }
-            .take(20)
+            // Some boards ignore tpp; their next page still advances by the actual server page size.
+            // Trimming here would permanently hide threads between pages.
             .toList()
 
         val subforums = parseDesktopSubforums(document, forumId, ::collectText)

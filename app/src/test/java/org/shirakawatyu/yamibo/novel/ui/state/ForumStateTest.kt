@@ -48,4 +48,15 @@ class ForumStateTest {
             ForumSort.HOT.resolveQuery("12")
         )
     }
+
+    @Test
+    fun filteredPagesKeepTheFullCategoryCatalogAndItsOrder() {
+        val catalog = linkedMapOf("4" to "Announcements", "399" to "Events", "400" to "Anime")
+        val filtered = linkedMapOf("399" to "Events", "400" to "Anime")
+        assertEquals(catalog.toList(), mergeBoardTypes(catalog, filtered, selectedTypeId = "4").toList())
+        assertEquals(catalog, mergeBoardTypes(catalog, emptyMap(), selectedTypeId = "399"))
+        assertEquals(filtered, mergeBoardTypes(catalog, filtered, selectedTypeId = null))
+        assertEquals(filtered, mergeBoardTypes(emptyMap(), filtered, selectedTypeId = "399"))
+    }
+
 }

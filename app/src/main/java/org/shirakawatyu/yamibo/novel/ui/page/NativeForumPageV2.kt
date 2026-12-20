@@ -296,7 +296,7 @@ fun NativeForumPageV2(
     LaunchedEffect(state.selectedForum?.id) {
         listState.scrollToItem(0)
     }
-    LaunchedEffect(state.page) {
+    LaunchedEffect(state.page, state.sortBy, state.filterType) {
         // 版块主题列表翻页后回到顶部，避免停留在上一页的滚动位置。
         withFrameNanos { }
         listState.scrollToItem(0)

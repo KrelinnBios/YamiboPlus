@@ -7,7 +7,7 @@ import org.junit.Test
 
 class ForumDesktopParserTest {
     @Test
-    fun parsesDesktopForumDisplayAndLimitsNativePageToTwentyItems() {
+    fun parsesDesktopForumDisplayWithoutDroppingExtraServerRows() {
         val normalRows = (1..21).joinToString("\n") { index ->
             """
             <tbody id="normalthread_${575400 + index}">
@@ -56,21 +56,23 @@ class ForumDesktopParserTest {
         assertEquals(1215, result.totalPages)
         assertTrue(result.hasMore)
         assertEquals("水库科研", result.availableTypes["411"])
-        assertEquals(20, result.threads.size)
+        assertEquals(22, result.threads.size)
+        assertEquals("575421", result.threads.last().id)
+        val sample = result.threads[19]
         assertTrue(result.threads.first().isSticky)
         assertEquals("533721", result.threads.first().id)
-        assertEquals("575419", result.threads.last().id)
-        assertEquals("普通主题 19", result.threads.last().subject)
-        assertEquals("作者19", result.threads.last().authorName)
-        assertEquals("最后回复者19", result.threads.last().lastPoster)
-        assertEquals("2026-8-22 04:38", result.threads.last().createdAt)
-        assertEquals("2026-8-22 23:14", result.threads.last().lastPostAt)
-        assertEquals("水库科研", result.threads.last().typeName)
-        assertEquals("1019", result.threads.last().authorId)
-        assertEquals(12, result.threads.last().replyCount)
-        assertEquals(169, result.threads.last().viewCount)
-        assertFalse(result.threads.last().isSticky)
-        assertTrue(result.threads.last().isPoll)
+        assertEquals("575419", sample.id)
+        assertEquals("普通主题 19", sample.subject)
+        assertEquals("作者19", sample.authorName)
+        assertEquals("最后回复者19", sample.lastPoster)
+        assertEquals("2026-8-22 04:38", sample.createdAt)
+        assertEquals("2026-8-22 23:14", sample.lastPostAt)
+        assertEquals("水库科研", sample.typeName)
+        assertEquals("1019", sample.authorId)
+        assertEquals(12, sample.replyCount)
+        assertEquals(169, sample.viewCount)
+        assertFalse(sample.isSticky)
+        assertTrue(sample.isPoll)
         assertFalse(result.threads.first().isPoll)
         assertTrue(result.threads.none { it.isDigest })
 
@@ -78,4 +80,33 @@ class ForumDesktopParserTest {
         assertTrue(digests.threads.last().isDigest)
         assertFalse(digests.threads.last().isSticky)
     }
+
+    @Test
+    fun readsActiveCategoryWithoutTypeIdInHrefAndDigestInTheSameMixedList() {
+        val html = """
+            <div class="bm_h"><h1><a>Anime</a></h1></div>
+            <ul id="thread_types">
+              <li id="ttp_all"><a href="forum-5-1.html">All</a></li>
+              <li class="xw1 a"><a href="forum-5-1.html">Announcements<span class="xg1 num">75</span></a></li>
+              <li><a href="forum.php?mod=forumdisplay&amp;typeid=399">Events<span>35</span></a></li>
+            </ul>
+            <table id="threadlisttableid">
+              <tbody id="stickthread_4"><tr><th><a class="xst" href="thread-4-1-1.html">Pinned</a></th></tr></tbody>
+              <tbody id="normalthread_557857"><tr><th><a class="xst" href="thread-557857-1-1.html">Digest</a>
+                <span class="tbox tdigest"><i></i></span></th></tr></tbody>
+              <tbody id="normalthread_6"><tr><th><a class="xst" href="thread-6-1-1.html">Ordinary</a>
+                <span class="tbox thot">Popular</span></th></tr></tbody>
+            </table>
+        """.trimIndent()
+        val page = ForumApiParser.parseDesktopThreadPage(html, "5", 1, selectedTypeId = "4")
+        assertEquals(listOf("4" to "Announcements", "399" to "Events"), page.availableTypes.toList())
+        assertEquals(listOf("557857"), page.threads.filter { it.isDigest }.map { it.id })
+        assertEquals(listOf("4"), page.threads.filter { it.isSticky }.map { it.id })
+        val all = ForumApiParser.parseDesktopThreadPage(
+            html.replace("id=\"ttp_all\"", "id=\"ttp_all\" class=\"a\"").replace("class=\"xw1 a\"", ""),
+            "5", 1, selectedTypeId = "4"
+        )
+        assertFalse(all.availableTypes.containsKey("4"))
+    }
+
 }

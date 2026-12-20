@@ -476,7 +476,9 @@ class ForumRepository(
         ).string()
         val threadPage = withContext(Dispatchers.Default) {
             ForumApiParser.parseDesktopThreadPage(
-                html, forumId, page, digestOnly = filter == "digest" && (digest ?: 0) > 0
+                html, forumId, page,
+                digestOnly = (digest ?: 0) > 0,
+                selectedTypeId = typeId
             )
         }
         threadPage.forum.headImageUrl?.let { imageUrl ->

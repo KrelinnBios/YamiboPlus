@@ -62,6 +62,17 @@ data class ForumState(
     )
 }
 
+/** Filtered replies may omit categories; keep the board's catalog and its established order. */
+internal fun mergeBoardTypes(
+    current: Map<String, String>,
+    incoming: Map<String, String>,
+    selectedTypeId: String?
+): Map<String, String> = when {
+    incoming.isEmpty() -> current
+    selectedTypeId == null -> incoming
+    else -> current + incoming
+}
+
 data class ForumThreadState(
     val thread: ForumThreadDetail? = null,
     val posts: List<ForumPost> = emptyList(),
