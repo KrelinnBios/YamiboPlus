@@ -53,7 +53,10 @@ internal fun parseForumReplyPinForm(
 
 /** Discuz renders all visible pinned reply copies on the unfiltered first page. */
 internal fun pinnedReplyIdsFromFirstPage(html: String): Set<String> =
-    Jsoup.parse(html).select("a[id^=postnum]").mapNotNull { anchor ->
+    pinnedReplyIds(Jsoup.parse(html))
+
+internal fun pinnedReplyIds(document: org.jsoup.nodes.Document): Set<String> =
+    document.select("a[id^=postnum]").mapNotNull { anchor ->
         val id = anchor.id().removePrefix("postnum").takeIf { (it.toLongOrNull() ?: 0) > 0 }
             ?: return@mapNotNull null
         val isPinned = anchor.selectFirst("img[src*=settop], .fico-stickreply, .fico-poststick") != null ||

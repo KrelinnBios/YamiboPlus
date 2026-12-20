@@ -3,6 +3,7 @@ package org.shirakawatyu.yamibo.novel.parser
 import com.alibaba.fastjson2.JSON
 import com.alibaba.fastjson2.JSONArray
 import com.alibaba.fastjson2.JSONObject
+import org.shirakawatyu.yamibo.novel.util.forum.pinnedReplyIds
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node
@@ -567,6 +568,7 @@ object ForumApiParser {
         val allComments = parseForumPostComments(document, textTransform = ::normalizedText)
         val actionForms = parseAllPostActionForms(document)
 
+        val pinnedIds = pinnedReplyIds(document)
         val posts = postContainers.take(20).mapIndexed { index, container ->
             val messageEl = container.selectFirst("[id^=postmessage_], .message")!!
             val pid = container.id().removePrefix("post_").removePrefix("pid")
@@ -647,6 +649,7 @@ object ForumApiParser {
                 editedAt = extractPostEditedAt(messageEl, textTransform = ::normalizedText),
                 floor = floor,
                 isOriginalPost = isFirst,
+                isPinnedReply = !isFirst && pid in pinnedIds,
                 blocks = blocks,
                 attachments = attachments,
                 poll = poll.takeIf { isFirst },

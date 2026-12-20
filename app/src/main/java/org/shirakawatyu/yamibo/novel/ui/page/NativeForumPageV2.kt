@@ -59,6 +59,9 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.VerticalAlignBottom
+import androidx.compose.material.icons.filled.VerticalAlignTop
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ChevronRight
@@ -1322,7 +1325,7 @@ fun NativeThreadPageV2(
     var ratingDialog by remember { mutableStateOf<ForumPost?>(null) }
     var commentDialog by remember { mutableStateOf<ForumPost?>(null) }
     var rateDialog by remember { mutableStateOf<ForumPost?>(null) }
-    val replyPinScope = rememberCoroutineScope()
+    val threadScope = rememberCoroutineScope()
     var replyPinForm by remember(threadId) {
         mutableStateOf<org.shirakawatyu.yamibo.novel.util.forum.ForumReplyPinForm?>(null)
     }
@@ -1623,7 +1626,7 @@ fun NativeThreadPageV2(
                     { post ->
                         if (!replyPinBusy) {
                             replyPinBusy = true
-                            replyPinScope.launch {
+                            threadScope.launch {
                                 try {
                                     replyPinForm = vm.loadReplyPinForm(post)
                                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -1648,6 +1651,25 @@ fun NativeThreadPageV2(
                     )
                 }
             }
+            if (displayPosts.isNotEmpty() && (listState.canScrollBackward || listState.canScrollForward)) {
+                val down = !listState.canScrollBackward ||
+                    (listState.canScrollForward && listState.lastScrolledForward)
+                SmallFloatingActionButton(
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 8.dp),
+                    shape = CircleShape,
+                    onClick = {
+                        threadScope.launch {
+                            val last = listState.layoutInfo.totalItemsCount - 1
+                            if (last >= 0) listState.animateScrollToItem(if (down) last else 0)
+                        }
+                    }
+                ) {
+                    Icon(
+                        if (down) Icons.Default.VerticalAlignBottom else Icons.Default.VerticalAlignTop,
+                        localizedUiText(if (down) "跳到本页底部" else "回到本页顶部")
+                    )
+                }
+            }
         }
         Surface(Modifier.fillMaxWidth(), shadowElevation = 4.dp) {
             Button(
@@ -1668,7 +1690,7 @@ fun NativeThreadPageV2(
         fun submit(pin: Boolean) {
             if (replyPinBusy) return
             replyPinBusy = true
-            replyPinScope.launch {
+            threadScope.launch {
                 try {
                     vm.submitReplyPin(form, pin)
                     replyPinForm = null
@@ -1798,7 +1820,10 @@ private fun ThreadBodyV2(
     val hasOriginalPost = posts.any { it.isOriginalPost }
     LazyColumn(
         state = listState,
-        contentPadding = PaddingValues(horizontal = AccountListCardSpacing.Edge, vertical = 12.dp),
+        contentPadding = PaddingValues(
+            start = AccountListCardSpacing.Edge, end = AccountListCardSpacing.Edge,
+            top = 12.dp, bottom = 60.dp
+        ),
         verticalArrangement = Arrangement.spacedBy(AccountListCardSpacing.Gap)
     ) {
         if (!hasOriginalPost) {
@@ -1909,7 +1934,7 @@ private fun ForumPostCardV2(
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(
             1.dp,
-            if (post.isOriginalPost) {
+            if (post.isOriginalPost || post.isPinnedReply) {
                 MaterialTheme.colorScheme.primary
             } else {
                 MaterialTheme.colorScheme.outlineVariant
@@ -1970,7 +1995,9 @@ private fun ForumPostCardV2(
                     SmallActionText("点评", onComment)
                     SmallActionText("回复", onReply)
                     if (!post.isOriginalPost) SmallActionText("分享", onShare)
-                    if (onPinReply != null) SmallActionText("置顶", onPinReply)
+                    if (onPinReply != null) {
+                        SmallActionText(if (post.isPinnedReply) "取消置顶" else "置顶", onPinReply)
+                    }
                 }
             }
         }
@@ -2634,7 +2661,7 @@ internal fun NativeBlockMenuV2(target: NativeForumBlockTarget, onDismiss: () -> 
         YamiboDialogSurface(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
         ) {
-            Column(Modifier.padding(20.dp)) {
+            Column(Modifier.padding(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 6.dp)) {
                 Text(
                     "加入屏蔽名单",
                     style = MaterialTheme.typography.headlineSmall,

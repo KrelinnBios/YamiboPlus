@@ -3,6 +3,7 @@ package org.shirakawatyu.yamibo.novel.util.forum
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import org.shirakawatyu.yamibo.novel.parser.ForumApiParser
 
 class ForumReplyPinTest {
     private val source = "https://bbs.yamibo.com/forum.php?mod=topicadmin&action=stickreply"
@@ -36,6 +37,14 @@ class ForumReplyPinTest {
         """.trimIndent()
         val pinned = pinnedReplyIdsFromFirstPage(firstPage)
         assertEquals(setOf("7"), pinned)
+        val page = ForumApiParser.parseDesktopPostPage(
+            firstPage + """
+                <div id="post_1"><div id="postmessage_1">主楼</div></div>
+                <div id="post_7"><div id="postmessage_7">置顶回复</div></div>
+                <div id="post_8"><div id="postmessage_8">普通回复</div></div>
+            """, "21", 1
+        )
+        assertEquals(listOf(false, true, false), page.posts.map { it.isPinnedReply })
         val attached = parseForumReplyPinForm(html, source, "21", "33", "7", "9", 1, "7" in pinned)
         assertEquals(true, attached.isPinned)
         assertEquals(false, parseForumReplyPinForm(html, source, "21", "33", "7", "9", 1).isPinned)
