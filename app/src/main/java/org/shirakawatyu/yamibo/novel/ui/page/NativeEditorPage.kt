@@ -387,14 +387,14 @@ internal fun NativeEditorPage(url: String, nav: NavController, vm: NativeEditorV
             TextButton(enabled = enabled, onClick = ::openOriginalForm) {
                 Text(localizedUiText("打开论坛原始表单（不带入草稿）"))
             }
-        }
-        vm.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
-        if (vm.error?.contains("登录") == true) {
-            TextButton(onClick = login) { Text(localizedUiText("保存草稿并重新登录")) }
-        }
-        Button(onClick = { vm.submit(target) }, enabled = enabled && !vm.uploadingImage,
-            modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-            Text(localizedUiText(if (sending) "正在提交…" else if (target.editing) "保存修改" else if (target.poll) "发布投票" else "发表"))
+            vm.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (vm.error?.contains("登录") == true) {
+                TextButton(onClick = login) { Text(localizedUiText("保存草稿并重新登录")) }
+            }
+            Button(onClick = { vm.submit(target) }, enabled = enabled && !vm.uploadingImage,
+                modifier = Modifier.fillMaxWidth()) {
+                Text(localizedUiText(if (sending) "正在提交…" else if (target.editing) "保存修改" else if (target.poll) "发布投票" else "发表"))
+            }
         }
     }
 }
