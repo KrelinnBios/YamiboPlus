@@ -26,8 +26,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -1939,7 +1937,7 @@ private fun ForumPostCardV2(
                         Text(post.createdAt, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                     }
                     if (GlobalData.currentUid.isNotBlank() && post.author.id == GlobalData.currentUid) {
-                        SmallActionText("编辑", onEdit)
+                        SmallActionText("编辑", onEdit, horizontalPadding = 8.dp)
                     }
                     SmallTagV2(if (post.isOriginalPost) "楼主" else "${post.floor} ${localizedUiText("楼")}")
                 }
@@ -1967,18 +1965,7 @@ private fun ForumPostCardV2(
                     Spacer(Modifier.height(6.dp))
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    post.editedAt?.let { editedAt ->
-                        Text(
-                            text = "${localizedUiText("修改于")} $editedAt",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
-                    Spacer(Modifier.weight(1f))
+                ForumPostFooter(post.editedAt) {
                     if (post.author.id != GlobalData.currentUid) SmallActionText("评分", onRate)
                     SmallActionText("点评", onComment)
                     SmallActionText("回复", onReply)
@@ -2835,12 +2822,43 @@ private fun SmallTagV2(text: String) {
     }
 }
 
+/** Give the actions priority; clip the timestamp before taking width away from the buttons. */
 @Composable
-private fun SmallActionText(text: String, onClick: () -> Unit) {
+internal fun ForumPostFooter(
+    editedAt: String?,
+    modifier: Modifier = Modifier,
+    actions: @Composable () -> Unit
+) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (editedAt.isNullOrBlank()) {
+            Spacer(Modifier.weight(1f))
+        } else {
+            Text(
+                text = localizedUiText("修改于") + " " + editedAt,
+                modifier = Modifier.weight(1f).padding(end = 4.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically
+        ) { actions() }
+    }
+}
+
+@Composable
+internal fun SmallActionText(text: String, onClick: () -> Unit, horizontalPadding: Dp = 4.dp) {
     Text(
         localizedUiText(text),
         modifier = Modifier.clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = horizontalPadding, vertical = 4.dp),
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
