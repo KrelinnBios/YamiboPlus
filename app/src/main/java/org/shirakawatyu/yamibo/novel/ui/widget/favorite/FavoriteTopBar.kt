@@ -31,14 +31,14 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.shirakawatyu.yamibo.novel.ui.component.SearchResultCount
 
 
 @Composable
 internal fun FavoriteTopSearchField(
     value: String,
     onValueChange: (String) -> Unit,
-    onClose: () -> Unit,
-    resultText: String? = null,
+    resultCount: Int? = null,
     modifier: Modifier = Modifier
 ) {
     val containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
@@ -73,7 +73,7 @@ internal fun FavoriteTopSearchField(
                 imageVector = Icons.Default.Search,
                 contentDescription = null,
                 modifier = Modifier.size(20.dp),
-                tint = if (value.isBlank()) supportColor else MaterialTheme.colorScheme.primary
+                tint = contentColor
             )
             Spacer(modifier = Modifier.width(8.dp))
             BasicTextField(
@@ -103,25 +103,19 @@ internal fun FavoriteTopSearchField(
                     }
                 }
             )
-            if (!resultText.isNullOrBlank()) {
-                Text(
-                    text = resultText,
-                    color = supportColor.copy(alpha = 0.86f),
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    modifier = Modifier.padding(start = 8.dp, end = 2.dp)
-                )
-            }
-            IconButton(
-                onClick = onClose,
-                modifier = Modifier.size(36.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Clear,
-                    contentDescription = "收起搜索",
-                    modifier = Modifier.size(20.dp),
-                    tint = supportColor
-                )
+            resultCount?.let { SearchResultCount(it) }
+            if (value.isNotEmpty()) {
+                IconButton(
+                    onClick = { onValueChange("") },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Clear,
+                        contentDescription = "清空搜索",
+                        modifier = Modifier.size(20.dp),
+                        tint = supportColor
+                    )
+                }
             }
         }
     }

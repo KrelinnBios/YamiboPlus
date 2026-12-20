@@ -32,6 +32,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Checklist
@@ -692,14 +693,20 @@ fun FavoritePage(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (isSearchBarExpanded) {
+                    IconButton(onClick = {
+                        searchQuery = ""
+                        isSearchBarExpanded = false
+                    }) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "退出搜索",
+                            tint = topBarContentColor
+                        )
+                    }
                     FavoriteTopSearchField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        onClose = {
-                            searchQuery = ""
-                            isSearchBarExpanded = false
-                        },
-                        resultText = if (isSearching) "${searchedFavoriteList.size}项" else null,
+                        resultCount = searchedFavoriteList.size.takeIf { isSearching },
                         modifier = Modifier
                             .weight(1f)
                             .padding(start = 6.dp, end = if (isInManageMode) 6.dp else 2.dp)

@@ -138,6 +138,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import org.shirakawatyu.yamibo.novel.R
 import org.shirakawatyu.yamibo.novel.ui.component.ReaderProgressSlider
+import org.shirakawatyu.yamibo.novel.ui.component.SearchResultCount
 import org.shirakawatyu.yamibo.novel.ui.component.ReaderSettingSlider
 import org.shirakawatyu.yamibo.novel.ui.state.ChapterInfo
 import org.shirakawatyu.yamibo.novel.ui.state.GlobalChapter
@@ -1195,7 +1196,7 @@ fun ChapterDrawerContent(
                                 color = MaterialTheme.colorScheme.onSurface
                             ),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.weight(1f),
                             decorationBox = { innerTextField ->
                                 Box(contentAlignment = Alignment.CenterStart) {
                                     if (query.isEmpty()) {
@@ -1209,6 +1210,7 @@ fun ChapterDrawerContent(
                                 }
                             }
                         )
+                        if (query.isNotBlank()) SearchResultCount(processed.size)
                     }
                 }
             } else {

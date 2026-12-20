@@ -726,7 +726,9 @@ fun HistoryPage(navController: NavController) {
                 placeholder = localizedUiText("支持组合查询"),
                 onSubmit = { searchFocus.clearFocus() },
                 onClear = { searchQuery = "" },
-                modifier = Modifier.padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 4.dp),
+                surroundingColor = pageBackground,
+                resultCount = filteredEntries.size.takeIf { searchQuery.isNotBlank() || selectedStartDateMillis != null },
+                modifier = Modifier.padding(horizontal = AccountListCardSpacing.Edge).padding(top = 8.dp, bottom = 4.dp),
                 trailingActions = {
                     val scheme = MaterialTheme.colorScheme
                     IconButton(
@@ -757,7 +759,7 @@ fun HistoryPage(navController: NavController) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
+                            .padding(horizontal = AccountListCardSpacing.Edge)
                             .padding(top = 4.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {

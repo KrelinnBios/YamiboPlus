@@ -14,7 +14,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -23,6 +25,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboFocusBorderColor
 import org.shirakawatyu.yamibo.novel.util.localizedUiText
+
+@Composable
+internal fun SearchResultCount(count: Int, pageOnly: Boolean = false) {
+    Text(
+        text = localizedUiText(if (pageOnly) "本页 ${count} 项" else "${count} 项"),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(start = 8.dp, end = 4.dp)
+    )
+}
 
 @Composable
 internal fun YamiboSearchField(
@@ -34,17 +48,28 @@ internal fun YamiboSearchField(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     submitFromIcon: Boolean = false,
+    surroundingColor: Color = MaterialTheme.colorScheme.background,
+    resultCount: Int? = null,
+    resultCountIsPageOnly: Boolean = false,
     trailingActions: @Composable RowScope.() -> Unit = {}
 ) {
     var focused by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val focusColor = yamiboFocusBorderColor()
+    val focusLuminance = focusColor.luminance()
+    val backgroundLuminance = surroundingColor.luminance()
+    val focusContrast = (maxOf(focusLuminance, backgroundLuminance) + 0.05f) /
+        (minOf(focusLuminance, backgroundLuminance) + 0.05f)
+    val highlightBorder = focused && focusContrast >= 3f
     val textStyle = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp)
     Surface(
         modifier = modifier.fillMaxWidth().height(46.dp),
         shape = RoundedCornerShape(12.dp),
         color = colors.surface,
-        border = BorderStroke(if (focused) 2.dp else 1.dp, if (focused) focusColor else colors.outline)
+        border = BorderStroke(
+            if (highlightBorder) 2.dp else 1.dp,
+            if (highlightBorder) focusColor else colors.outline
+        )
     ) {
         Row(
             Modifier.fillMaxSize().padding(end = 4.dp),
@@ -59,6 +84,7 @@ internal fun YamiboSearchField(
                     Icon(
                         Icons.Default.Search,
                         contentDescription = localizedUiText("搜索"),
+                        tint = colors.onSurface,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -66,7 +92,7 @@ internal fun YamiboSearchField(
                 Spacer(Modifier.width(12.dp))
                 Icon(
                     Icons.Default.Search, contentDescription = null,
-                    tint = if (focused) colors.primary else colors.onSurfaceVariant,
+                    tint = colors.onSurface,
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(Modifier.width(8.dp))
@@ -79,7 +105,11 @@ internal fun YamiboSearchField(
                 textStyle = textStyle.copy(color = colors.onSurface),
                 cursorBrush = SolidColor(focusColor),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+                keyboardActions = KeyboardActions(
+                    onSearch = { onSubmit() },
+                    onDone = { onSubmit() },
+                    onGo = { onSubmit() }
+                ),
                 modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused }
                     .semantics { contentDescription = placeholder },
                 decorationBox = { innerTextField ->
@@ -97,6 +127,7 @@ internal fun YamiboSearchField(
                     }
                 }
             )
+            resultCount?.let { SearchResultCount(it, pageOnly = resultCountIsPageOnly) }
             if (value.isNotBlank()) {
                 IconButton(onClick = onClear, enabled = enabled, modifier = Modifier.size(36.dp)) {
                     Icon(

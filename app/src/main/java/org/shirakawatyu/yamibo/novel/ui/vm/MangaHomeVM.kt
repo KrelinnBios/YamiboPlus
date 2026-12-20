@@ -140,6 +140,7 @@ class MangaHomeVM : ViewModel() {
                     _uiState.update {
                         it.copy(
                             items = deduped,
+                            resultQuery = requestState.query.trim().takeIf { searching },
                             page = 1,
                             isLoading = false,
                             hasMore = !searching && loaded.isNotEmpty()

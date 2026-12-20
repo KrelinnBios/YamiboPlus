@@ -28,6 +28,7 @@ import org.shirakawatyu.yamibo.novel.bean.forum.ForumSearchItem
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumSearchPage
 import org.shirakawatyu.yamibo.novel.repository.ForumRepository
 import org.shirakawatyu.yamibo.novel.ui.component.AccountListCard
+import org.shirakawatyu.yamibo.novel.ui.component.AccountListCardSpacing
 import org.shirakawatyu.yamibo.novel.util.forum.ForumBlockedItem
 import org.shirakawatyu.yamibo.novel.util.forum.ForumBlocklistManager
 import org.shirakawatyu.yamibo.novel.util.localizedUiText
@@ -42,7 +43,8 @@ internal class ForumSearchVM : ViewModel() {
     var error by mutableStateOf<String?>(null)
         private set
     private var requestedUrl: String? = null
-    private var keyword = ""
+    private var keyword by mutableStateOf("")
+    val showsSubmittedSearch: Boolean get() = keyword.isNotBlank() && query.trim() == keyword
 
     fun search(url: String? = null) {
         if (loading || (url == null && query.isBlank())) return
@@ -75,7 +77,12 @@ internal fun NativeForumSearchPage(nav: NavController, vm: ForumSearchVM = viewM
     val scheme = MaterialTheme.colorScheme
     val blocking by ForumBlocklistManager.enabled.collectAsState()
     val blocked by ForumBlocklistManager.items.collectAsState()
-    val result = vm.result
+    val result = vm.result.takeIf { vm.showsSubmittedSearch }
+    val visibleError = vm.error.takeIf { vm.showsSubmittedSearch }
+    val rows = result?.items.orEmpty()
+        .filterNot { isBlocked(ForumBlockedItem.TYPE_THREAD, it.id, it.authorId, blocking, blocked) }
+        .distinctBy { it.id }
+    val showHint = !vm.loading && visibleError == null && result == null
     val list = key(result?.page) { rememberLazyListState() }
     val canSearch = !vm.loading && vm.query.isNotBlank()
     fun submit() {
@@ -92,23 +99,33 @@ internal fun NativeForumSearchPage(nav: NavController, vm: ForumSearchVM = viewM
             placeholder = localizedUiText("输入帖子关键词"),
             onSubmit = ::submit,
             onClear = { vm.query = "" },
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = AccountListCardSpacing.Edge)
+                .padding(top = 10.dp, bottom = if (showHint) 0.dp else 10.dp),
             enabled = !vm.loading,
-            submitFromIcon = true
+            submitFromIcon = true,
+            resultCount = rows.size.takeIf { result != null && !vm.loading && visibleError == null },
+            resultCountIsPageOnly = result?.let { it.totalPages > 1 || it.previousUrl != null || it.nextUrl != null } == true
         )
 
         if (vm.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        vm.error?.let { message ->
+        visibleError?.let { message ->
             TextButton(onClick = vm::retry, modifier = Modifier.fillMaxWidth()) {
                 Text(message + localizedUiText("，点击重试"))
             }
         }
+        if (showHint) {
+            Text(
+                localizedUiText("输入关键词后，点放大镜或键盘上的「搜索」。"),
+                Modifier.fillMaxWidth().padding(horizontal = AccountListCardSpacing.Edge, vertical = 8.dp),
+                color = scheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
         if (result != null) {
-            val rows = result.items.filterNot { isBlocked(ForumBlockedItem.TYPE_THREAD, it.id, it.authorId, blocking, blocked) }
             if (rows.isEmpty()) {
                 Text(
                     localizedUiText("没有可显示的搜索结果"),
-                    Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    Modifier.padding(horizontal = AccountListCardSpacing.Edge, vertical = 14.dp),
                     color = scheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -116,10 +133,13 @@ internal fun NativeForumSearchPage(nav: NavController, vm: ForumSearchVM = viewM
             LazyColumn(
                 state = list,
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(start = 12.dp, top = 2.dp, end = 12.dp, bottom = 8.dp),
+                contentPadding = PaddingValues(
+                    start = AccountListCardSpacing.Edge, top = 2.dp,
+                    end = AccountListCardSpacing.Edge, bottom = 8.dp
+                ),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(rows.distinctBy { it.id }, key = { it.id }) { item ->
+                items(rows, key = { it.id }) { item ->
                     ForumSearchResultCard(
                         item = item,
                         onOpen = { nav.navigate("NativeThreadPage/${item.id}") },

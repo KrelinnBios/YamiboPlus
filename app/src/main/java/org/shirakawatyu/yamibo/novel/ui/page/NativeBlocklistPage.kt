@@ -139,18 +139,25 @@ fun NativeBlocklistPage(
                     .height(56.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = headerContent)
+                IconButton(onClick = {
+                    if (isSearchBarExpanded) {
+                        searchText = ""
+                        isSearchBarExpanded = false
+                    } else {
+                        onBack()
+                    }
+                }) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        if (isSearchBarExpanded) "退出搜索" else "返回",
+                        tint = headerContent
+                    )
                 }
                 if (isSearchBarExpanded) {
                     FavoriteTopSearchField(
                         value = searchText,
                         onValueChange = { searchText = it },
-                        onClose = {
-                            searchText = ""
-                            isSearchBarExpanded = false
-                        },
-                        resultText = if (searchText.isNotBlank()) "${filteredItems.size}项" else null,
+                        resultCount = filteredItems.size.takeIf { searchText.isNotBlank() },
                         modifier = Modifier
                             .weight(1f)
                             .padding(start = 6.dp, end = 2.dp)

@@ -58,7 +58,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -77,6 +76,7 @@ import kotlinx.coroutines.launch
 import org.shirakawatyu.yamibo.novel.bean.MangaHomeItem
 import org.shirakawatyu.yamibo.novel.global.GlobalData
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboLoadError
+import org.shirakawatyu.yamibo.novel.ui.component.SearchResultCount
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboComponentColors
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboFocusBorderColor
 import org.shirakawatyu.yamibo.novel.ui.vm.BottomNavBarVM
@@ -231,7 +231,6 @@ fun MangaHomePage(
                         }
                     }
                 }
-                var searchFocused by remember { mutableStateOf(false) }
                 val searchFocusColor = yamiboFocusBorderColor()
                 Surface(
                     modifier = Modifier
@@ -239,10 +238,14 @@ fun MangaHomePage(
                         .padding(top = 8.dp)
                         .height(46.dp),
                     shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surface,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
                     border = BorderStroke(
-                        width = if (searchFocused) 2.dp else 1.dp,
-                        color = if (searchFocused) searchFocusColor else MaterialTheme.colorScheme.outline
+                        width = 1.dp,
+                        color = if (state.query.isBlank()) {
+                            MaterialTheme.colorScheme.outline.copy(alpha = 0.20f)
+                        } else {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.60f)
+                        }
                     )
                 ) {
                     Row(
@@ -254,7 +257,7 @@ fun MangaHomePage(
                         Icon(
                             imageVector = Icons.Default.Search,
                             contentDescription = null,
-                            tint = if (searchFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(Modifier.width(8.dp))
@@ -269,9 +272,7 @@ fun MangaHomePage(
                             cursorBrush = SolidColor(searchFocusColor),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { mangaHomeVM.submitSearch() }),
-                            modifier = Modifier
-                                .weight(1f)
-                                .onFocusChanged { searchFocused = it.isFocused },
+                            modifier = Modifier.weight(1f),
                             decorationBox = { innerTextField ->
                                 Box(
                                     modifier = Modifier.fillMaxHeight(),
@@ -290,6 +291,9 @@ fun MangaHomePage(
                                 }
                             }
                         )
+                        if (state.resultQuery == state.query.trim() && !state.isLoading && state.error == null) {
+                            SearchResultCount(state.items.size)
+                        }
                         if (state.query.isNotBlank()) {
                             IconButton(
                                 onClick = mangaHomeVM::clearSearch,
