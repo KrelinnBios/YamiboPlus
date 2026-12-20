@@ -31,7 +31,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
-import org.shirakawatyu.yamibo.novel.ui.component.ReaderSettingSlider
+import org.shirakawatyu.yamibo.novel.ui.component.ReaderBrightnessSlider
+import org.shirakawatyu.yamibo.novel.ui.component.yamiboDialogContainerColor
 
 @Composable
 fun MangaSettingsPanel(
@@ -74,7 +75,7 @@ fun MangaSettingsPanel(
                 .align(Alignment.BottomCenter)
                 .offset(y = offsetY.value.dp)
                 .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
-                .background(MaterialTheme.colorScheme.surface)
+                .background(yamiboDialogContainerColor())
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -103,11 +104,8 @@ fun MangaSettingsPanel(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
             ) {
-                ReaderSettingSlider(
-                    label = "亮度",
+                ReaderBrightnessSlider(
                     value = brightness,
-                    valueRange = 0.20f..1f,
-                    steps = 7,
                     onValueChange = onBrightnessChange,
                     modifier = Modifier.padding(vertical = 6.dp)
                 )

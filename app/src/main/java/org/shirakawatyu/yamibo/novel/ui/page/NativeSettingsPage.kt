@@ -1,6 +1,8 @@
 package org.shirakawatyu.yamibo.novel.ui.page
 
 
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboFormFieldShape
+import org.shirakawatyu.yamibo.novel.ui.theme.yamiboOutlinedInputColors
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -412,6 +414,8 @@ fun NativeSettingsPage(
             title = { Text(LanguageModeUtil.uiText("自定义 DNS 地址")) },
             text = {
                 OutlinedTextField(
+                    colors = yamiboOutlinedInputColors(),
+                    shape = YamiboFormFieldShape,
                     value = customDnsDraft,
                     onValueChange = { customDnsDraft = it },
                     modifier = Modifier.fillMaxWidth(),

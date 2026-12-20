@@ -1,5 +1,6 @@
 package org.shirakawatyu.yamibo.novel.ui.component
 
+import org.shirakawatyu.yamibo.novel.ui.theme.yamiboInputContainerColor
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -65,7 +66,7 @@ internal fun YamiboSearchField(
     Surface(
         modifier = modifier.fillMaxWidth().height(46.dp),
         shape = RoundedCornerShape(12.dp),
-        color = colors.surface,
+        color = yamiboInputContainerColor(),
         border = BorderStroke(
             if (highlightBorder) 2.dp else 1.dp,
             if (highlightBorder) focusColor else colors.outline

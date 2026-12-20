@@ -1,5 +1,8 @@
 package org.shirakawatyu.yamibo.novel.ui.widget.manga
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboLabeledFormField
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -41,7 +44,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.NavigationDrawerItem
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -132,29 +134,30 @@ fun MangaChapterPanel(
             containerColor = MaterialTheme.colorScheme.surface,
             titleContentColor = MaterialTheme.colorScheme.primary,
             textContentColor = MaterialTheme.colorScheme.onSurface,
-            title = { Text("更新漫画信息") },
+            title = { Text("更新信息") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    YamiboLabeledFormField(
                         value = editTitleText,
                         onValueChange = { editTitleText = it },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("漫画名称") },
+                        label = "漫画名称",
+                        singleLine = false,
                         minLines = 1,
                         maxLines = 2
                     )
-                    OutlinedTextField(
+                    YamiboLabeledFormField(
                         value = editTranslationGroup,
                         onValueChange = { editTranslationGroup = it },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("汉化组") },
+                        label = "汉化组",
                         singleLine = true
                     )
-                    OutlinedTextField(
+                    YamiboLabeledFormField(
                         value = editPublisher,
                         onValueChange = { editPublisher = it },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("发布者") },
+                        label = "发布者",
                         singleLine = true
                     )
                 }

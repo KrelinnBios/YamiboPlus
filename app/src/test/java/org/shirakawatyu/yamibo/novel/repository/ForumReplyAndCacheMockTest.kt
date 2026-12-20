@@ -381,4 +381,62 @@ class ForumReplyAndCacheMockTest {
         assertEquals(1, ratings.size)
         assertTrue(capturedUrls.last().contains("mobile=no"))
     }
+
+    private fun testPollForm(special: Int = 1) =
+        org.shirakawatyu.yamibo.novel.util.forum.DiscuzFormClient.parseForm(
+            """
+            <form action="/forum.php?mod=post&amp;action=newthread&amp;fid=5&amp;topicsubmit=yes" method="post">
+              <input type="hidden" name="formhash" value="example">
+              <input type="hidden" name="special" value="$special">
+              <input name="subject"><textarea name="message"></textarea>
+              <input type="hidden" name="tpolloption" value="1">
+              <input name="polloption[]"><textarea name="polloptions"></textarea>
+              <input name="maxchoices" value="1"><input name="expiration">
+            </form>
+            """.trimIndent(),
+            "https://bbs.yamibo.com/forum.php?mod=post&action=newthread&fid=5&special=$special",
+            "textarea[name=message]"
+        )
+
+    @Test
+    fun createsPollUsingServerFormAndConfirmsRedirect() = runBlocking {
+        val (api, profileApi) = buildServices { error("Unexpected real network path") }
+        var posted: List<Pair<String, String>>? = null
+        val repository = ForumRepository(api = api, profileApi = profileApi,
+            createThreadFormSubmitter = { action, fields, referer ->
+                assertTrue(action.contains("fid=5"))
+                assertTrue(referer.contains("special=1"))
+                posted = fields
+                "<html><body>posted</body></html>" to "https://bbs.yamibo.com/thread-123-1-1.html"
+            })
+        repository.createThread("5", "投票测试", "测试正文", pollOptions = listOf(" 第一项 ", "第二项"),
+            maxChoices = 2, expirationDays = 7, loadedForm = testPollForm())
+        val fields = requireNotNull(posted)
+        assertEquals(listOf("第一项", "第二项"), fields.filter { it.first == "polloption[]" }.map { it.second })
+        assertEquals("1", fields.toMap()["special"])
+        assertEquals("1", fields.toMap()["tpolloption"])
+        assertEquals("2", fields.toMap()["maxchoices"])
+        assertEquals("7", fields.toMap()["expiration"])
+        assertNull(fields.toMap()["polloptions"])
+    }
+
+    @Test
+    fun rejectsInvalidPollBeforeSendingAndSurfacesForumRejection() = runBlocking {
+        val (api, profileApi) = buildServices { error("Unexpected real network path") }
+        var sent = 0
+        val repository = ForumRepository(api = api, profileApi = profileApi,
+            createThreadFormSubmitter = { action, _, _ ->
+                sent++
+                "<div id='messagetext'><p>权限不足</p></div>" to action
+            })
+        suspend fun fails(form: org.shirakawatyu.yamibo.novel.util.forum.DiscuzForm, options: List<String>) =
+            runCatching {
+                repository.createThread("5", "测试", "正文", pollOptions = options, loadedForm = form)
+            }.isFailure
+        assertTrue(fails(testPollForm(), listOf("重复", "重复")))
+        assertTrue(fails(testPollForm(special = 0), listOf("a", "b")))
+        assertEquals(0, sent)
+        assertTrue(fails(testPollForm(), listOf("a", "b")))
+        assertEquals(1, sent)
+    }
 }

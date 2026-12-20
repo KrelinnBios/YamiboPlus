@@ -136,6 +136,10 @@ import org.shirakawatyu.yamibo.novel.ui.vm.ForumVM
 import org.shirakawatyu.yamibo.novel.ui.page.OtherWebPage
 import org.shirakawatyu.yamibo.novel.ui.page.ReaderPage
 import org.shirakawatyu.yamibo.novel.ui.page.ReaderWebPage
+import org.shirakawatyu.yamibo.novel.ui.component.yamiboDialogBorder
+import org.shirakawatyu.yamibo.novel.ui.component.ReaderBrightnessOverlay
+import org.shirakawatyu.yamibo.novel.util.reader.ReadingBrightness
+import org.shirakawatyu.yamibo.novel.ui.component.yamiboDialogContainerColor
 import org.shirakawatyu.yamibo.novel.ui.component.AppUpdateDialog
 import org.shirakawatyu.yamibo.novel.ui.component.LegacyMigrationNoticeDialog
 import org.shirakawatyu.yamibo.novel.ui.theme.YamiboAppTheme
@@ -397,9 +401,9 @@ private fun ClipboardLinkHint(
                     .padding(horizontal = 18.dp)
                     .padding(bottom = lockedNavHeight + 52.dp),
                 shape = RoundedCornerShape(22.dp),
-                tonalElevation = 4.dp,
                 shadowElevation = 12.dp,
-                color = MaterialTheme.colorScheme.surface
+                color = yamiboDialogContainerColor(),
+                border = yamiboDialogBorder()
             ) {
                 Column(
                     modifier = Modifier.padding(start = 18.dp, top = 14.dp, end = 12.dp, bottom = 14.dp)
@@ -429,7 +433,7 @@ private fun ClipboardLinkHint(
                         Surface(
                             modifier = Modifier.clickable { onDismiss() },
                             shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.surface
+                            color = androidx.compose.ui.graphics.Color.Transparent
                         ) {
                             Text(
                                 text = "以后再说",
@@ -633,6 +637,8 @@ fun App(webChromeClient: WebChromeClient) {
                         val stateOwner = LocalViewModelStoreOwner.current
                         val navBackStackEntry by navController.currentBackStackEntryAsState()
                         val currentRoute = navBackStackEntry?.destination?.route
+                        val interfaceBrightness by ReadingBrightness.interfaceBrightness.collectAsState()
+                        LaunchedEffect(Unit) { ReadingBrightness.loadInterface(context) }
                         val bottomNavBarVM: BottomNavBarVM = viewModel(stateOwner!!)
                         suspend fun openPendingForumPost(url: String) {
                             GlobalData.lastClipboardUrl = url
@@ -1964,6 +1970,12 @@ fun App(webChromeClient: WebChromeClient) {
                                         GlobalData.lastClipboardUrl = detectedClipboardUrl
                                         showClipboardHint = false
                                     }
+                                )
+                            }
+                            if (ReadingBrightness.showsInterfaceOverlay(currentRoute)) {
+                                ReaderBrightnessOverlay(
+                                    interfaceBrightness,
+                                    Modifier.matchParentSize().zIndex(90f)
                                 )
                             }
                             LegacyMigrationNoticeDialog(

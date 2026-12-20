@@ -1,5 +1,6 @@
 package org.shirakawatyu.yamibo.novel.ui.page
 
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboLabeledFormField
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -86,17 +87,17 @@ internal fun NativeLoginPage(nav: NavController) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (!ready && error == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-            OutlinedTextField(username, { username = it }, Modifier.fillMaxWidth(), label = { Text(localizedUiText("用户名")) },
+            YamiboLabeledFormField(username, { username = it }, Modifier.fillMaxWidth(), label = localizedUiText("用户名"),
                 singleLine = true, enabled = !submitting)
-            OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text(localizedUiText("密码")) },
+            YamiboLabeledFormField(password, { password = it }, Modifier.fillMaxWidth(), label = localizedUiText("密码"),
                 singleLine = true, visualTransformation = PasswordVisualTransformation(), enabled = !submitting,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
             if (choices.isNotEmpty()) {
                 EditorChoice(localizedUiText("安全问题"), question, choices, !submitting) { question = it; answer = "" }
             }
             if (question != "0") {
-                OutlinedTextField(answer, { answer = it }, Modifier.fillMaxWidth(), label = { Text(localizedUiText("安全问题答案")) },
-                    singleLine = true, enabled = !submitting, visualTransformation = PasswordVisualTransformation())
+                YamiboLabeledFormField(answer, { answer = it }, Modifier.fillMaxWidth(), label = localizedUiText("安全问题答案"),
+                singleLine = true, enabled = !submitting, visualTransformation = PasswordVisualTransformation())
             }
             error?.let { Text(localizedUiText(it), color = MaterialTheme.colorScheme.error) }
             Button(

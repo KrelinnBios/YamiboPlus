@@ -1037,6 +1037,118 @@ enum class YamiboAppTheme(val label: String, val isDark: Boolean, val scheme: Co
         )
     ),
 
+    LEMON_LIGHT(
+        label = "\u871C\u67E0\u00B7\u6D45",
+        isDark = false,
+        scheme = yamiboLightScheme(
+            primary = Color(0xFF6F6911),
+            primaryContainer = Color(0xFFF8F19B),
+            secondary = Color(0xFF6D6A36),
+            secondaryContainer = Color(0xFFF1EFCB),
+            background = Color(0xFFFCFBF1),
+            surface = Color(0xFFFFFEFA),
+            surfaceVariant = Color(0xFFF1F0D7)
+        )
+    ),
+
+    LEMON_DARK(
+        label = "\u871C\u67E0\u00B7\u6DF1",
+        isDark = true,
+        scheme = yamiboDarkScheme(
+            primary = Color(0xFFE3DC82),
+            primaryContainer = Color(0xFF5D591D),
+            secondary = Color(0xFFD1CFA8),
+            secondaryContainer = Color(0xFF4F4D2E),
+            background = Color(0xFF1D1C13),
+            surface = Color(0xFF302F1D),
+            surfaceVariant = Color(0xFF4E4C31)
+        )
+    ),
+
+    SPROUT_LIGHT(
+        label = "\u9752\u82BD\u00B7\u6D45",
+        isDark = false,
+        scheme = yamiboLightScheme(
+            primary = Color(0xFF356F11),
+            primaryContainer = Color(0xFFBFF89B),
+            secondary = Color(0xFF4B6D36),
+            secondaryContainer = Color(0xFFD9F1CB),
+            background = Color(0xFFF5FCF1),
+            surface = Color(0xFFFCFFFA),
+            surfaceVariant = Color(0xFFE1F1D7)
+        )
+    ),
+
+    SPROUT_DARK(
+        label = "\u9752\u82BD\u00B7\u6DF1",
+        isDark = true,
+        scheme = yamiboDarkScheme(
+            primary = Color(0xFFA7E382),
+            primaryContainer = Color(0xFF365D1D),
+            secondary = Color(0xFFB8D1A8),
+            secondaryContainer = Color(0xFF3B4F2E),
+            background = Color(0xFF171D13),
+            surface = Color(0xFF24301D),
+            surfaceVariant = Color(0xFF3C4E31)
+        )
+    ),
+
+    ORCHID_LIGHT(
+        label = "\u5170\u82B1\u00B7\u6D45",
+        isDark = false,
+        scheme = yamiboLightScheme(
+            primary = Color(0xFF67116F),
+            primaryContainer = Color(0xFFF09BF8),
+            secondary = Color(0xFF69366D),
+            secondaryContainer = Color(0xFFEECBF1),
+            background = Color(0xFFFBF1FC),
+            surface = Color(0xFFFEFAFF),
+            surfaceVariant = Color(0xFFEFD7F1)
+        )
+    ),
+
+    ORCHID_DARK(
+        label = "\u5170\u82B1\u00B7\u6DF1",
+        isDark = true,
+        scheme = yamiboDarkScheme(
+            primary = Color(0xFFE9A7EF),
+            primaryContainer = Color(0xFF581D5D),
+            secondary = Color(0xFFCEA8D1),
+            secondaryContainer = Color(0xFF4D2E4F),
+            background = Color(0xFF1C131D),
+            surface = Color(0xFF2E1D30),
+            surfaceVariant = Color(0xFF4C314E)
+        )
+    ),
+
+    ROSEBERRY_LIGHT(
+        label = "\u73AB\u679C\u00B7\u6D45",
+        isDark = false,
+        scheme = yamiboLightScheme(
+            primary = Color(0xFF6F1144),
+            primaryContainer = Color(0xFFF89BCE),
+            secondary = Color(0xFF6D3654),
+            secondaryContainer = Color(0xFFF1CBE0),
+            background = Color(0xFFFCF1F7),
+            surface = Color(0xFFFFFAFC),
+            surfaceVariant = Color(0xFFF1D7E6)
+        )
+    ),
+
+    ROSEBERRY_DARK(
+        label = "\u73AB\u679C\u00B7\u6DF1",
+        isDark = true,
+        scheme = yamiboDarkScheme(
+            primary = Color(0xFFEFA7CF),
+            primaryContainer = Color(0xFF5D1D40),
+            secondary = Color(0xFFD1A8BF),
+            secondaryContainer = Color(0xFF4F2E40),
+            background = Color(0xFF1D1319),
+            surface = Color(0xFF301D27),
+            surfaceVariant = Color(0xFF4E3141)
+        )
+    ),
+
     WHITE(
         label = "月白",
         isDark = false,
@@ -1341,6 +1453,31 @@ enum class YamiboThemePalette(
         YamiboAppTheme.STONE_DARK,
         themeSwatches(YamiboAppTheme.STONE_LIGHT, YamiboAppTheme.STONE_DARK)
     ),
+    LEMON(
+        "\u871C\u67E0",
+        YamiboAppTheme.LEMON_LIGHT,
+        YamiboAppTheme.LEMON_DARK,
+        themeSwatches(YamiboAppTheme.LEMON_LIGHT, YamiboAppTheme.LEMON_DARK)
+    ),
+    SPROUT(
+        "\u9752\u82BD",
+        YamiboAppTheme.SPROUT_LIGHT,
+        YamiboAppTheme.SPROUT_DARK,
+        themeSwatches(YamiboAppTheme.SPROUT_LIGHT, YamiboAppTheme.SPROUT_DARK)
+    ),
+    ORCHID(
+        "\u5170\u82B1",
+        YamiboAppTheme.ORCHID_LIGHT,
+        YamiboAppTheme.ORCHID_DARK,
+        themeSwatches(YamiboAppTheme.ORCHID_LIGHT, YamiboAppTheme.ORCHID_DARK)
+    ),
+    ROSEBERRY(
+        "\u73AB\u679C",
+        YamiboAppTheme.ROSEBERRY_LIGHT,
+        YamiboAppTheme.ROSEBERRY_DARK,
+        themeSwatches(YamiboAppTheme.ROSEBERRY_LIGHT, YamiboAppTheme.ROSEBERRY_DARK)
+    ),
+
     WHITE(
         "月白",
         YamiboAppTheme.WHITE,
@@ -1357,12 +1494,13 @@ enum class YamiboThemePalette(
     fun resolve(isDark: Boolean): YamiboAppTheme = if (isDark) darkTheme else lightTheme
 
     companion object {
-        internal val displayOrder = listOf(
-            CLASSIC, CRIMSON, ORANGE, CORAL, CHESTNUT, AMBER, DUNE, SAFFRON,
-            GOLD, LIME, MOSS, GREEN, SAGE, STONE, JADE, TEAL,
-            CYAN, GLACIER, FJORD, MIST, BLUE, DEEP_SEA, COBALT, INDIGO,
-            IRIS, PURPLE, LILAC, MAGENTA, WINE, SAKURA, WHITE, BLACK
-        )
+        internal val displayOrder by lazy {
+            val colors = entries
+                .filterNot { it == CLASSIC || it == WHITE || it == BLACK }
+                // Start on the red side of the wheel, using the color shown in the first swatch.
+                .sortedBy { (it.swatches.first().rgbHueDegrees() + 15f) % 360f }
+            listOf(CLASSIC) + colors + listOf(WHITE, BLACK)
+        }
 
         val DEFAULT = CLASSIC
 
@@ -1400,6 +1538,11 @@ enum class YamiboThemePalette(
             YamiboAppTheme.SAFFRON_LIGHT, YamiboAppTheme.SAFFRON_DARK -> SAFFRON
             YamiboAppTheme.SAGE_LIGHT, YamiboAppTheme.SAGE_DARK -> SAGE
             YamiboAppTheme.STONE_LIGHT, YamiboAppTheme.STONE_DARK -> STONE
+            YamiboAppTheme.LEMON_LIGHT, YamiboAppTheme.LEMON_DARK -> LEMON
+            YamiboAppTheme.SPROUT_LIGHT, YamiboAppTheme.SPROUT_DARK -> SPROUT
+            YamiboAppTheme.ORCHID_LIGHT, YamiboAppTheme.ORCHID_DARK -> ORCHID
+            YamiboAppTheme.ROSEBERRY_LIGHT, YamiboAppTheme.ROSEBERRY_DARK -> ROSEBERRY
+
             YamiboAppTheme.WHITE -> WHITE
             YamiboAppTheme.BLACK -> BLACK
         }

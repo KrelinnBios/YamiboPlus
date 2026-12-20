@@ -1,5 +1,7 @@
 package org.shirakawatyu.yamibo.novel.ui.page
 
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboLabeledFormField
+import org.shirakawatyu.yamibo.novel.ui.theme.yamiboInputContainerColor
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -7,6 +9,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import org.shirakawatyu.yamibo.novel.util.forum.PollDraft
+import org.shirakawatyu.yamibo.novel.util.forum.MAX_POLL_OPTIONS
+import org.shirakawatyu.yamibo.novel.util.forum.MAX_POLL_OPTION_LENGTH
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -180,7 +187,7 @@ internal fun NativeEditorPage(url: String, nav: NavController, vm: NativeEditorV
             )
             Surface(
                 shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                color = yamiboInputContainerColor(),
                 border = BorderStroke(
                     width = if (editorFocused) 1.5.dp else 1.dp,
                     color = if (editorFocused) yamiboFocusBorderColor()
@@ -335,6 +342,9 @@ internal fun NativeEditorPage(url: String, nav: NavController, vm: NativeEditorV
                     }
                 }
             }
+            data.poll?.let { poll ->
+                PollEditorSection(poll, enabled) { vm.change(data.copy(poll = it)) }
+            }
             val showCategory = vm.categories.isNotEmpty() && (target.blog || !target.editing)
             if (showCategory || target.blog) {
                 Surface(
@@ -384,7 +394,84 @@ internal fun NativeEditorPage(url: String, nav: NavController, vm: NativeEditorV
         }
         Button(onClick = { vm.submit(target) }, enabled = enabled && !vm.uploadingImage,
             modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-            Text(localizedUiText(if (sending) "正在提交…" else if (target.editing) "保存修改" else "发表"))
+            Text(localizedUiText(if (sending) "正在提交…" else if (target.editing) "保存修改" else if (target.poll) "发布投票" else "发表"))
+        }
+    }
+}
+
+@Composable
+private fun PollEditorSection(
+    draft: PollDraft,
+    enabled: Boolean,
+    onChange: (PollDraft) -> Unit
+) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(localizedUiText("投票设置"), style = MaterialTheme.typography.titleMedium)
+            Text(
+                localizedUiText("至少填写两个选项。最多可选 1 项就是单选。"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            draft.options.forEachIndexed { index, value ->
+                YamiboLabeledFormField(
+                    value = value,
+                    onValueChange = { text ->
+                        if (text.length <= MAX_POLL_OPTION_LENGTH) {
+                            onChange(draft.copy(options = draft.options.toMutableList().apply { this[index] = text }))
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = enabled,
+                    label = localizedUiText("选项 ${index + 1}"),
+                    trailingIcon = if (draft.options.size > 2) {
+                        {
+                            IconButton(
+                                enabled = enabled,
+                                onClick = {
+                                    val options = draft.options.filterIndexed { i, _ -> i != index }
+                                    val maximum = draft.maxChoices.toIntOrNull()
+                                    onChange(draft.copy(
+                                        options = options,
+                                        maxChoices = if (maximum != null && maximum > options.size) {
+                                            options.size.toString()
+                                        } else draft.maxChoices
+                                    ))
+                                }
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = localizedUiText("移除选项 ${index + 1}"))
+                            }
+                        }
+                    } else null
+                )
+            }
+            TextButton(
+                enabled = enabled && draft.options.size < MAX_POLL_OPTIONS,
+                onClick = { onChange(draft.copy(options = draft.options + "")) }
+            ) { Text(localizedUiText("添加选项")) }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                YamiboLabeledFormField(
+                    value = draft.maxChoices,
+                    onValueChange = { if (it.length <= 2 && it.all(Char::isDigit)) onChange(draft.copy(maxChoices = it)) },
+                    modifier = Modifier.weight(1f),
+                    enabled = enabled,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    label = localizedUiText("最多可选项数")
+                )
+                YamiboLabeledFormField(
+                    value = draft.expiration,
+                    onValueChange = { if (it.length <= 3 && it.all(Char::isDigit)) onChange(draft.copy(expiration = it)) },
+                    modifier = Modifier.weight(1f),
+                    enabled = enabled,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    label = localizedUiText("截止天数"),
+                    placeholder = localizedUiText("不限")
+                )
+            }
         }
     }
 }

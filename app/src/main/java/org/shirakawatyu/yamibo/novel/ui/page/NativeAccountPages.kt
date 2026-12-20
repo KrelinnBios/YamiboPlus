@@ -1,5 +1,6 @@
 package org.shirakawatyu.yamibo.novel.ui.page
 
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboLabeledFormField
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,7 +36,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -499,10 +499,10 @@ private fun ProfileEditDialog(
                     )
                 } else {
                     editableItems.forEach { item ->
-                        OutlinedTextField(
+                        YamiboLabeledFormField(
                             value = drafts[item.name].orEmpty(),
                             onValueChange = { drafts[item.name] = it },
-                            label = { Text(LanguageModeUtil.displayText(item.label.ifBlank { item.name })) },
+                            label = LanguageModeUtil.displayText(item.label.ifBlank { item.name }),
                             singleLine = !item.isLongText,
                             maxLines = if (item.isLongText) 4 else 1,
                             modifier = Modifier.fillMaxWidth()

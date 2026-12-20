@@ -1,5 +1,6 @@
 package org.shirakawatyu.yamibo.novel.ui.widget.favorite
 
+import org.shirakawatyu.yamibo.novel.ui.theme.yamiboInputContainerColor
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -41,7 +42,7 @@ internal fun FavoriteTopSearchField(
     resultCount: Int? = null,
     modifier: Modifier = Modifier
 ) {
-    val containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
+    val containerColor = yamiboInputContainerColor()
     val borderColor = if (value.isBlank()) {
         MaterialTheme.colorScheme.outline.copy(alpha = 0.20f)
     } else {

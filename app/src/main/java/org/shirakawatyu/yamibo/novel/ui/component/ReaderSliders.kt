@@ -1,6 +1,11 @@
 package org.shirakawatyu.yamibo.novel.ui.component
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.graphics.Color
+import org.shirakawatyu.yamibo.novel.util.reader.ReadingBrightness
+import org.shirakawatyu.yamibo.novel.util.localizedUiText
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -14,6 +19,28 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+internal val ReaderSettingRowMinHeight = 48.dp
+
+@Composable
+internal fun ReaderBrightnessSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) = ReaderSettingSlider(
+    label = localizedUiText("亮度"),
+    value = value,
+    valueRange = ReadingBrightness.MIN..ReadingBrightness.DEFAULT,
+    steps = ReadingBrightness.SLIDER_STEPS,
+    onValueChange = onValueChange,
+    modifier = modifier
+)
+
+@Composable
+internal fun ReaderBrightnessOverlay(brightness: Float, modifier: Modifier = Modifier) {
+    val dim = 1f - ReadingBrightness.normalized(brightness)
+    if (dim > 0f) Box(modifier.background(Color.Black.copy(alpha = dim)))
+}
 
 @Composable
 fun ReaderProgressSlider(
@@ -45,7 +72,7 @@ fun ReaderSettingSlider(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp),
+            .heightIn(min = ReaderSettingRowMinHeight),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(

@@ -1,5 +1,6 @@
 package org.shirakawatyu.yamibo.novel.ui.page
 
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboLabeledFormField
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -47,13 +48,12 @@ import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog as AlertDial
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboDropdownMenu
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboDropdownItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -589,14 +589,11 @@ fun FavoritePage(
                     else topBarContentColor.copy(alpha = 0.38f)
                 )
             }
-            DropdownMenu(
+            YamiboDropdownMenu(
                 expanded = menuExpanded,
-                onDismissRequest = { menuExpanded = false },
-                modifier = Modifier
-                    .width(180.dp)
-                    .background(MaterialTheme.colorScheme.surface)
+                onDismissRequest = { menuExpanded = false }
             ) {
-                DropdownMenuItem(
+                YamiboDropdownItem(
                     text = { Text("管理收藏") },
                     leadingIcon = {
                         Icon(
@@ -612,7 +609,7 @@ fun FavoritePage(
                     }
                 )
                 if (hasFailedUpdates) {
-                    DropdownMenuItem(
+                    YamiboDropdownItem(
                         text = { Text("重试失败项 (${failedUpdateUrls.size})") },
                         leadingIcon = {
                             Icon(
@@ -777,16 +774,13 @@ fun FavoritePage(
                             }
 
                             // 下拉菜单
-                            DropdownMenu(
+                            YamiboDropdownMenu(
                                 expanded = categoryMenuExpanded,
                                 onDismissRequest = { categoryMenuExpanded = false },
-                                offset = DpOffset(x = 0.dp, y = 16.dp),
-                                modifier = Modifier.width(120.dp),
-                                containerColor = componentColors.baseRow,
-                                shape = RoundedCornerShape(12.dp)
+                                offset = DpOffset(x = 0.dp, y = 16.dp)
                             ) {
                                 categoryOptions.forEach { (typeId, name, color) ->
-                                    DropdownMenuItem(
+                                    YamiboDropdownItem(
                                         contentPadding = PaddingValues(start = 12.dp, end = 16.dp),
                                         text = {
                                             Row(
@@ -1471,7 +1465,7 @@ fun FavoritePage(
                 containerColor = MaterialTheme.colorScheme.surface,
                 titleContentColor = MaterialTheme.colorScheme.primary,
                 textContentColor = MaterialTheme.colorScheme.onSurface,
-                title = { Text("漫画更新检查") },
+                title = { Text("更新检查") },
                 text = {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1506,27 +1500,28 @@ fun FavoritePage(
                         if (selectedStrategy == MangaUpdateCheckStrategy.SEARCH) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
+                                verticalAlignment = Alignment.Bottom,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                OutlinedTextField(
+                                YamiboLabeledFormField(
                                     value = keyword1,
                                     onValueChange = { keyword1 = it },
                                     singleLine = true,
                                     modifier = Modifier.weight(1f),
-                                    label = { Text("关键词 1") }
+                                    label = "关键词 1"
                                 )
                                 if (showKeyword2) {
-                                    OutlinedTextField(
+                                    YamiboLabeledFormField(
                                         value = keyword2,
                                         onValueChange = { keyword2 = it },
                                         singleLine = true,
                                         modifier = Modifier.weight(1f),
-                                        label = { Text("关键词 2") }
+                                        label = "关键词 2"
                                     )
                                 } else {
                                     Box(
                                         modifier = Modifier
+                                            .padding(bottom = 4.dp)
                                             .size(48.dp)
                                             .clip(RoundedCornerShape(8.dp))
                                             .clickable { showKeyword2 = true },
@@ -1536,12 +1531,12 @@ fun FavoritePage(
                                     }
                                 }
                             }
-                            OutlinedTextField(
+                            YamiboLabeledFormField(
                                 value = bookName,
                                 onValueChange = { bookName = it },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
-                                label = { Text("漫画名称") }
+                                label = "漫画名称"
                             )
                         }
 

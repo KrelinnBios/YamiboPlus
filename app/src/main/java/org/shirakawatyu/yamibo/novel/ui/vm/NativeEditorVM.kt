@@ -29,6 +29,9 @@ import org.shirakawatyu.yamibo.novel.util.forum.BlogImagePublishing
 import org.shirakawatyu.yamibo.novel.util.forum.BlogText
 import org.shirakawatyu.yamibo.novel.util.forum.DiscuzForm
 import org.shirakawatyu.yamibo.novel.util.forum.EditorTarget
+import org.shirakawatyu.yamibo.novel.util.forum.MAX_POLL_OPTIONS
+import org.shirakawatyu.yamibo.novel.util.forum.MAX_POLL_OPTION_LENGTH
+import org.shirakawatyu.yamibo.novel.util.forum.PollDraft
 import org.shirakawatyu.yamibo.novel.util.forum.ForumImageUploader
 import org.shirakawatyu.yamibo.novel.util.forum.UploadedImage
 import org.shirakawatyu.yamibo.novel.util.forum.restoreDraftImage
@@ -58,7 +61,8 @@ internal fun mergeAttachmentFormFields(images: List<UploadedImage>): Map<String,
 
 internal data class EditorDraft(
     val title: String, val body: String, val category: String, val visibility: String, val source: Boolean,
-    val blogOptions: Set<String>
+    val blogOptions: Set<String>,
+    val poll: PollDraft? = null
 )
 
 internal class NativeEditorVM : ViewModel() {
@@ -144,7 +148,7 @@ internal class NativeEditorVM : ViewModel() {
                     val data = if (target.blog) account.loadBlogEditor(target.blogId) else null
                     val fields = data?.form ?: if (target.editing) {
                         forum.loadEditPostForm(target.fid, target.tid, target.pid)
-                    } else forum.loadNewThreadForm(target.fid)
+                    } else forum.loadNewThreadForm(target.fid, poll = target.poll)
                     target.validate(fields)
                     data to fields
                 }
@@ -170,7 +174,8 @@ internal class NativeEditorVM : ViewModel() {
                 val text = if (target.blog) BlogText.read(content) else BlogText(content, false)
                 val initial = EditorDraft(fields["subject"].orEmpty(), text.text,
                     fields[if (target.blog) "classid" else "typeid"].orEmpty(), fields["friend"].orEmpty(), text.source,
-                    blogOptions.keys.filterTo(mutableSetOf()) { fields[it] != null })
+                    blogOptions.keys.filterTo(mutableSetOf()) { fields[it] != null },
+                    poll = if (target.poll) PollDraft() else null)
                 val local = withContext(storage) {
                     val file = draftFile(target)
                     try {
@@ -193,6 +198,18 @@ internal class NativeEditorVM : ViewModel() {
                         body = local.getString("body"),
                         category = category.takeIf { value -> categories.any { it.first == value } } ?: initial.category,
                         source = local.optBoolean("source"),
+                        poll = initial.poll?.let { defaults ->
+                            val restored = local.optJSONArray("pollOptions")?.let { options ->
+                                List(options.length().coerceAtMost(MAX_POLL_OPTIONS)) { index ->
+                                    options.optString(index).take(MAX_POLL_OPTION_LENGTH)
+                                }
+                            }
+                            defaults.copy(
+                                options = restored?.takeIf { it.size >= 2 } ?: defaults.options,
+                                maxChoices = local.optString("pollMaxChoices", "1").take(2),
+                                expiration = local.optString("pollExpiration").take(3)
+                            )
+                        },
                         blogOptions = blogOptions.keys.filterTo(mutableSetOf()) {
                             local.optBoolean(it, it in initial.blogOptions)
                         }
@@ -248,6 +265,13 @@ internal class NativeEditorVM : ViewModel() {
                     .put("makefeed", "makefeed" in data.blogOptions).put("noreply", "noreply" in data.blogOptions)
                     .put("visibility", data.visibility).put("category", data.category)
                     .put("source", data.source)
+                    .apply {
+                        data.poll?.let { poll ->
+                            put("pollOptions", JSONArray(poll.options))
+                            put("pollMaxChoices", poll.maxChoices)
+                            put("pollExpiration", poll.expiration)
+                        }
+                    }
                     .put("uploadedImages", JSONArray().apply {
                         uploadedRecords.forEach { (id, url) ->
                             put(JSONObject().put("id", id).put("url", url))
@@ -337,6 +361,14 @@ internal class NativeEditorVM : ViewModel() {
             else -> null
         }
         if (error != null) return
+        val poll = if (target.poll) {
+            try {
+                requireNotNull(value.poll).validate()
+            } catch (e: IllegalArgumentException) {
+                error = e.message ?: "请检查投票设置"
+                return
+            }
+        } else null
         val attachmentFields = mergeAttachmentFormFields(attachments)
         persist(target)
         busy = true
@@ -371,6 +403,9 @@ internal class NativeEditorVM : ViewModel() {
                             value.body,
                             value.category,
                             attachmentFields = attachmentFields,
+                            pollOptions = poll?.options.orEmpty(),
+                            maxChoices = poll?.maxChoices ?: 1,
+                            expirationDays = poll?.expirationDays ?: 0,
                             loadedForm = fields
                         )
                     }

@@ -1130,7 +1130,7 @@ object ForumApiParser {
             if (options.isEmpty()) return null
             val isMultiple = typeLine.contains("多选") || typeLine.contains("多選")
             val maxChoices = if (isMultiple) {
-                Regex("""最多可选\s*(\d+)""").find(typeLine)?.groupValues?.getOrNull(1)?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+                Regex("""最多(?:可|能)?[选選](?:[择擇])?\s*(\d+)""").find(typeLine)?.groupValues?.getOrNull(1)?.toIntOrNull()?.coerceAtLeast(1) ?: 1
             } else 1
             return ForumPoll(
                 typeText = typeLine.substringBefore(',').trim().ifBlank { "投票" },
@@ -1152,7 +1152,7 @@ object ForumApiParser {
             ?.groupValues?.getOrNull(1)?.toIntOrNull()
         val isMultiple = pinfText.contains("多选") || pinfText.contains("多選")
         val maxChoices = if (isMultiple) {
-            Regex("""最多可选\s*(\d+)""").find(pinfText)?.groupValues?.getOrNull(1)?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+            Regex("""最多(?:可|能)?[选選](?:[择擇])?\s*(\d+)""").find(pinfText)?.groupValues?.getOrNull(1)?.toIntOrNull()?.coerceAtLeast(1) ?: 1
         } else 1
         val typeText = when {
             isMultiple -> "多选投票"

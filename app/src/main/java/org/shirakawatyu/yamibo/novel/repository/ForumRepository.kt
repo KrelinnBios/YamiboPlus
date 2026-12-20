@@ -187,6 +187,8 @@ class ForumRepository(
         DiscuzFormClient::submitDesktopForm,
     private val replyAccountUidProvider: () -> String = { GlobalData.currentUid },
     private val editFormSubmitter: (String, List<Pair<String, String>>, String) -> Pair<String, String> =
+        DiscuzFormClient::submitDesktopForm,
+    private val createThreadFormSubmitter: (String, List<Pair<String, String>>, String) -> Pair<String, String> =
         DiscuzFormClient::submitDesktopForm
 ) {
     private data class CachedForumIndex(
@@ -978,8 +980,14 @@ suspend fun votePoll(poll: ForumPoll, optionIds: List<String>) {
         return ForumApiParser.parseDesktopSearchPage(resultHtml, resultUrl)
     }
 
-    suspend fun loadNewThreadForm(forumId: String): DiscuzForm {
-        val url = "https://bbs.yamibo.com/forum.php?mod=post&action=newthread&fid=$forumId&mobile=no"
+    private fun newThreadFormUrl(forumId: String, poll: Boolean): String {
+        require(forumId.matches(Regex("[1-9][0-9]*"))) { "版块编号无效" }
+        return "https://bbs.yamibo.com/forum.php?mod=post&action=newthread&fid=$forumId&mobile=no" +
+            if (poll) "&special=1" else ""
+    }
+
+    suspend fun loadNewThreadForm(forumId: String, poll: Boolean = false): DiscuzForm {
+        val url = newThreadFormUrl(forumId, poll)
         val (html, finalUrl) = DiscuzFormClient.fetchDesktopHtml(url)
         if (org.shirakawatyu.yamibo.novel.parser.SpaceMobileParser.isLoginRequired(html)) error("请先登录")
         return DiscuzFormClient.parseForm(html, finalUrl, "input[name=subject], textarea[name=message]")
@@ -1000,7 +1008,14 @@ suspend fun votePoll(poll: ForumPoll, optionIds: List<String>) {
         val cleanMessage = message.trim()
         if (cleanSubject.isBlank()) throw IllegalArgumentException("请输入主题标题")
         if (cleanMessage.isBlank()) throw IllegalArgumentException("请输入主题正文")
-        val form = loadedForm ?: loadNewThreadForm(forumId)
+        val poll = pollOptions.takeIf(List<String>::isNotEmpty)?.let {
+            org.shirakawatyu.yamibo.novel.util.forum.PollDraft(
+                it, maxChoices.toString(), expirationDays.toString()
+            ).validate()
+        }
+        val form = loadedForm ?: loadNewThreadForm(forumId, poll != null)
+        org.shirakawatyu.yamibo.novel.util.forum.EditorTarget(false, fid = forumId, poll = poll != null)
+            .validate(form)
         val values = linkedMapOf<String, String?>(
             "subject" to cleanSubject,
             "message" to cleanMessage,
@@ -1008,20 +1023,18 @@ suspend fun votePoll(poll: ForumPoll, optionIds: List<String>) {
             "topicsubmit" to "true"
         )
         typeId?.takeIf(String::isNotBlank)?.let { values["typeid"] = it }
-        val cleanPollOptions = pollOptions.map(String::trim).filter(String::isNotBlank)
-        val repeated = mutableListOf<Pair<String, String>>()
-        if (cleanPollOptions.isNotEmpty()) {
-            values["special"] = "1"
-            values["maxchoices"] = maxChoices.coerceIn(1, cleanPollOptions.size).toString()
-            if (expirationDays > 0) values["expiration"] = expirationDays.toString()
-            cleanPollOptions.forEach { repeated += "polloption[]" to it }
-        }
         attachmentFields.forEach { (k, v) -> values[k] = v }
+        val repeated = if (poll != null) {
+            values["special"] = "1"
+            values["tpolloption"] = "1"
+            values["polloptions"] = null
+            values["maxchoices"] = poll.maxChoices.toString()
+            values["expiration"] = poll.expirationDays.takeIf { it > 0 }?.toString()
+            poll.options.map { "polloption[]" to it }
+        } else emptyList()
         val filled = form.with(values, repeated)
-        val (respBody, finalUrl) = DiscuzFormClient.submitDesktopForm(
-            filled.action,
-            filled.fields,
-            "https://bbs.yamibo.com/forum.php?mod=post&action=newthread&fid=$forumId&mobile=no"
+        val (respBody, finalUrl) = createThreadFormSubmitter(
+            filled.action, filled.fields, newThreadFormUrl(forumId, poll != null)
         )
         confirmPublication(respBody, filled.action, finalUrl, blog = false)
         return ForumApiParser.parsePostActionResponse(respBody) ?: "主题已发表"

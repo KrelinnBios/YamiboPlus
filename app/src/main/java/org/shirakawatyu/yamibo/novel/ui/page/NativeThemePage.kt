@@ -31,6 +31,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoMode
 import androidx.compose.material.icons.filled.BrightnessAuto
+import androidx.compose.ui.platform.LocalContext
+import org.shirakawatyu.yamibo.novel.util.reader.ReadingBrightness
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.DarkMode
@@ -79,6 +81,8 @@ fun NativeThemePage(
 ) {
     val preference by GlobalData.themePreference.collectAsState()
     val interfaceFontSize by GlobalData.interfaceFontSize.collectAsState()
+    val interfaceBrightness by ReadingBrightness.interfaceBrightness.collectAsState()
+    val context = LocalContext.current
     val palette = preference.palette
     val mode = preference.mode
     val pureBlack = preference.pureBlack
@@ -196,6 +200,24 @@ fun NativeThemePage(
                     GlobalData.interfaceFontSize.value = size
                     SettingsUtil.saveInterfaceFontSize(size)
                 }
+            }
+            Spacer(Modifier.height(16.dp))
+            Column(Modifier.fillMaxWidth()) {
+                ThemeSectionTitle(
+                    icon = Icons.Default.LightMode,
+                    title = "界面亮度",
+                    detail = "${(interfaceBrightness * 100).roundToInt()}%"
+                )
+                Spacer(Modifier.height(6.dp))
+                YamiboSlider(
+                    value = interfaceBrightness,
+                    onValueChange = { ReadingBrightness.setInterface(context, it) },
+                    valueRange = ReadingBrightness.MIN..ReadingBrightness.DEFAULT,
+                    steps = ReadingBrightness.SLIDER_STEPS,
+                    modifier = Modifier.fillMaxWidth().semantics {
+                        contentDescription = LanguageModeUtil.uiText("界面亮度")
+                    }
+                )
             }
             Spacer(Modifier.height(16.dp))
             ThemeSectionTitle(

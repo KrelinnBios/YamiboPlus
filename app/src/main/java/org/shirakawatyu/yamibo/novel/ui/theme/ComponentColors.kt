@@ -2,6 +2,8 @@ package org.shirakawatyu.yamibo.novel.ui.theme
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.SliderColors
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SwitchColors
@@ -86,7 +88,7 @@ fun yamiboDangerColor(scheme: ColorScheme): Color {
 @Composable
 fun yamiboDangerColor(): Color = yamiboDangerColor(MaterialTheme.colorScheme)
 
-private fun Color.rgbHueDegrees(): Float {
+internal fun Color.rgbHueDegrees(): Float {
     val max = maxOf(red, green, blue)
     val min = minOf(red, green, blue)
     val delta = max - min
@@ -111,6 +113,25 @@ private fun hueDistanceDegrees(a: Float, b: Float): Float {
  */
 @Composable
 fun yamiboFocusBorderColor(): Color = MaterialTheme.colorScheme.primary
+
+/** The input fill stays the same when focus or enabled state changes. */
+@Composable
+internal fun yamiboInputContainerColor(): Color = MaterialTheme.colorScheme.surfaceContainerLow
+
+@Composable
+internal fun yamiboOutlinedInputColors(fill: Color = yamiboInputContainerColor()): TextFieldColors {
+    val scheme = MaterialTheme.colorScheme
+    return OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = fill,
+        unfocusedContainerColor = fill,
+        disabledContainerColor = fill,
+        errorContainerColor = fill,
+        focusedBorderColor = yamiboFocusBorderColor(),
+        unfocusedBorderColor = scheme.outlineVariant,
+        disabledBorderColor = scheme.outlineVariant.copy(alpha = 0.5f),
+        cursorColor = scheme.primary
+    )
+}
 
 @Composable
 fun yamiboSwitchColors(): SwitchColors {

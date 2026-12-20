@@ -13,16 +13,20 @@ internal data class EditorTarget(
     val blogId: String? = null,
     val fid: String = "",
     val tid: String = "",
-    val pid: String = ""
+    val pid: String = "",
+    val poll: Boolean = false
 ) {
     val editing get() = blogId != null || pid.isNotEmpty()
     val title get() = when {
         blog -> if (editing) "编辑日志" else "写日志"
         editing -> "编辑帖子"
+        poll -> "发布投票"
         else -> "发表主题"
     }
 
-    fun draftKey(uid: String) = "$uid:${if (blog) "blog" else "post"}:${blogId.orEmpty()}:$fid:$tid:$pid"
+    fun draftKey(uid: String) =
+        "$uid:${if (blog) "blog" else "post"}:${blogId.orEmpty()}:$fid:$tid:$pid" +
+            if (poll) ":poll" else ""
 
     fun validate(form: DiscuzForm) {
         val action = form.action.toHttpUrlOrNull()
@@ -48,6 +52,15 @@ internal data class EditorTarget(
                 (if (editing) field("tid") == tid && field("pid") == pid else form["subject"] != null)) {
                 "帖子编辑目标不匹配，已停止提交"
             }
+            if (poll) {
+                check(field("special") == "1" && form["tpolloption"] == "1" &&
+                    form["polloption[]"] != null && form["maxchoices"] != null &&
+                    form["expiration"] != null) {
+                    "论坛没有提供可用的投票表单，请确认当前板块的发帖权限"
+                }
+            } else if (!editing) {
+                check(field("special").orEmpty() in setOf("", "0")) { "论坛返回了不同类型的发帖表单" }
+            }
         }
     }
 
@@ -72,7 +85,11 @@ internal data class EditorTarget(
             if (u.encodedPath != "/forum.php" || u.queryParameter("mod") != "post") return null
             val fid = id("fid") ?: return null
             return when (u.queryParameter("action")) {
-                "newthread" -> EditorTarget(false, fid = fid)
+                "newthread" -> when (u.queryParameter("special")) {
+                    null, "0" -> EditorTarget(false, fid = fid)
+                    "1" -> EditorTarget(false, fid = fid, poll = true)
+                    else -> null
+                }
                 "edit" -> EditorTarget(false, fid = fid, tid = id("tid") ?: return null, pid = id("pid") ?: return null)
                 else -> null
             }

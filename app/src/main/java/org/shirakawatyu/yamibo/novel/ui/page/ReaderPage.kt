@@ -1,5 +1,6 @@
 package org.shirakawatyu.yamibo.novel.ui.page
 
+import org.shirakawatyu.yamibo.novel.ui.theme.yamiboInputContainerColor
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
@@ -18,6 +19,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import org.shirakawatyu.yamibo.novel.ui.component.yamiboDialogContainerColor
+import org.shirakawatyu.yamibo.novel.ui.component.yamiboDialogBorder
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -140,6 +145,10 @@ import org.shirakawatyu.yamibo.novel.R
 import org.shirakawatyu.yamibo.novel.ui.component.ReaderProgressSlider
 import org.shirakawatyu.yamibo.novel.ui.component.SearchResultCount
 import org.shirakawatyu.yamibo.novel.ui.component.ReaderSettingSlider
+import org.shirakawatyu.yamibo.novel.ui.component.ReaderBrightnessSlider
+import org.shirakawatyu.yamibo.novel.ui.component.ReaderSettingRowMinHeight
+import org.shirakawatyu.yamibo.novel.ui.component.ReaderBrightnessOverlay
+import org.shirakawatyu.yamibo.novel.util.reader.ReadingBrightness
 import org.shirakawatyu.yamibo.novel.ui.state.ChapterInfo
 import org.shirakawatyu.yamibo.novel.ui.state.GlobalChapter
 import org.shirakawatyu.yamibo.novel.ui.state.ReaderState
@@ -312,6 +321,9 @@ fun ReaderPage(
             )
         }
         var showSettings by remember { mutableStateOf(false) }
+        var readerBrightness by rememberSaveable {
+            mutableFloatStateOf(ReadingBrightness.loadNovel(context))
+        }
         val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
         val smoothScrollAnimation =
             remember { tween<Float>(durationMillis = 432, easing = EaseOut) }
@@ -889,6 +901,8 @@ fun ReaderPage(
                     }
                 } // 正文Box End
                 // --- 自定义状态栏层 ---
+                ReaderBrightnessOverlay(readerBrightness, Modifier.matchParentSize())
+
                 if (!showSettings) {
                     CustomStatusBar(
                         modifier = Modifier
@@ -977,6 +991,11 @@ fun ReaderPage(
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         uiState = uiState,
                         currentPercentage = currentPercentage,
+                        brightness = readerBrightness,
+                        onBrightnessChange = { value ->
+                            readerBrightness = ReadingBrightness.normalized(value)
+                            ReadingBrightness.saveNovel(context, readerBrightness)
+                        },
                         pageCount = uiState.htmlList.size,
                         currentPage = currentPageIndex,
                         onSetPage = onSetPageAction,
@@ -1019,6 +1038,8 @@ fun ReaderSettingsBar(
     modifier: Modifier = Modifier,
     uiState: ReaderState,
     currentPercentage: Float,
+    brightness: Float,
+    onBrightnessChange: (Float) -> Unit,
     pageCount: Int,
     currentPage: Int,
     onSetPage: (page: Int) -> Unit,
@@ -1072,14 +1093,17 @@ fun ReaderSettingsBar(
                     indication = null,
                     interactionSource = remember { MutableInteractionSource() },
                     onClick = {}),
-            color = MaterialTheme.colorScheme.surface,
+            color = yamiboDialogContainerColor(),
             shape = RoundedCornerShape(24.dp),
-            shadowElevation = 8.dp
+            shadowElevation = 8.dp,
+            border = yamiboDialogBorder()
         ) {
             Box(modifier = Modifier.navigationBarsPadding()) {
                 if (showSpacingMenu) {
                     SpacingSettingsMenu(
                         uiState = uiState,
+                        brightness = brightness,
+                        onBrightnessChange = onBrightnessChange,
                         onSetFontSize = onSetFontSize,
                         onSetLineHeight = onSetLineHeight,
                         onSetPadding = onSetPadding,
@@ -1180,7 +1204,7 @@ fun ChapterDrawerContent(
                         .weight(1f)
                         .height(40.dp),
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceVariant
+                    color = yamiboInputContainerColor()
                 ) {
                     Row(
                         modifier = Modifier
@@ -1503,6 +1527,8 @@ private fun MainSettingsMenu(
 @Composable
 private fun SpacingSettingsMenu(
     uiState: ReaderState,
+    brightness: Float,
+    onBrightnessChange: (Float) -> Unit,
     onSetFontSize: (fontSize: TextUnit) -> Unit,
     onSetLineHeight: (lineHeight: TextUnit) -> Unit,
     onSetPadding: (padding: Dp) -> Unit,
@@ -1512,6 +1538,7 @@ private fun SpacingSettingsMenu(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -1529,7 +1556,7 @@ private fun SpacingSettingsMenu(
 
         Column(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             CompactOptionRow(
                 label = "翻页方式",
@@ -1537,6 +1564,8 @@ private fun SpacingSettingsMenu(
                 selectedIndex = if (uiState.isVerticalMode) 1 else 0,
                 onSelect = { onSetReadingMode(it == 1) }
             )
+
+            ReaderBrightnessSlider(value = brightness, onValueChange = onBrightnessChange)
 
             ReaderSettingSlider(
                 label = "正文字号",
@@ -1577,7 +1606,7 @@ private fun CompactOptionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 44.dp),
+            .heightIn(min = ReaderSettingRowMinHeight),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(

@@ -1,5 +1,6 @@
 package org.shirakawatyu.yamibo.novel.ui.page
 
+import org.shirakawatyu.yamibo.novel.ui.theme.yamiboInputContainerColor
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
@@ -238,7 +239,7 @@ fun MangaHomePage(
                         .padding(top = 8.dp)
                         .height(46.dp),
                     shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                    color = yamiboInputContainerColor(),
                     border = BorderStroke(
                         width = 1.dp,
                         color = if (state.query.isBlank()) {

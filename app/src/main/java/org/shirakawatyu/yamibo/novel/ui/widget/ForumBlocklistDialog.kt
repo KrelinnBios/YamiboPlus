@@ -1,5 +1,6 @@
 package org.shirakawatyu.yamibo.novel.ui.widget
 
+import org.shirakawatyu.yamibo.novel.ui.theme.yamiboOutlinedInputColors
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -159,6 +160,7 @@ fun ForumBlocklistDialog(
                                     }
                                 }
                             },
+                            colors = yamiboOutlinedInputColors(),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                         )
                     }

@@ -1,5 +1,6 @@
 package org.shirakawatyu.yamibo.novel.ui.page
 
+import org.shirakawatyu.yamibo.novel.ui.theme.yamiboOutlinedInputColors
 import android.graphics.Bitmap
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
@@ -82,8 +83,8 @@ import org.shirakawatyu.yamibo.novel.ui.component.AccountListCardSpacing
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog as AlertDialog
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboChoiceRow
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboDropdownMenu
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboDropdownItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -95,7 +96,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -219,7 +219,9 @@ internal object ForumActionUrls {
     fun messageCenter(hasNewPrompt: Boolean) = if (hasNewPrompt) reminders else messages
     fun board(fid: String) = desktopBoard(fid)
     fun desktopBoard(fid: String) = "$ORIGIN/forum.php?mod=forumdisplay&fid=$fid&mobile=no"
-    fun newThread(fid: String) = "$ORIGIN/forum.php?mod=post&action=newthread&fid=$fid&mobile=no"
+    fun newThread(fid: String, poll: Boolean = false) =
+        "$ORIGIN/forum.php?mod=post&action=newthread&fid=$fid&mobile=no" +
+            if (poll) "&special=1" else ""
     fun thread(tid: String) = "$ORIGIN/forum.php?mod=viewthread&tid=$tid&mobile=2"
     fun desktopThread(tid: String) = "$ORIGIN/forum.php?mod=viewthread&tid=$tid&mobile=no"
     fun reply(tid: String, fid: String, pid: String? = null, page: Int = 1) = buildString {
@@ -360,8 +362,27 @@ fun NativeForumPageV2(
                         tint = headerContent
                     )
                 }
-                IconButton(onClick = { onOpenEditor(ForumActionUrls.newThread(forum.id)) }) {
-                    Icon(Icons.Default.Add, "发表主题")
+                var publishMenuOpen by remember(forum.id) { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { publishMenuOpen = true }) {
+                        Icon(Icons.Default.Add, localizedUiText("发布菜单"))
+                    }
+                    YamiboDropdownMenu(publishMenuOpen, { publishMenuOpen = false }) {
+                        YamiboDropdownItem(
+                            text = { Text(localizedUiText("发布主题")) },
+                            onClick = {
+                                publishMenuOpen = false
+                                onOpenEditor(ForumActionUrls.newThread(forum.id))
+                            }
+                        )
+                        YamiboDropdownItem(
+                            text = { Text(localizedUiText("发布投票")) },
+                            onClick = {
+                                publishMenuOpen = false
+                                onOpenEditor(ForumActionUrls.newThread(forum.id, poll = true))
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -516,7 +537,7 @@ private fun ForumBoardTitle(title: String, forum: ForumBoard, modifier: Modifier
                 modifier = Modifier.size(24.dp).graphicsLayer { rotationZ = arrowRotation }
             )
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        YamiboDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             Column(
                 Modifier.width(IntrinsicSize.Max).padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1112,12 +1133,7 @@ private fun ForumPaginationV2(
                 OutlinedTextField(
                     modifier = Modifier.fillMaxWidth().semantics { contentDescription = pageLabel },
                     shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                    ),
+                    colors = yamiboOutlinedInputColors(),
                     value = pageInput,
                     onValueChange = { value -> pageInput = value.filter(Char::isDigit) },
                     singleLine = true,
@@ -1512,16 +1528,16 @@ fun NativeThreadPageV2(
             }
             Box {
                 IconButton({ menuOpen = true }) { Icon(Icons.Default.MoreVert, "更多") }
-                DropdownMenu(menuOpen, { menuOpen = false }) {
-                    DropdownMenuItem(
+                YamiboDropdownMenu(menuOpen, { menuOpen = false }) {
+                    YamiboDropdownItem(
                         text = { Text(if (state.onlyOriginalPoster) "查看全部" else "只看楼主") },
                         onClick = { menuOpen = false; vm.toggleOriginalPosterOnly() }
                     )
-                    DropdownMenuItem(
+                    YamiboDropdownItem(
                         text = { Text(if (state.reverseOrder) "正序浏览" else "倒序浏览") },
                         onClick = { menuOpen = false; vm.toggleReverseOrder() }
                     )
-                    if (false) DropdownMenuItem(
+                    if (false) YamiboDropdownItem(
                         text = { Text("返回首页") },
                         onClick = {
                             menuOpen = false
@@ -2120,9 +2136,11 @@ private fun ForumPollV2(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = localizedUiText(poll.typeText),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelSmall
+                    text = if (poll.isMultipleChoice && poll.maxChoices > 1) {
+                        localizedUiText("多选投票（最多 ${poll.maxChoices} 项）")
+                    } else localizedUiText(poll.typeText),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.labelMedium
                 )
                 Spacer(Modifier.weight(1f))
             }
@@ -2213,7 +2231,12 @@ private fun ForumPostRatingV2(
             Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(forumText(35780, 20998), fontWeight = FontWeight.SemiBold)
+            Text(
+                forumText(35780, 20998),
+                style = MaterialTheme.typography.bodyMedium,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (summary.participantText.isNotBlank()) {
@@ -2283,11 +2306,13 @@ private fun ForumPostRatingV2(
                         text = localizedUiText("查看全部评分"),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 28.dp)
                             .clickable { onOpenRatings(summary) }
                             .padding(top = 4.dp),
                         textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.labelMedium
+                        style = MaterialTheme.typography.labelMedium,
+                        fontSize = 13.sp
                     )
                 }
             }

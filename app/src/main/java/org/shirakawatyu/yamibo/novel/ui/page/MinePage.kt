@@ -92,6 +92,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
+import org.shirakawatyu.yamibo.novel.ui.component.yamiboDialogContainerColor
+import org.shirakawatyu.yamibo.novel.ui.component.yamiboDialogBorder
 import androidx.compose.ui.zIndex
 import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
@@ -1574,7 +1576,8 @@ fun MinePage(
                             modifier = Modifier
                                 .fillMaxWidth(),
                             shape = RoundedCornerShape(28.dp),
-                            color = MaterialTheme.colorScheme.surface
+                            color = yamiboDialogContainerColor(),
+                            border = yamiboDialogBorder()
                         ) {
                             Column(
                                 modifier = Modifier.padding(

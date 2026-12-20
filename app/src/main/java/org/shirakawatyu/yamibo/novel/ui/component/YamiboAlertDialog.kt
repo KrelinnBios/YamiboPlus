@@ -18,7 +18,7 @@ import androidx.compose.ui.window.DialogProperties
 val YamiboDialogShape: Shape = RoundedCornerShape(28.dp)
 
 @Composable
-private fun pureBlackDialogBorder(): BorderStroke? {
+internal fun yamiboDialogBorder(): BorderStroke? {
     val scheme = MaterialTheme.colorScheme
     return if (scheme.background == Color.Black && scheme.surfaceContainerHigh == Color.Black) {
         BorderStroke(1.dp, scheme.outlineVariant)
@@ -52,7 +52,7 @@ fun YamiboDialogSurface(
         contentColor = MaterialTheme.colorScheme.onSurface,
         // Do not tint the background differently from standard alerts.
         tonalElevation = 0.dp,
-        border = pureBlackDialogBorder(),
+        border = yamiboDialogBorder(),
         content = content
     )
 }
@@ -81,7 +81,7 @@ fun YamiboAlertDialog(
 ) {
     val scheme = MaterialTheme.colorScheme
 
-    val border = pureBlackDialogBorder()
+    val border = yamiboDialogBorder()
 
     AlertDialog(
         onDismissRequest = onDismissRequest,

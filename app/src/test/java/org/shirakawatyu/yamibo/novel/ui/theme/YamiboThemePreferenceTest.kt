@@ -13,10 +13,19 @@ class YamiboThemePreferenceTest {
         val order = YamiboThemePalette.displayOrder
         assertEquals(YamiboThemePalette.CLASSIC, order.first())
         assertEquals(listOf(YamiboThemePalette.WHITE, YamiboThemePalette.BLACK), order.takeLast(2))
-        assertEquals(32, order.size)
+        assertEquals(36, order.size)
         assertEquals(YamiboThemePalette.entries.size, order.size)
         assertEquals(YamiboThemePalette.entries.toSet(), order.toSet())
     }
+    @Test
+    fun chromaticPalettesFollowTheVisibleColorWheel() {
+        val order = YamiboThemePalette.displayOrder.drop(1).dropLast(2)
+        val hues = order.map { (it.swatches.first().rgbHueDegrees() + 15f) % 360f }
+        assertTrue(hues.zipWithNext().all { (a, b) -> a <= b })
+        assertTrue(order.indexOf(YamiboThemePalette.CORAL) < order.indexOf(YamiboThemePalette.ORANGE))
+        assertTrue(order.indexOf(YamiboThemePalette.ORCHID) < order.indexOf(YamiboThemePalette.MAGENTA))
+    }
+
     @Test
     fun systemModeFollowsSystemAppearance() {
         val preference = YamiboThemePreference(
@@ -85,7 +94,8 @@ class YamiboThemePreferenceTest {
     fun newPalettesRoundTripWithSwatchesFromTheirActualColorSchemes() {
         val ids = listOf(
             "WINE", "LILAC", "FJORD", "DUNE",
-            "GLACIER", "COBALT", "DEEP_SEA", "IRIS", "CORAL", "SAFFRON", "SAGE", "STONE"
+            "GLACIER", "COBALT", "DEEP_SEA", "IRIS", "CORAL", "SAFFRON", "SAGE", "STONE",
+            "LEMON", "SPROUT", "ORCHID", "ROSEBERRY"
         )
         val palettes = ids.map { id ->
             val preference = YamiboThemePreference.fromStored(id, "SYSTEM", null, null)

@@ -1,5 +1,6 @@
 package org.shirakawatyu.yamibo.novel.ui.page
 
+import org.shirakawatyu.yamibo.novel.ui.theme.yamiboOutlinedInputColors
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -37,7 +38,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -271,16 +271,7 @@ fun NativePrivateMessagePage(
                                 minLines = 1,
                                 maxLines = 5,
                                 shape = RoundedCornerShape(22.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor =
-                                        MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    unfocusedContainerColor =
-                                        MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    disabledContainerColor =
-                                        MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                                ),
+                                colors = yamiboOutlinedInputColors(),
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = 48.dp)
