@@ -13,7 +13,7 @@ on:
       - published
 
 permissions:
-  contents: write
+  contents: read
 
 # Run all JavaScript actions on Node.js 24 (Node 20 is deprecated on GitHub runners,
 # forced to Node 24 from 2026-06-16 and removed 2026-09-16). Belt-and-suspenders with
@@ -27,7 +27,10 @@ concurrency:
 
 jobs:
   build:
-    name: Build release APK
+    name: ${{ matrix.task }}
+    strategy:
+      matrix:
+        task: [testReleaseUnitTest, lintVitalRelease, assembleRelease]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
@@ -35,7 +38,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.event.release.tag_name || inputs.release_tag || github.ref }}
+          ref: ${{ github.event.release.tag_name || inputs.release_tag || github.sha }}
           persist-credentials: false
 
       - name: Set up JDK 17
@@ -73,6 +76,7 @@ jobs:
           echo "APP_VERSION_CODE=${{ github.run_number }}" >> "$GITHUB_ENV"
 
       - name: Validate signing secrets
+        if: matrix.task == 'assembleRelease'
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -92,6 +96,7 @@ jobs:
           fi
 
       - name: Restore signing keystore
+        if: matrix.task == 'assembleRelease'
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -99,24 +104,24 @@ jobs:
           mkdir -p .ci
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > .ci/yamibo-stable.jks
 
-      # 发版前先跑单元测试，核心模块（解析/URL/会话/屏蔽/更新解析等）出回归直接卡住，
-      # 避免坏版本打包发布后被应用内更新推送给用户。
-      # 不加 --no-daemon：让下一步 assembleRelease 复用同一个已热身的守护进程，
-      # 省掉第二次 JVM 冷启动；job 结束由 setup-gradle 负责清理。
       # 发版同样关闭 configuration cache，避免读取 CI 留下的不完整 instrumentation transform。
-      - name: Run unit tests
-        run: ./gradlew testReleaseUnitTest --no-configuration-cache
+      - name: Run release checks
+        if: matrix.task != 'assembleRelease'
+        run: ./gradlew ${{ matrix.task }} --no-configuration-cache
 
+      # lintVitalRelease 在独立任务中运行，发布仍须等待整个矩阵成功。
       - name: Build release APK
+        if: matrix.task == 'assembleRelease'
         env:
           ANDROID_KEYSTORE_PATH: ${{ github.workspace }}/.ci/yamibo-stable.jks
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
-        run: ./gradlew assembleRelease --no-configuration-cache
+        run: ./gradlew assembleRelease -x lintVitalRelease --no-configuration-cache
 
       # 校验产物确实被正确签名，避免「Gradle 没报错但实际未签名/签错」流出。
       - name: Verify APK signature
+        if: matrix.task == 'assembleRelease'
         shell: bash
         run: |
           apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
@@ -127,23 +132,31 @@ jobs:
           "$apksigner" verify --verbose --print-certs \
             "app/build/outputs/apk/release/300-Plus.apk"
 
-      - name: Prepare APK
-        shell: bash
-        run: |
-          mkdir -p release
-          cp "app/build/outputs/apk/release/300-Plus.apk" \
-            "release/300-Plus.apk"
-
       - name: Upload APK artifact
+        if: matrix.task == 'assembleRelease'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: 300 Plus-${{ github.run_number }}
-          path: release/300-Plus.apk
+          path: app/build/outputs/apk/release/300-Plus.apk
+          overwrite: true
           if-no-files-found: error
           retention-days: 30
 
+  publish:
+    needs: build
+    if: github.event_name == 'release' || inputs.release_tag != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Download verified APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh run download "$GITHUB_RUN_ID" --name "300 Plus-$GITHUB_RUN_NUMBER" --dir release
+
       - name: Attach APK to release
-        if: github.event_name == 'release' || inputs.release_tag != ''
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           tag_name: ${{ github.event.release.tag_name || inputs.release_tag }}
