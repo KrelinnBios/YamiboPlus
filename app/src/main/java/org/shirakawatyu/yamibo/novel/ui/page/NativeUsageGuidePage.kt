@@ -1,5 +1,6 @@
 package org.shirakawatyu.yamibo.novel.ui.page
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -66,7 +67,11 @@ internal fun NativeWelcomeGuideDialog(onDismiss: () -> Unit, onOpenGuide: () -> 
 fun NativeUsageGuidePage(onBack: () -> Unit) {
     val colors = yamiboComponentColors()
     var expanded by rememberSaveable { mutableStateOf<String?>(null) }
-    Column(Modifier.fillMaxSize()) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
         Surface(color = colors.topBarContainer, contentColor = colors.topBarContent) {
             Row(
                 Modifier.fillMaxWidth().statusBarsPadding().height(56.dp).padding(horizontal = 6.dp),
