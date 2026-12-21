@@ -17,6 +17,13 @@ updates:
           - minor
           - patch
     ignore:
+      # CodeQL 2.27.7 的 Kotlin 提取器只支持低于 2.4.30 的版本，支持新版后同步解除限制。
+      - dependency-name: org.jetbrains.kotlin.android
+        versions:
+          - '>= 2.4.30'
+      - dependency-name: org.jetbrains.kotlin.plugin.compose
+        versions:
+          - '>= 2.4.30'
       # AGP 9 需要同步迁移到 Gradle 9 和 compileSdk 37。
       - dependency-name: com.android.application
         update-types:
