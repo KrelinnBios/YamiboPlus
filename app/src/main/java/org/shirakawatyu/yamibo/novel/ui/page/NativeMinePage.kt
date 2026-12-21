@@ -79,6 +79,7 @@ import org.shirakawatyu.yamibo.novel.ui.component.AccountListCard
 import org.shirakawatyu.yamibo.novel.ui.component.AccountListCardSpacing
 import org.shirakawatyu.yamibo.novel.ui.component.SupportProjectDialog
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboLoadError
+import org.shirakawatyu.yamibo.novel.ui.theme.UnreadBadgeColor
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboComponentColors
 import org.shirakawatyu.yamibo.novel.ui.state.MinePageState
 import org.shirakawatyu.yamibo.novel.ui.vm.NativeMinePageVM
@@ -695,7 +696,7 @@ internal fun ProfileActionButton(
         if (showNewBadge) {
             Box(
                 Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 5.dp)
-                    .size(8.dp).background(MaterialTheme.colorScheme.error, CircleShape)
+                    .size(8.dp).background(UnreadBadgeColor, CircleShape)
                     .semantics { stateDescription = "有未读消息" }
             )
         }

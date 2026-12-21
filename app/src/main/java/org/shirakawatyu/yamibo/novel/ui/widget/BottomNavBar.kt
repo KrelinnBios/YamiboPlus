@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import org.shirakawatyu.yamibo.novel.ui.theme.UnreadBadgeColor
 import org.shirakawatyu.yamibo.novel.ui.theme.bottomNavSelectionColors
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboComponentColors
 import org.shirakawatyu.yamibo.novel.ui.vm.BottomNavBarVM
@@ -125,7 +126,7 @@ fun BottomNavBar(
                     if (showBadge) {
                         Box(
                             Modifier.offset(x = 11.dp, y = (-10).dp).size(8.dp)
-                                .background(MaterialTheme.colorScheme.error, CircleShape)
+                                .background(UnreadBadgeColor, CircleShape)
                         )
                     }
                 }

@@ -15,6 +15,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.lerp
 import kotlin.math.abs
 
+internal val UnreadBadgeColor = Color(0xFFFF3B30)
+
 data class YamiboComponentColors(
     val topBarContainer: Color,
     val topBarContent: Color,
