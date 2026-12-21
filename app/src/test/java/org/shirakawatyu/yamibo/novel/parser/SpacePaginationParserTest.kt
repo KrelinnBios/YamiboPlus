@@ -501,4 +501,22 @@ class SpacePaginationParserTest {
         assertEquals("2026-8-20 12:34", times["其他内容"])
         assertEquals("2026-8-20 12:34", times[""])
     }
+
+    @Test
+    fun postTimeIsRecoveredWhenAuthorIconEmPrecedesAuthorposton() {
+        val html = """
+            <html><body>
+              <div id="post_41609509">
+                <div class="authi">
+                  <em class="authicn fico-person fic4 fnmr vm" id="authicon41609509" title="楼主"></em>
+                  &nbsp;楼主<span class="pipe">|</span>
+                  <em id="authorposton41609509">发表于 2026-8-20 12:34</em>
+                </div>
+              </div>
+            </body></html>
+        """.trimIndent()
+
+        val times = SpaceDesktopParser.parseUserThreadTargetTimes(html, "41609509", listOf("其他内容"))
+        assertEquals("2026-8-20 12:34", times["其他内容"])
+    }
 }

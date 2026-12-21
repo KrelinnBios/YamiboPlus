@@ -581,11 +581,7 @@ object ForumApiParser {
             val authorName = normalizedText(authorLink?.text())
                 .ifBlank { normalizedText(container.selectFirst(".authi .xw1, .author")?.text()) }
                 .ifBlank { "匿名" }
-            val dateEl = container.selectFirst(
-                ".authi em[id^=authorposton], .authi .mtime, .authi em, em[id^=authorposton]"
-            )
-            val rawDate = normalizedText(dateEl?.text()).removePrefix("发表于").trim()
-            val createdAt = postEditTimeRegex.find(rawDate)?.groupValues?.getOrNull(1) ?: rawDate
+            val createdAt = extractDesktopPostCreatedAt(container)
             val floorText = container.selectFirst(
                 ".pi strong a em, .pi strong a, a[id^=postnum] em, a[id^=postnum], .authi .mtit .y"
             )?.text().orEmpty()
@@ -2184,6 +2180,29 @@ object ForumApiParser {
 
     private val IMAGE_ATTACHMENT_EXTS = setOf("avif", "bmp", "gif", "jpeg", "jpg", "png", "webp")
     private val IMAGE_TOOLTIP_ACTION_LABELS = setOf("下载附件", "下載附件", "保存到相册", "保存到相冊")
+
+    private fun extractDesktopPostCreatedAt(container: Element): String {
+        val dateEl = container.selectFirst(".authi em[id^=authorposton]")
+            ?: container.selectFirst("em[id^=authorposton]")
+            ?: container.selectFirst(".authi .mtime")
+            ?: container.select(".authi em").firstOrNull {
+                !it.hasClass("authicn") &&
+                    !it.id().startsWith("authicon") &&
+                    normalizedText(it.text()).isNotBlank()
+            }
+            ?: container.selectFirst(".postdate")
+            ?: return ""
+        val rawDate = normalizedText(dateEl.text())
+            .removePrefix("发表于")
+            .removePrefix("發表於")
+            .trim()
+        postEditTimeRegex.find(rawDate)?.groupValues?.getOrNull(1)?.let { return it }
+        if (rawDate.isNotBlank()) return rawDate
+        val titleDate = dateEl.attr("title").ifBlank {
+            dateEl.selectFirst("[title]")?.attr("title").orEmpty()
+        }
+        return postEditTimeRegex.find(titleDate)?.groupValues?.getOrNull(1).orEmpty()
+    }
 
     /** 从网页主题页补充各楼层的最后编辑时间，兼容桌面/手机版 postmessage 容器。 */
     fun parseForumPostEditedTimes(rawHtml: String): Map<String, String> {

@@ -111,11 +111,11 @@ object ThreadPageExtractor {
                 var dateNode = first(container, [
                     '.authi .mtime',
                     '.authi em[id^="authorposton"]',
-                    '.authi em',
                     'em[id^="authorposton"]',
+                    '.authi em:not(.authicn):not([id^="authicon"])',
                     '.postdate'
                 ]);
-                var rawDate = text(dateNode).replace(/^发表于\s*/, '');
+                var rawDate = text(dateNode).replace(/^(?:发表于|發表於)\s*/, '');
                 var dateMatch = rawDate.match(/\d{4}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}/);
                 var createdAt = dateMatch ? dateMatch[0] : rawDate;
                 var floorNode = first(container, [

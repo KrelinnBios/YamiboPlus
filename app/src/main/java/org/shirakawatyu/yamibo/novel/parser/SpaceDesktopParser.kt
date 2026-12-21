@@ -67,11 +67,16 @@ object SpaceDesktopParser {
             it.message.trim().replace(whitespace, " ") to it.createdAt
         }
         val publishedTime by lazy(LazyThreadSafetyMode.NONE) {
-            val text = document.selectFirst(
-                "#authorposton$postId, #authorposton_$postId, " +
-                    "#post_$postId .authi em, table#pid$postId .authi em"
-            )?.text().orEmpty()
-            datePattern.find(text)?.value.orEmpty()
+            val candidates = sequence {
+                document.selectFirst("#authorposton$postId")?.let { yield(it) }
+                document.selectFirst("#authorposton_$postId")?.let { yield(it) }
+                document.selectFirst("#post_$postId .authi em[id^=authorposton]")?.let { yield(it) }
+                document.selectFirst("table#pid$postId .authi em[id^=authorposton]")?.let { yield(it) }
+                document.select("#post_$postId .authi em, table#pid$postId .authi em")
+                    .filterNot { it.hasClass("authicn") || it.id().startsWith("authicon") }
+                    .forEach { yield(it) }
+            }
+            candidates.firstNotNullOfOrNull { element -> datePattern.find(element.text())?.value }.orEmpty()
         }
         return excerpts.associateWith { excerpt ->
             val normalized = excerpt.trim().replace(whitespace, " ")

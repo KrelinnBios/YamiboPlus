@@ -244,4 +244,38 @@ class ForumDesktopPostParserTest {
         assertNotNull(result.nextUrl)
         assertTrue(result.nextUrl!!.contains("page=2"))
     }
+
+    @Test
+    fun parseDesktopPostPage_parsesPublishTimeWhenAuthorIconEmPrecedesAuthorposton() {
+        val html = """
+            <html><body>
+              <div id="post_41324297">
+                <div class="authi">
+                  <a class="xw1" href="space-uid-165700.html">楼主</a>
+                </div>
+                <div class="authi">
+                  <em class="authicn fico-person fic4 fnmr vm" id="authicon41324297" title="楼主"></em>
+                  &nbsp;楼主<span class="pipe">|</span>
+                  <em id="authorposton41324297">发表于 2025-9-1 00:52</em>
+                </div>
+                <div class="pi"><strong><a><em>16</em></a></strong></div>
+                <div id="postmessage_41324297">楼主回复内容</div>
+              </div>
+              <div id="post_41324298">
+                <div class="authi">
+                  <a class="xw1" href="space-uid-2.html">普通用户</a>
+                  <em class="authicn" id="authicon999"></em>
+                  <em>发表于 2026-12-22 01:05</em>
+                </div>
+                <div class="pi"><strong><a><em>17</em></a></strong></div>
+                <div id="postmessage_41324298">回退测试内容</div>
+              </div>
+            </body></html>
+        """.trimIndent()
+
+        val page = ForumApiParser.parseDesktopPostPage(html, threadId = "533721", requestedPage = 1)
+        assertEquals(2, page.posts.size)
+        assertEquals("2025-9-1 00:52", page.posts[0].createdAt)
+        assertEquals("2026-12-22 01:05", page.posts[1].createdAt)
+    }
 }
