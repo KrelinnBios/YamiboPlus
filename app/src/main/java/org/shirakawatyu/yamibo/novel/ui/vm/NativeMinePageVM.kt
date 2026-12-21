@@ -53,7 +53,7 @@ class NativeMinePageVM(application: Application) : AndroidViewModel(application)
                 val profile = withContext(Dispatchers.IO) {
                     val mobile = async {
                         runCatching {
-                            ProfileApiParser.parseProfile(profileApi.getUserProfile().string())
+                            ProfileApiParser.parseProfile(profileApi.getUserProfile("no-cache, no-store").string())
                         }.onFailure { if (it is CancellationException) throw it }.getOrNull()
                     }
                     val htmlProfile = runCatching {
@@ -68,11 +68,11 @@ class NativeMinePageVM(application: Application) : AndroidViewModel(application)
                         else -> throw IOException("个人资料接口没有返回有效数据")
                     }
                 }
-                _uiState.update { it.copy(profile = profile, isLoading = false) }
                 GlobalData.currentFormHash = profile.formhash
                 withContext(Dispatchers.IO) {
                     CurrentUserUtil.saveProfile(profile.uid, profile.username, profile.avatarUrl)
                 }
+                _uiState.update { it.copy(profile = profile, isLoading = false) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
@@ -80,7 +80,7 @@ class NativeMinePageVM(application: Application) : AndroidViewModel(application)
                 // 也不记录为会反复打扰用户的登录错误。
                 _uiState.update { it.copy(isLoggedIn = true, isLoading = false, error = null) }
             } catch (e: Exception) {
-                AppErrorLog.record("我的页加载失败：${e.message}")
+                AppErrorLog.record("主页加载失败：${e.message}")
                 _uiState.update { it.copy(isLoading = false, error = e.message ?: "加载失败") }
             }
         }

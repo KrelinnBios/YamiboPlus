@@ -5,6 +5,30 @@ import org.junit.Test
 
 class ProfileApiParserTest {
     @Test
+    fun pollingIgnoresMissingNoticesOrAnotherAccount() {
+        fun badge(notice: String, uid: String = "42") = ProfileApiParser.parseMessageBadge(
+            """{"Variables":{"member_uid":"42","notice":$notice}}""", uid
+        )
+        assertEquals(true, badge("""{"newpm":"1","newprompt":"0"}"""))
+        assertEquals(true, badge("""{"newpm":0,"newprompt":2}"""))
+        assertEquals(false, badge("""{"newpm":0,"newprompt":0}"""))
+        assertEquals(null, badge("""{"newpm":0}"""))
+        assertEquals(null, badge("""{"newpm":1,"newprompt":0}""", "43"))
+    }
+
+    @Test
+    fun messageBadgeFollowsPrivateMessagesAndPromptsIndependently() {
+        fun profile(pm: Int, prompt: Int) = ProfileApiParser.parseProfile(
+            """{"Variables":{"member_uid":"42","notice":{"newpm":$pm,"newprompt":$prompt}}}"""
+        )
+        assertEquals(true, profile(1, 0).hasNewMessage)
+        assertEquals(false, profile(1, 0).hasNewPrompt)
+        assertEquals(true, profile(0, 1).hasNewMessage)
+        assertEquals(true, profile(1, 1).hasNewMessage)
+        assertEquals(false, profile(0, 0).hasNewMessage)
+    }
+
+    @Test
     fun parseProfile_distinguishesPrivateMessagesFromPrompts() {
         val profile = ProfileApiParser.parseProfile(
             """

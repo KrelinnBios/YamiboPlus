@@ -1,5 +1,6 @@
 package org.shirakawatyu.yamibo.novel.ui.page
 
+import android.os.SystemClock
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboOutlinedInputColors
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -43,21 +44,36 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
 import org.shirakawatyu.yamibo.novel.bean.space.PrivateMessageBubble
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboLoadError
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboComponentColors
 import org.shirakawatyu.yamibo.novel.ui.vm.PrivateMessageVM
+import org.shirakawatyu.yamibo.novel.ui.vm.privateMessageRefreshDelay
 
 @Composable
 fun NativePrivateMessagePage(
@@ -82,7 +98,39 @@ fun NativePrivateMessagePage(
         ?.firstOrNull { !it.isSelf && !it.avatarUrl.isNullOrBlank() }
         ?.avatarUrl
 
-    LaunchedEffect(conversation?.messages) {
+    var incomingCount by rememberSaveable(url) { mutableIntStateOf(0) }
+    var lastMessageAt by remember(vm) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    fun resumeIfPaused() {
+        val now = SystemClock.elapsedRealtime()
+        if (privateMessageRefreshDelay(now - lastMessageAt) == null) lastMessageAt = now
+    }
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(owner, vm) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            lastMessageAt = SystemClock.elapsedRealtime()
+            // 收发消息后重新计时。暂停后只等待用户操作，不再定时唤醒。
+            snapshotFlow { lastMessageAt }.collectLatest { start ->
+                while (isActive) {
+                    val interval = privateMessageRefreshDelay(SystemClock.elapsedRealtime() - start) ?: break
+                    delay(interval)
+                    if (privateMessageRefreshDelay(SystemClock.elapsedRealtime() - start) == null) break
+                    val received = vm.refreshIncoming()
+                    if (received > 0) {
+                        // 此时列表尚未重新布局，仍可判断新消息到达前是否在底部。
+                        if (listState.canScrollForward) incomingCount += received
+                        lastMessageAt = SystemClock.elapsedRealtime()
+                    }
+                }
+            }
+        }
+    }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.canScrollForward }.collect { canScroll ->
+            if (!canScroll) incomingCount = 0
+        }
+    }
+    LaunchedEffect(conversation?.messages?.size, incomingCount == 0) {
+        if (incomingCount > 0) return@LaunchedEffect
         val count = conversation?.messages?.size ?: 0
         if (count > 0) listState.animateScrollToItem(count - 1)
     }
@@ -91,6 +139,14 @@ fun NativePrivateMessagePage(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .pointerInput(vm) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.changes.any { it.pressed && !it.previousPressed }) resumeIfPaused()
+                    }
+                }
+            }
     ) {
         Surface(color = colors.topBarContainer, contentColor = colors.topBarContent) {
             Row(
@@ -149,73 +205,95 @@ fun NativePrivateMessagePage(
             }
             else -> {
                 val current = conversation ?: return@Column
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentPadding = PaddingValues(
-                        start = 12.dp,
-                        end = 12.dp,
-                        top = 14.dp,
-                        bottom = 18.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (isLoading) {
-                        item(key = "page-loading") {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 6.dp),
-                                contentAlignment = Alignment.Center
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 12.dp,
+                            end = 12.dp,
+                            top = 14.dp,
+                            bottom = 18.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (isLoading && current.messages.lastOrNull()?.pending != true) {
+                            item(key = "page-loading") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 6.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(22.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                }
+                            }
+                        }
+                        if (current.messages.isEmpty() && !isLoading) {
+                            item(key = "empty") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 48.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "暂无私信记录",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 14.sp
+                                    )
+                                }
+                            }
+                        }
+                        itemsIndexed(
+                            items = current.messages,
+                            key = { index, message ->
+                                "pm-" + index + "-" + message.time + "-" + message.content.hashCode()
+                            }
+                        ) { index, bubble ->
+                            MessageBubble(bubble, peerUid, openPeerProfile)
+                            val nextUrl = current.nextUrl
+                            if (index >= current.messages.lastIndex - 4 && nextUrl != null &&
+                                !isLoading && !isSending && error == null
                             ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(22.dp),
-                                    strokeWidth = 2.dp
-                                )
+                                LaunchedEffect(nextUrl) {
+                                    vm.loadMore(nextUrl)
+                                }
+                            }
+                        }
+                        if (isLoadingMore) {
+                            item(key = "loading-more") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 16.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                                }
                             }
                         }
                     }
-                    if (current.messages.isEmpty() && !isLoading) {
-                        item(key = "empty") {
+                    if (incomingCount > 0) {
+                        Surface(
+                            onClick = { incomingCount = 0 },
+                            modifier = Modifier.align(Alignment.BottomEnd)
+                                .padding(end = 16.dp, bottom = 12.dp)
+                                .semantics { contentDescription = "$incomingCount 条新消息，跳到最新消息" },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                            shadowElevation = 3.dp
+                        ) {
                             Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 48.dp),
+                                Modifier.widthIn(min = 32.dp).heightIn(min = 32.dp)
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = "暂无私信记录",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 14.sp
-                                )
-                            }
-                        }
-                    }
-                    itemsIndexed(
-                        items = current.messages,
-                        key = { index, message ->
-                            "pm-" + index + "-" + message.time + "-" + message.content.hashCode()
-                        }
-                    ) { index, bubble ->
-                        MessageBubble(bubble, peerUid, openPeerProfile)
-                        val nextUrl = current.nextUrl
-                        if (index >= current.messages.lastIndex - 4 && nextUrl != null && error == null) {
-                            LaunchedEffect(nextUrl) {
-                                vm.loadMore(nextUrl)
-                            }
-                        }
-                    }
-                    if (isLoadingMore) {
-                        item(key = "loading-more") {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 16.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                                Text(incomingCount.toString(), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -265,7 +343,10 @@ fun NativePrivateMessagePage(
                         ) {
                             OutlinedTextField(
                                 value = input,
-                                onValueChange = { input = it },
+                                onValueChange = {
+                                    input = it
+                                    resumeIfPaused()
+                                },
                                 enabled = !isSending,
                                 placeholder = { Text("发送私信") },
                                 minLines = 1,
@@ -284,6 +365,8 @@ fun NativePrivateMessagePage(
                                     if (!isSending) {
                                         val draft = input
                                         vm.send(draft) {
+                                            incomingCount = 0
+                                            lastMessageAt = SystemClock.elapsedRealtime()
                                             if (input == draft) input = ""
                                         }
                                     }
@@ -373,9 +456,9 @@ private fun MessageBubble(
                     )
                 }
             }
-            if (bubble.time.isNotBlank()) {
+            if (bubble.pending || bubble.time.isNotBlank()) {
                 Text(
-                    text = bubble.time,
+                    text = if (bubble.pending) "待确认" else bubble.time,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                     fontSize = 10.sp,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 3.dp)

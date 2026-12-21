@@ -10,7 +10,18 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.shirakawatyu.yamibo.novel.bean.space.PrivateMessageConversation
+import org.shirakawatyu.yamibo.novel.global.GlobalData
 import org.shirakawatyu.yamibo.novel.repository.SpaceRepository
+import org.shirakawatyu.yamibo.novel.repository.appendLatestPage
+import org.shirakawatyu.yamibo.novel.repository.latestConversationUrl
+import org.shirakawatyu.yamibo.novel.repository.reconcilePending
+
+internal fun privateMessageRefreshDelay(idleMillis: Long): Long? = when {
+    idleMillis < 60_000L -> 5_000L
+    idleMillis < 180_000L -> 15_000L
+    idleMillis < 300_000L -> 30_000L
+    else -> null
+}
 
 internal class PrivateMessageVM(
     private val url: String,
@@ -24,6 +35,8 @@ internal class PrivateMessageVM(
     var failedPage: String? = null
         private set
     private var pageJob: Job? = null
+    private var lastPageUrl = url
+    private val sessionGeneration = GlobalData.sessionGeneration
 
     init {
         load(url)
@@ -31,6 +44,7 @@ internal class PrivateMessageVM(
 
     fun load(targetUrl: String = url) {
         if (isSending.value) return
+        val submitted = conversation.value?.takeIf { it.messages.lastOrNull()?.pending == true }
         failedPage = null
         pageJob?.cancel()
         isLoadingMore.value = false
@@ -38,9 +52,12 @@ internal class PrivateMessageVM(
             isLoading.value = true
             error.value = null
             try {
-                conversation.value = withContext(Dispatchers.IO) {
-                    repository.getPrivateMessageConversation(targetUrl)
+                val updated = withContext(Dispatchers.IO) {
+                    if (submitted == null) repository.getPrivateMessageConversation(targetUrl)
+                    else repository.refreshSubmittedMessages(submitted)
                 }
+                lastPageUrl = submitted?.latestConversationUrl() ?: targetUrl
+                showConversation(updated)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -52,6 +69,51 @@ internal class PrivateMessageVM(
 
     fun loadPage(pageUrl: String) {
         load(pageUrl)
+    }
+
+    /** 由当前页面的前台协程调用，离开页面时一并取消网络请求。 */
+    suspend fun refreshIncoming(): Int {
+        val current = conversation.value ?: return 0
+        if (isSending.value || pageJob?.isActive == true || current.nextUrl != null ||
+            current.touid.isBlank() || sessionGeneration != GlobalData.sessionGeneration
+        ) return 0
+        val job = pageJob
+        var target = lastPageUrl
+        val updated = try {
+            withContext(Dispatchers.IO) {
+                var latest = current.appendLatestPage(repository.getPrivateMessageConversation(target))
+                // 刚好跨页时，旧末页可能只多了一个“下一页”链接。
+                latest.nextUrl?.takeUnless { it == target }?.let { next ->
+                    val page = repository.getPrivateMessageConversation(next)
+                    if (page.touid != current.touid) return@withContext current
+                    target = next
+                    latest = latest.appendLatestPage(page)
+                }
+                latest
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // 静默刷新失败时保留会话和输入，下一轮再查。
+            return 0
+        }
+        if (isSending.value || pageJob !== job || conversation.value !== current ||
+            sessionGeneration != GlobalData.sessionGeneration
+        ) return 0
+        lastPageUrl = target
+        if (updated == current) return 0
+        conversation.value = updated
+        if (current.messages.any { it.pending } && updated.messages.none { it.pending }) {
+            error.value = null
+        }
+        return updated.messages.count { !it.isSelf } - current.messages.count { !it.isSelf }
+    }
+
+    private fun showConversation(updated: PrivateMessageConversation) {
+        conversation.value = updated
+        if (updated.nextUrl == null && updated.messages.any { it.pending }) {
+            error.value = "论坛暂未显示已提交的私信，请刷新核对，避免重复发送。"
+        }
     }
 
     /**
@@ -68,10 +130,12 @@ internal class PrivateMessageVM(
                 val next = withContext(Dispatchers.IO) {
                     repository.getPrivateMessageConversation(pageUrl)
                 }
-                conversation.value = current.copy(
-                    messages = current.messages + next.messages,
+                val updated = current.copy(
+                    messages = current.messages.filterNot { it.pending } + next.messages,
                     nextUrl = next.nextUrl?.takeUnless { it == pageUrl }
                 )
+                lastPageUrl = pageUrl
+                showConversation(updated.reconcilePending(current))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -89,24 +153,23 @@ internal class PrivateMessageVM(
         failedPage = null
         isSending.value = true
         viewModelScope.launch {
-            try {
-                val updated = withContext(Dispatchers.IO) {
+            val pending = try {
+                withContext(Dispatchers.IO) {
                     repository.sendPrivateMessage(current, text)
                 }
-                // 仅在发送成功后丢弃旧分页，发送失败时仍可继续浏览原会话。
-                pageJob?.cancel()
-                isLoading.value = false
-                isLoadingMore.value = false
-                conversation.value = updated
-                error.value = null
-                onSent()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 error.value = e.message ?: "发送失败，请重试"
+                return@launch
             } finally {
                 isSending.value = false
             }
+            // 提交期间上一条私信可能已经确认，始终追加到最新会话。
+            val latest = conversation.value ?: current
+            conversation.value = latest.copy(messages = latest.messages + pending)
+            onSent()
+            load()
         }
     }
 

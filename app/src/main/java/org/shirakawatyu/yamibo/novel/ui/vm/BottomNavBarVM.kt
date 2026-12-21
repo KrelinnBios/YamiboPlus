@@ -9,12 +9,27 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavController
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.shirakawatyu.yamibo.novel.global.GlobalData
+import org.shirakawatyu.yamibo.novel.global.YamiboRetrofit
+import org.shirakawatyu.yamibo.novel.network.ProfileApi
+import org.shirakawatyu.yamibo.novel.parser.ProfileApiParser
 import org.shirakawatyu.yamibo.novel.ui.state.BottomNavBarState
+import org.shirakawatyu.yamibo.novel.util.YamiboSession
+
+// 首次收到路由表示启动或回到前台。主页自己复用资料请求，聊天页退出时再核对。
+internal fun shouldCheckMessageBadge(previous: String?, current: String): Boolean {
+    if (current == "MinePage" || current.startsWith("NativePrivateMessagePage/")) return false
+    return previous == null || current == "NativeMessageCenterPage" ||
+        previous.startsWith("NativePrivateMessagePage/")
+}
 
 class BottomNavBarVM : ViewModel() {
     private val _uiState = MutableStateFlow(BottomNavBarState())
@@ -22,6 +37,39 @@ class BottomNavBarVM : ViewModel() {
     private val pageList = listOf("MangaHomePage", "FavoritePage", "BBSPage", "MinePage")
     var isBbsAtRoot by mutableStateOf(true)
     var isMineAtRoot by mutableStateOf(true)
+
+    private val profileApi by lazy { YamiboRetrofit.getInstance().create(ProfileApi::class.java) }
+    private var messageBadge by mutableStateOf<Pair<String, Boolean>?>(null)
+    val hasNewMessage: Boolean
+        get() = messageBadge?.let { (uid, unread) -> uid == GlobalData.currentUid && unread } == true
+
+    fun updateMessageBadge(uid: String, hasUnread: Boolean) {
+        if (uid == GlobalData.currentUid && uid.isNotBlank()) {
+            messageBadge = uid to hasUnread
+        }
+    }
+
+    suspend fun refreshMessageBadge() {
+        val uid = GlobalData.currentUid
+        if (uid.isBlank() || !YamiboSession.hasAuthenticationCookie(GlobalData.currentCookie)) {
+            messageBadge = null
+            return
+        }
+        val generation = GlobalData.sessionGeneration
+        val unread = try {
+            withContext(Dispatchers.IO) {
+                ProfileApiParser.parseMessageBadge(profileApi.getUserProfile("no-cache, no-store").string(), uid)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // 暂时无法核对时不清除已有红点。
+            return
+        }
+        if (unread != null && generation == GlobalData.sessionGeneration) {
+            updateMessageBadge(uid, unread)
+        }
+    }
 
     /**
      * 底栏可见性 = 路由许可（由 [org.shirakawatyu.yamibo.novel.ui.state.BottomBarPolicy]

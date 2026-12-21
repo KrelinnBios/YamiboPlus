@@ -29,9 +29,6 @@ object ProfileApiParser {
         val threads = variables.intValue("threads")
         val digestCount = variables.intValue("digests")
         val notice = variables.getJSONObject("notice")
-        val hasNewPrivateMessage = notice?.intValue("newpm")?.let { it > 0 } ?: false
-        val hasNewPrompt = notice?.intValue("newprompt")?.let { it > 0 } ?: false
-        val hasNewMessage = hasNewPrivateMessage || hasNewPrompt
         val avatarUrl = uid.takeIf { it.isNotEmpty() }?.let {
             "$FORUM_ORIGIN/uc_server/avatar.php?uid=$it&size=small"
         }
@@ -47,10 +44,22 @@ object ProfileApiParser {
             threads = threads,
             digestCount = digestCount,
             formhash = formhash,
-            hasNewMessage = hasNewMessage,
-            hasNewPrompt = hasNewPrompt
+            hasNewMessage = notice?.hasNewMessage() == true,
+            hasNewPrompt = notice?.hasNewPrompt() == true
         )
     }
+
+    /** 轮询只读当前账号的未读标志，缺失数据不能当成已读。 */
+    internal fun parseMessageBadge(rawJson: String, uid: String): Boolean? {
+        val variables = variables(rawJson)
+        if (uid.isBlank() || variables.stringValue("member_uid") != uid) return null
+        val notice = variables.getJSONObject("notice") ?: return null
+        if (notice.hasNewMessage()) return true
+        return if (notice.intValue("newpm", -1) == 0 && notice.intValue("newprompt", -1) == 0) false else null
+    }
+
+    private fun JSONObject.hasNewMessage() = intValue("newpm") > 0 || hasNewPrompt()
+    private fun JSONObject.hasNewPrompt() = intValue("newprompt") > 0
 
     /**
      * 电脑版个人资料页会提供移动接口缺失的积分和用户组数据。

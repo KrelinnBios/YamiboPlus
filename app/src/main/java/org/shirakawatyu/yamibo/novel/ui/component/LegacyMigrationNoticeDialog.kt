@@ -51,7 +51,7 @@ fun LegacyMigrationNoticeDialog(onOpenBackup: () -> Unit) {
         text = {
             Text(
                 "300 Plus 使用新的应用包名，300 Lite 的本地数据不会自动迁移。" +
-                    "如需保留，请先在 300 Lite 设置页导出备份，再到 300 Plus 的“我的 → 应用设置 → 备份管理”导入。"
+                    "如需保留，请先在 300 Lite 设置页导出备份，再到 300 Plus 的“主页 → 应用设置 → 备份管理”导入。"
             )
         },
         confirmButton = {

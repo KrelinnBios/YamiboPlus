@@ -226,7 +226,9 @@ data class PrivateMessageBubble(
     val authorName: String,
     val avatarUrl: String?,
     val content: String,
-    val time: String
+    val time: String,
+    val messageId: String = "",
+    val pending: Boolean = false
 )
 
 data class PrivateMessageConversation(

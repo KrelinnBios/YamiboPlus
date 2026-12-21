@@ -80,6 +80,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
@@ -147,6 +148,7 @@ import org.shirakawatyu.yamibo.novel.ui.theme._300文学Theme
 import org.shirakawatyu.yamibo.novel.ui.theme.effectiveScheme
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboComponentColors
 import org.shirakawatyu.yamibo.novel.ui.vm.BottomNavBarVM
+import org.shirakawatyu.yamibo.novel.ui.vm.shouldCheckMessageBadge
 import org.shirakawatyu.yamibo.novel.ui.vm.ViewModelFactory
 import org.shirakawatyu.yamibo.novel.ui.widget.BottomNavBar
 import org.shirakawatyu.yamibo.novel.ui.widget.YamiboToastHost
@@ -640,6 +642,20 @@ fun App(webChromeClient: WebChromeClient) {
                         val interfaceBrightness by ReadingBrightness.interfaceBrightness.collectAsState()
                         LaunchedEffect(Unit) { ReadingBrightness.loadInterface(context) }
                         val bottomNavBarVM: BottomNavBarVM = viewModel(stateOwner!!)
+                        val accountUid = GlobalData.currentUid
+                        LaunchedEffect(lifecycleOwner, accountUid, isNetworkAvailable, navController) {
+                            if (!isNetworkAvailable && accountUid.isNotBlank()) return@LaunchedEffect
+                            lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+                                var previous: String? = null
+                                navController.currentBackStackEntryFlow.collect { entry ->
+                                    val route = entry.destination.route ?: return@collect
+                                    if (shouldCheckMessageBadge(previous, route)) {
+                                        bottomNavBarVM.refreshMessageBadge()
+                                    }
+                                    previous = route
+                                }
+                            }
+                        }
                         suspend fun openPendingForumPost(url: String) {
                             GlobalData.lastClipboardUrl = url
                             val opened = runCatching {
@@ -1096,6 +1112,7 @@ fun App(webChromeClient: WebChromeClient) {
                                         NativeMinePage(
                                             navController = navController,
                                             bottomNavBarVM = bottomNavBarVM,
+                                            bottomBarPadding = lockedNavHeight + 52.dp,
                                             onOpenLogin = {
                                                 navController.navigate("ForumLoginPage")
                                             }

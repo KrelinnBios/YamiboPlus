@@ -33,7 +33,8 @@ interface SpaceApi {
     @GET
     suspend fun getPageByUrl(
         @Url url: String,
-        @Header("Referer") referer: String? = null
+        @Header("Referer") referer: String? = null,
+        @Header("Cache-Control") cacheControl: String? = null
     ): ResponseBody
 
     /** 发送私信：Discuz 私信表单提交（spacecp&ac=pm&op=send）。 */

@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -27,6 +29,7 @@ import androidx.navigation.NavController
 import org.shirakawatyu.yamibo.novel.ui.theme.bottomNavSelectionColors
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboComponentColors
 import org.shirakawatyu.yamibo.novel.ui.vm.BottomNavBarVM
+import org.shirakawatyu.yamibo.novel.util.localizedUiText
 
 enum class BottomNavGesture {
     SingleClick,
@@ -108,12 +111,23 @@ fun BottomNavBar(
                                 .background(indicatorColor, RoundedCornerShape(999.dp))
                         )
                     }
+                    val showBadge = targetRoute == "MinePage" && navBarVM.hasNewMessage
                     Icon(
                         painter = painterResource(if (selected) icon.selectedRes else icon.unselectedRes),
-                        contentDescription = null,
+                        contentDescription = when {
+                            showBadge -> localizedUiText("主页，有未读消息")
+                            targetRoute == "MinePage" -> localizedUiText("主页")
+                            else -> null
+                        },
                         tint = if (selected) selectedColor else unselectedColor,
                         modifier = Modifier.size(24.dp)
                     )
+                    if (showBadge) {
+                        Box(
+                            Modifier.offset(x = 11.dp, y = (-10).dp).size(8.dp)
+                                .background(MaterialTheme.colorScheme.error, CircleShape)
+                        )
+                    }
                 }
             }
         }

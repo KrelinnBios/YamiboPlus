@@ -75,6 +75,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -107,6 +108,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.launch
 import androidx.activity.ComponentActivity
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
@@ -253,8 +255,14 @@ fun NativeSpaceListPage(
     }
 
     val entry = remember(navController) { navController.currentBackStackEntry }
+    val isMessageTab = currentRequest.kind == SpacePageKind.PRIVATE_MESSAGE ||
+        currentRequest.kind == SpacePageKind.NOTICE
     LaunchedEffect(currentRequest) {
-        if (currentRequest.kind == SpacePageKind.BLOG && entry != null) {
+        if (isMessageTab && entry != null) {
+            entry.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                viewModel.load(currentRequest, refresh = true)
+            }
+        } else if (currentRequest.kind == SpacePageKind.BLOG && entry != null) {
             entry.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 if (entry.savedStateHandle.remove<Boolean>(BLOG_REFRESH_ON_RETURN) == true) {
                     viewModel.refreshAfterBlogEditor(currentRequest)
@@ -268,6 +276,7 @@ fun NativeSpaceListPage(
     }
 
     val pullState = rememberPullToRefreshState()
+    val refreshScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val bottomNavBarVM: BottomNavBarVM? = if (showBottomNavBar) {
         viewModel(viewModelStoreOwner = LocalContext.current as ComponentActivity)
@@ -514,23 +523,24 @@ fun NativeSpaceListPage(
                     }
                 )
             }
-            visibleItems.isEmpty() -> {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "暂无内容",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 14.sp
-                    )
-                }
-            }
             else -> {
-                Box(modifier = Modifier.fillMaxSize()) {
+                Box(modifier = Modifier.fillMaxSize()) content@{
+                    if (visibleItems.isEmpty()) {
+                        Text(
+                            text = "暂无内容",
+                            modifier = Modifier.align(Alignment.Center),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 14.sp
+                        )
+                        // 空的私信和提醒列表也要能下拉检查新消息。
+                        if (!isMessageTab) return@content
+                    }
                     PullToRefreshBox(
                         isRefreshing = refreshing,
-                        onRefresh = { viewModel.load(currentRequest, refresh = true) },
+                        onRefresh = {
+                            viewModel.load(currentRequest, refresh = true)
+                            if (isMessageTab) refreshScope.launch { bottomNavBarVM?.refreshMessageBadge() }
+                        },
                         state = pullState,
                         modifier = Modifier.fillMaxSize(),
                         indicator = {

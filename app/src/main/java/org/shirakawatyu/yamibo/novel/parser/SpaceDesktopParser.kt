@@ -389,7 +389,8 @@ object SpaceDesktopParser {
                 authorName = if (isSelf) "您" else authorLink?.text()?.trim().orEmpty(),
                 avatarUrl = item.selectFirst("dd.avt img")?.let { avatarUrl(it) },
                 content = message,
-                time = datePattern.find(content.text())?.value.orEmpty()
+                time = datePattern.find(content.text())?.value.orEmpty(),
+                messageId = item.id()
             )
         }
         val touid = form?.selectFirst("input[name=topmuid], input[name=touid]")

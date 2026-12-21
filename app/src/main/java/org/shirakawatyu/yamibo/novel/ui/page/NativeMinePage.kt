@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.annotation.DrawableRes
@@ -53,6 +54,8 @@ import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineHeightStyle
@@ -60,8 +63,12 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
@@ -91,6 +98,7 @@ fun NativeMinePage(
     navController: NavController,
     onOpenLogin: () -> Unit,
     bottomNavBarVM: BottomNavBarVM,
+    bottomBarPadding: Dp,
     viewModel: NativeMinePageVM = viewModel(
         factory = NativeMinePageVM.Factory(LocalContext.current.applicationContext as Application)
     )
@@ -162,6 +170,24 @@ fun NativeMinePage(
         lastSignStatusRefreshDate.value = today
         todaySignStatus = AutoSignManager.getTodaySignStatus()
     }
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(owner, viewModel, bottomNavBarVM) {
+        var previousProfile = state.profile
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            // 首次加载和下拉刷新已有资料请求。只有恢复旧主页时才单独核对红点。
+            val current = viewModel.uiState.value
+            if (current.profile != null && current.profile === previousProfile && !current.isLoading) {
+                bottomNavBarVM.refreshMessageBadge()
+            }
+            viewModel.uiState.collect { updated ->
+                val profile = updated.profile
+                if (profile != null && profile !== previousProfile) {
+                    bottomNavBarVM.updateMessageBadge(profile.uid, profile.hasNewMessage)
+                }
+                previousProfile = profile
+            }
+        }
+    }
     LaunchedEffect(bottomNavBarVM) {
         bottomNavBarVM.scrollToTopEvent.collect { index ->
             if (index == 3) scrollState.animateScrollTo(0)
@@ -207,7 +233,7 @@ fun NativeMinePage(
                 Text(
                     color = headerContent,
                     fontSize = 18.sp,
-                    text = LanguageModeUtil.uiText("我的"),
+                    text = LanguageModeUtil.uiText("主页"),
                     fontWeight = FontWeight.Medium
                 )
             }
@@ -234,8 +260,15 @@ fun NativeMinePage(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (isBlockingContent) Modifier else Modifier.verticalScroll(scrollState))
-                    .padding(bottom = 80.dp)
+                    .then(
+                        when {
+                            isBlockingContent -> Modifier
+                            // 没有滚动范围时仍需传递下拉刷新手势，但不拉伸整页。
+                            scrollState.maxValue == 0 -> Modifier.verticalScroll(scrollState, overscrollEffect = null)
+                            else -> Modifier.verticalScroll(scrollState)
+                        }
+                    )
+                    .padding(bottom = bottomBarPadding)
             ) {
             when {
                 state.isLoading && state.profile == null -> {
@@ -257,6 +290,7 @@ fun NativeMinePage(
                     state.profile?.let { profile ->
                         UserProfileCard(
                             profile = profile,
+                            showMessageBadge = bottomNavBarVM.hasNewMessage,
                             signStatus = todaySignStatus,
                             onOpenProfile = {
                                 navController.navigate("NativeUserProfilePage/${Uri.encode(profile.uid)}")
@@ -353,9 +387,8 @@ fun NativeMinePage(
                         color = MaterialTheme.colorScheme.outlineVariant
                     )
 
-                    Spacer(modifier = Modifier.height(24.dp))
-
                     if (state.isLoggedIn) {
+                        Spacer(modifier = Modifier.height(12.dp))
                         Button(
                             onClick = { viewModel.logout() },
                             modifier = Modifier
@@ -368,8 +401,6 @@ fun NativeMinePage(
                             Text(LanguageModeUtil.uiText("退出登录"))
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(24.dp))
                 }
             }
             }
@@ -384,6 +415,7 @@ fun NativeMinePage(
 @Composable
 private fun UserProfileCard(
     profile: UserProfile,
+    showMessageBadge: Boolean,
     signStatus: TodaySignStatus?,
     onOpenProfile: () -> Unit,
     onManualSign: () -> Unit,
@@ -435,7 +467,7 @@ private fun UserProfileCard(
                             iconRes = R.drawable.ic_mine_message,
                             onClick = onOpenMessages,
                             modifier = Modifier.weight(1f),
-                            showNewBadge = profile.hasNewMessage
+                            showNewBadge = showMessageBadge
                         )
                         ProfileActionButton(
                             text = LanguageModeUtil.uiText("好友"),
@@ -667,15 +699,10 @@ internal fun ProfileActionButton(
             }
         }
         if (showNewBadge) {
-            Text(
-                text = "NEW",
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 2.dp, end = 4.dp),
-                color = MaterialTheme.colorScheme.error,
-                fontSize = 8.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 5.dp)
+                    .size(8.dp).background(MaterialTheme.colorScheme.error, CircleShape)
+                    .semantics { stateDescription = "有未读消息" }
             )
         }
     }

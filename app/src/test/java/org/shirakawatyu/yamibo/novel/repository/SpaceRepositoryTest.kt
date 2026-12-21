@@ -16,12 +16,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.shirakawatyu.yamibo.novel.bean.space.BlogContentBlock
+import org.shirakawatyu.yamibo.novel.bean.space.PrivateMessageBubble
 import org.shirakawatyu.yamibo.novel.bean.space.PrivateMessageConversation
 import org.shirakawatyu.yamibo.novel.bean.space.ReplyCursor
 import org.shirakawatyu.yamibo.novel.bean.space.SpaceListItem
 import org.shirakawatyu.yamibo.novel.bean.space.SpaceListRequest
 import org.shirakawatyu.yamibo.novel.bean.space.SpacePageKind
 import org.shirakawatyu.yamibo.novel.network.SpaceApi
+import org.shirakawatyu.yamibo.novel.parser.SpaceDesktopParser
 import retrofit2.Retrofit
 
 class SpaceRepositoryTest {
@@ -104,13 +106,121 @@ class SpaceRepositoryTest {
             .build().create(SpaceApi::class.java)
         val repository = SpaceRepository(api, listCache = SpaceListPageCache(), accountKeyProvider = { "acc" })
         val conversation = PrivateMessageConversation("42", "测试", "1", "test", emptyList())
-        val failure = runCatching { repository.sendPrivateMessage(conversation, "本地模拟") }.exceptionOrNull()
+        val pending = repository.sendPrivateMessage(conversation, "本地模拟")
+        val submitted = conversation.copy(messages = listOf(pending))
+        assertTrue(submitted.messages.single().pending)
+        val failure = runCatching { repository.refreshSubmittedMessages(submitted) }.exceptionOrNull()
         assertTrue(failure?.message?.contains("避免重复发送") == true)
-        val retry = runCatching {
-            repository.getPrivateMessageConversation("https://bbs.yamibo.com/home.php?mod=space&do=pm&subop=view&touid=42&mobile=no")
-        }
-        assertTrue(retry.exceptionOrNull()?.message?.contains("登录") == true)
+        val retry = runCatching { repository.refreshSubmittedMessages(submitted) }
+        assertTrue(retry.exceptionOrNull()?.cause?.message?.contains("登录") == true)
         assertEquals(listOf("POST", "GET", "GET"), methods)
+    }
+
+    @Test
+    fun staleConversationKeepsPendingUntilNewSelfMessageAppears() = runBlocking {
+        val methods = mutableListOf<String>()
+        val cacheHeaders = mutableListOf<String?>()
+        fun bubble(id: Int, author: String = "您") =
+            """<dl id="pmlist_$id"><dd class="ptm"><span class="xw1">$author</span><br>你好</dd></dl>"""
+        fun page(extra: String) = """
+            <div id="pm_ul">${bubble(1)}$extra</div>
+            <form id="pmform"><input name="topmuid" value="42"><input name="formhash" value="test"></form>
+        """.trimIndent()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            methods += request.method
+            val body = if (request.method == "POST") """<root reload="1"/>""" else {
+                cacheHeaders += request.header("Cache-Control")
+                page(bubble(2, "对方") + if (cacheHeaders.size > 1) bubble(3) else "")
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(body.toResponseBody()).build()
+        }.build()
+        val api = Retrofit.Builder().baseUrl("https://bbs.yamibo.com/").client(client)
+            .build().create(SpaceApi::class.java)
+        val repository = SpaceRepository(api, listCache = SpaceListPageCache())
+        val conversation = SpaceDesktopParser
+            .parsePrivateMessageConversation(page(""), "https://bbs.yamibo.com/home.php?touid=42")
+        val pending = repository.sendPrivateMessage(conversation, "你好")
+        val submitted = conversation.copy(messages = conversation.messages + pending)
+        assertEquals(listOf("POST"), methods)
+        assertTrue(submitted.messages.last().pending)
+        assertEquals("你好", submitted.messages.last().content)
+        val confirmed = repository.refreshSubmittedMessages(submitted)
+        assertEquals(listOf("POST", "GET", "GET"), methods)
+        assertEquals(List(2) { "no-cache, no-store" }, cacheHeaders)
+        assertEquals(listOf("pmlist_1", "pmlist_2", "pmlist_3"), confirmed.messages.map { it.messageId })
+        assertFalse(confirmed.messages.any { it.pending })
+    }
+
+    @Test
+    fun incomingMessagesKeepHistoryAndCountIdenticalRepliesOnlyOnce() {
+        val first = PrivateMessageBubble(false, "对方", null, "好", "10:00", "pmlist_1")
+        val second = first.copy(messageId = "pmlist_2")
+        val third = first.copy(messageId = "pmlist_3")
+        val fourth = first.copy(messageId = "pmlist_4")
+        val history = PrivateMessageConversation("42", "测试", "1", "test", listOf(first, second))
+        val page = history.copy(messages = listOf(second, third, fourth))
+        val updated = history.appendLatestPage(page)
+        assertEquals(listOf(first, second, third, fourth), updated.messages)
+        assertEquals(updated, updated.appendLatestPage(page))
+        assertEquals(updated, updated.appendLatestPage(history))
+        assertEquals(updated, updated.appendLatestPage(page.copy(touid = "99")))
+    }
+
+    @Test
+    fun incomingMessageCanArriveOnNewPageAlongsidePendingConfirmation() {
+        val first = PrivateMessageBubble(false, "对方", null, "早上好", "10:00", "pmlist_1")
+        val pending = PrivateMessageBubble(true, "您", null, "好", "", pending = true)
+        val current = PrivateMessageConversation("42", "测试", "1", "test", listOf(first, pending))
+        val page = current.copy(messages = listOf(first), nextUrl = "page2")
+        val beforeTurn = current.appendLatestPage(page)
+        assertEquals("page2", beforeTurn.nextUrl)
+        assertEquals(current.messages, beforeTurn.messages)
+        val reply = first.copy(content = "好", messageId = "pmlist_2")
+        val confirmed = pending.copy(pending = false, messageId = "pmlist_3", time = "10:01")
+        val next = current.copy(messages = listOf(reply, confirmed))
+        val updated = beforeTurn.appendLatestPage(next)
+        assertEquals(listOf(first, reply, confirmed), updated.messages)
+        assertEquals(null, updated.nextUrl)
+        assertEquals(updated, updated.appendLatestPage(next))
+    }
+
+    @Test
+    fun mobileConversationUsesOverlappingBubblesWithoutDroppingRepeatedText() {
+        val first = PrivateMessageBubble(false, "", null, "在吗", "10:00")
+        val second = first.copy(content = "好")
+        val current = PrivateMessageConversation("42", "测试", "1", "test", listOf(first, second))
+        val page = current.copy(messages = listOf(second, second))
+        val updated = current.appendLatestPage(page)
+        assertEquals(listOf(first, second, second), updated.messages)
+        assertEquals(updated, updated.appendLatestPage(page))
+    }
+
+    @Test
+    fun identicalMessagesAreConfirmedOneAtATimeAcrossPages() {
+        val old = PrivateMessageBubble(true, "您", null, "收到", "10:00", "pmlist_1")
+        val pending = PrivateMessageBubble(true, "您", null, "收到", "", pending = true)
+        val submitted = PrivateMessageConversation("42", "测试", "1", "test", listOf(old, pending, pending))
+        val new = old.copy(messageId = "pmlist_2")
+        val page = submitted.copy(messages = listOf(new))
+        val partial = page.reconcilePending(submitted)
+        assertEquals(listOf(new, pending), partial.messages)
+        assertEquals(partial, page.reconcilePending(partial))
+        val next = new.copy(messageId = "pmlist_3")
+        val complete = page.copy(messages = listOf(new, next))
+        assertEquals(complete, complete.reconcilePending(partial))
+    }
+
+    @Test
+    fun messagesWithoutIdsMatchByOccurrenceAndIgnoreFormattingWhitespace() {
+        val old = PrivateMessageBubble(true, "", null, "第一行 第二行", "")
+        val pending = old.copy(content = "第一行\n  第二行", pending = true)
+        val submitted = PrivateMessageConversation("42", "测试", "1", "test", listOf(old, pending))
+        val stale = submitted.copy(messages = listOf(old))
+        assertEquals(submitted, stale.reconcilePending(submitted))
+        val updated = submitted.copy(messages = listOf(old, old))
+        assertEquals(updated, updated.reconcilePending(submitted))
     }
 
     @Test

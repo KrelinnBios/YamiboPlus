@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
@@ -27,6 +28,7 @@ import org.shirakawatyu.yamibo.novel.bean.space.SpacePageKind
 import org.shirakawatyu.yamibo.novel.bean.space.BlogBatchActionResult
 import org.shirakawatyu.yamibo.novel.bean.space.BlogBatchOperation
 import org.shirakawatyu.yamibo.novel.bean.space.BlogDetail
+import org.shirakawatyu.yamibo.novel.bean.space.PrivateMessageBubble
 import org.shirakawatyu.yamibo.novel.bean.space.PrivateMessageConversation
 import org.shirakawatyu.yamibo.novel.global.GlobalData
 import org.shirakawatyu.yamibo.novel.util.network.ForumImageSessionPolicy
@@ -182,12 +184,14 @@ class SpaceRepository(
             SpacePageKind.PRIVATE_MESSAGE -> api.getSpacePage(
                 doParam = "pm",
                 page = page,
-                perPage = SPACE_PAGE_SIZE
+                perPage = SPACE_PAGE_SIZE,
+                cacheControl = "no-cache".takeIf { forceRefresh }
             ).string()
             SpacePageKind.NOTICE -> api.getSpacePage(
                 doParam = "notice",
                 page = page,
-                perPage = SPACE_PAGE_SIZE
+                perPage = SPACE_PAGE_SIZE,
+                cacheControl = "no-cache".takeIf { forceRefresh }
             ).string()
             SpacePageKind.FRIEND -> api.getSpacePage(
                 doParam = "friend",
@@ -841,7 +845,7 @@ class SpaceRepository(
     )
 
     suspend fun getPrivateMessageConversation(url: String): PrivateMessageConversation {
-        val html = api.getPageByUrl(url).string()
+        val html = api.getPageByUrl(url, cacheControl = "no-cache, no-store").string()
         if (SpaceMobileParser.isLoginRequired(html)) {
             throw IllegalStateException("需要登录后才能查看私信")
         }
@@ -855,7 +859,7 @@ class SpaceRepository(
     suspend fun sendPrivateMessage(
         conversation: PrivateMessageConversation,
         message: String
-    ): PrivateMessageConversation {
+    ): PrivateMessageBubble {
         if (conversation.formHash.isBlank() || conversation.touid.isBlank()) {
             throw IllegalStateException("会话信息已失效，请返回重新进入")
         }
@@ -866,15 +870,94 @@ class SpaceRepository(
             message = message
         ).string()
         verifyActionResponse(response)
+        invalidateListCache(SpacePageKind.PRIVATE_MESSAGE)
+        return PrivateMessageBubble(
+            isSelf = true, authorName = "您", avatarUrl = null,
+            content = message, time = "", pending = true
+        )
+    }
+
+    suspend fun refreshSubmittedMessages(current: PrivateMessageConversation): PrivateMessageConversation {
+        val url = current.latestConversationUrl()
         try {
-            return getPrivateMessageConversation(
-                "https://bbs.yamibo.com/home.php?mod=space&do=pm&subop=view&touid=${conversation.touid}&mobile=no"
-            )
-        } catch (e: kotlinx.coroutines.CancellationException) {
+            // 论坛可能暂时仍返回提交前的会话。只重读页面，绝不重发私信。
+            var updated = getPrivateMessageConversation(url).reconcilePending(current)
+            for (waitMillis in listOf(500L, 1000L)) {
+                if (updated.messages.none { it.pending } || updated.nextUrl != null) break
+                delay(waitMillis)
+                updated = getPrivateMessageConversation(url).reconcilePending(current)
+            }
+            return updated
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // 提交已返回，只有后续读取失败。不能把重试绑定到再次发送。
             throw IllegalStateException("私信请求已提交，会话刷新失败。请刷新核对，避免重复发送。", e)
         }
     }
+}
+
+internal fun PrivateMessageConversation.latestConversationUrl(): String =
+    "https://bbs.yamibo.com/home.php?mod=space&do=pm&subop=view&touid=$touid&mobile=no"
+
+/** 只拼接末页新增的气泡，保留已加载的前几页和本地待确认消息。 */
+internal fun PrivateMessageConversation.appendLatestPage(
+    page: PrivateMessageConversation
+): PrivateMessageConversation {
+    if (touid.isBlank() || page.touid != touid) return this
+    val history = messages.dropLastWhile { it.pending }
+    val latest = page.messages
+    val lastId = history.lastOrNull()?.messageId.orEmpty()
+    val overlap = when {
+        history.isEmpty() || latest.isEmpty() -> 0
+        lastId.isNotBlank() && latest.all { it.messageId.isNotBlank() } -> {
+            val end = latest.indexOfLast { it.messageId == lastId }
+            if (end < 0 && latest.any { row -> history.any { it.messageId == row.messageId } }) return this
+            end + 1
+        }
+        else -> {
+            // 手机版没有消息 ID。按连续重叠段对齐，不能按正文去重。
+            (minOf(history.size, latest.size) downTo 1).firstOrNull { size ->
+                history.takeLast(size) == latest.take(size)
+            } ?: 0
+        }
+    }
+    val added = latest.drop(overlap)
+    if (added.isEmpty() && page.nextUrl == nextUrl) return this
+    return copy(
+        messages = history + added,
+        nextUrl = page.nextUrl,
+        formHash = page.formHash.ifBlank { formHash },
+        pmid = page.pmid.ifBlank { pmid }
+    ).reconcilePending(this)
+}
+
+internal fun PrivateMessageConversation.reconcilePending(
+    previous: PrivateMessageConversation
+): PrivateMessageConversation {
+    check(touid == previous.touid)
+    val pending = previous.messages.filter { it.pending }.toMutableList()
+    if (pending.isEmpty()) return this
+
+    // 同一句话可以发送多次。电脑版按气泡 ID 排除历史消息，无 ID 时按正文逐条抵消。
+    val whitespace = Regex("[\\s\\u00a0]+")
+    fun PrivateMessageBubble.normalized() = content.trim().replace(whitespace, " ")
+    val history = previous.messages.filter { it.isSelf && !it.pending }.toMutableList()
+    for (bubble in messages) {
+        if (!bubble.isSelf) continue
+        val oldIndex = history.indexOfFirst { old ->
+            if (old.messageId.isNotBlank() && bubble.messageId.isNotBlank()) {
+                old.messageId == bubble.messageId
+            } else {
+                old.normalized() == bubble.normalized()
+            }
+        }
+        if (oldIndex >= 0) {
+            history.removeAt(oldIndex)
+            continue
+        }
+        val index = pending.indexOfFirst { it.normalized() == bubble.normalized() }
+        if (index >= 0) pending.removeAt(index)
+    }
+    return copy(messages = messages + pending)
 }
