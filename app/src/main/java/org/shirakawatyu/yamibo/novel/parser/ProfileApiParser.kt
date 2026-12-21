@@ -1,6 +1,7 @@
 package org.shirakawatyu.yamibo.novel.parser
 
 import com.alibaba.fastjson2.JSON
+import com.alibaba.fastjson2.JSONReader
 import com.alibaba.fastjson2.JSONObject
 import org.jsoup.Jsoup
 import org.shirakawatyu.yamibo.novel.bean.forum.UserProfile
@@ -49,13 +50,45 @@ object ProfileApiParser {
         )
     }
 
-    /** 轮询只读当前账号的未读标志，缺失数据不能当成已读。 */
+    /** 只读当前账号的未读标志，缺失数据不能当成已读。 */
     internal fun parseMessageBadge(rawJson: String, uid: String): Boolean? {
         val variables = variables(rawJson)
         if (uid.isBlank() || variables.stringValue("member_uid") != uid) return null
-        val notice = variables.getJSONObject("notice") ?: return null
-        if (notice.hasNewMessage()) return true
-        return if (notice.intValue("newpm", -1) == 0 && notice.intValue("newprompt", -1) == 0) false else null
+        return variables.getJSONObject("notice")?.messageBadge()
+    }
+
+    /** 论坛接口的 Variables 前部包含账号和未读状态，读到这两项即可，不解析帖子正文。 */
+    internal fun parseForumMessageBadge(prefix: ByteArray, uid: String): Boolean? {
+        if (uid.isBlank() || uid == "0") return null
+        JSONReader.of(prefix).use { reader ->
+            if (!reader.nextIfObjectStart()) return null
+            while (!reader.isEnd && !reader.nextIfObjectEnd()) {
+                when (reader.readFieldName()) {
+                    null, "Message" -> return null
+                    "Variables" -> break
+                    else -> reader.skipValue()
+                }
+            }
+            if (!reader.nextIfObjectStart()) return null
+            var memberUid: String? = null
+            var notice: JSONObject? = null
+            while (!reader.isEnd && !reader.nextIfObjectEnd()) {
+                when (reader.readFieldName()) {
+                    null -> return null
+                    "member_uid" -> memberUid = reader.readString()
+                    "notice" -> notice = reader.readJSONObject()
+                    else -> reader.skipValue()
+                }
+                if (memberUid != null && memberUid != uid) return null
+                if (memberUid == uid && notice != null) return notice.messageBadge()
+            }
+        }
+        return null
+    }
+
+    private fun JSONObject.messageBadge(): Boolean? {
+        if (hasNewMessage()) return true
+        return if (intValue("newpm", -1) == 0 && intValue("newprompt", -1) == 0) false else null
     }
 
     private fun JSONObject.hasNewMessage() = intValue("newpm") > 0 || hasNewPrompt()

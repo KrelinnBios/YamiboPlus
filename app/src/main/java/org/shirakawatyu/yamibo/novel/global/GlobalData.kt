@@ -31,6 +31,26 @@ class GlobalData {
         @Volatile var sessionGeneration: Long = 0L
         // 当前登录用户 uid，用于屏蔽功能排除自己发布的帖子/楼层。登录后本地持久化。
         var currentUid by mutableStateOf("")
+        // 主页资料与论坛 JSON 共用一份未读状态，避免慢请求覆盖更新的已读结果。
+        private var unreadAccount by mutableStateOf<Pair<String, Long>?>(null)
+        private var lastBadgeRequest = Long.MIN_VALUE
+        internal val hasNewMessage: Boolean
+            get() = unreadAccount?.let { (uid, generation) ->
+                uid == currentUid && generation == sessionGeneration
+            } == true
+
+        @Synchronized
+        internal fun updateMessageBadge(
+            uid: String,
+            unread: Boolean,
+            generation: Long = sessionGeneration,
+            requestedAt: Long = System.nanoTime()
+        ) {
+            if (generation != sessionGeneration || uid != currentUid || requestedAt < lastBadgeRequest) return
+            lastBadgeRequest = requestedAt
+            unreadAccount = if (unread && uid.isNotBlank() && uid != "0") uid to generation else null
+        }
+
         // 当前登录用户名和头像
         var currentUserName by mutableStateOf("")
         var currentUserAvatar by mutableStateOf<String?>(null)

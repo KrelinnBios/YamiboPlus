@@ -39,23 +39,17 @@ class BottomNavBarVM : ViewModel() {
     var isMineAtRoot by mutableStateOf(true)
 
     private val profileApi by lazy { YamiboRetrofit.getInstance().create(ProfileApi::class.java) }
-    private var messageBadge by mutableStateOf<Pair<String, Boolean>?>(null)
     val hasNewMessage: Boolean
-        get() = messageBadge?.let { (uid, unread) -> uid == GlobalData.currentUid && unread } == true
-
-    fun updateMessageBadge(uid: String, hasUnread: Boolean) {
-        if (uid == GlobalData.currentUid && uid.isNotBlank()) {
-            messageBadge = uid to hasUnread
-        }
-    }
+        get() = GlobalData.hasNewMessage
 
     suspend fun refreshMessageBadge() {
         val uid = GlobalData.currentUid
         if (uid.isBlank() || !YamiboSession.hasAuthenticationCookie(GlobalData.currentCookie)) {
-            messageBadge = null
+            GlobalData.updateMessageBadge(uid, false)
             return
         }
         val generation = GlobalData.sessionGeneration
+        val requestedAt = System.nanoTime()
         val unread = try {
             withContext(Dispatchers.IO) {
                 ProfileApiParser.parseMessageBadge(profileApi.getUserProfile("no-cache, no-store").string(), uid)
@@ -66,8 +60,8 @@ class BottomNavBarVM : ViewModel() {
             // 暂时无法核对时不清除已有红点。
             return
         }
-        if (unread != null && generation == GlobalData.sessionGeneration) {
-            updateMessageBadge(uid, unread)
+        if (unread != null) {
+            GlobalData.updateMessageBadge(uid, unread, generation, requestedAt)
         }
     }
 

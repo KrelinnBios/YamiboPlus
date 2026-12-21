@@ -48,6 +48,8 @@ class NativeMinePageVM(application: Application) : AndroidViewModel(application)
             return
         }
         profileJob = viewModelScope.launch {
+            val generation = GlobalData.sessionGeneration
+            val requestedAt = System.nanoTime()
             _uiState.update { it.copy(isLoggedIn = true, isLoading = true, error = null) }
             try {
                 val profile = withContext(Dispatchers.IO) {
@@ -68,10 +70,12 @@ class NativeMinePageVM(application: Application) : AndroidViewModel(application)
                         else -> throw IOException("个人资料接口没有返回有效数据")
                     }
                 }
+                if (generation != GlobalData.sessionGeneration) return@launch
                 GlobalData.currentFormHash = profile.formhash
                 withContext(Dispatchers.IO) {
                     CurrentUserUtil.saveProfile(profile.uid, profile.username, profile.avatarUrl)
                 }
+                GlobalData.updateMessageBadge(profile.uid, profile.hasNewMessage, generation, requestedAt)
                 _uiState.update { it.copy(profile = profile, isLoading = false) }
             } catch (e: CancellationException) {
                 throw e

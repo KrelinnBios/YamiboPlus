@@ -10,9 +10,11 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import okhttp3.dnsoverhttps.DnsOverHttps
 import org.shirakawatyu.yamibo.novel.YamiboApplication
 import org.shirakawatyu.yamibo.novel.constant.RequestConfig
+import org.shirakawatyu.yamibo.novel.parser.ProfileApiParser
 import org.shirakawatyu.yamibo.novel.util.LanguageModeUtil
 import org.shirakawatyu.yamibo.novel.util.AppErrorLog
 import org.shirakawatyu.yamibo.novel.util.YamiboSession
@@ -150,6 +152,32 @@ class DynamicDns(private val bootstrapClient: OkHttpClient) : okhttp3.Dns {
         } finally {
             futures.forEach { it.cancel(true) }
         }
+    }
+}
+
+/** 只看论坛接口的网络响应，忽略缓存和重定向。 */
+internal fun Response.forumMessageBadge(uid: String): Boolean? {
+    val url = request.url
+    if (uid.isBlank() || uid == "0" || request.method != "GET" || code != 200 ||
+        networkResponse?.code != 200 || priorResponse != null ||
+        !ForumImageSessionPolicy.isTrustedForumOrigin(url) ||
+        url.encodedPath != "/api/mobile/index.php" || body?.contentType()?.subtype != "json" ||
+        !YamiboSession.hasAuthenticationCookie(request.header("Cookie").orEmpty())
+    ) return null
+    val version = url.queryParameter("version")
+    when (url.queryParameter("module")) {
+        "forumindex", "forumdisplay" -> if (version != "4") return null
+        "viewthread" -> if (version != "4" && version != "1") return null
+        else -> return null
+    }
+    return try {
+        val limit = 4096
+        val prefix = peekBody(limit.toLong()).bytes()
+        if (prefix.size < limit) ProfileApiParser.parseMessageBadge(prefix.decodeToString(), uid)
+        else ProfileApiParser.parseForumMessageBadge(prefix, uid)
+    } catch (_: Exception) {
+        // 未读字段缺失或超出预读范围不影响原请求。
+        null
     }
 }
 
@@ -342,7 +370,17 @@ class YamiboRetrofit {
                     .method(original.method, original.body)
                     .build()
 
-                proceedWithDnsRecovery(chain, request)
+                if (request.url.encodedPath != "/api/mobile/index.php") {
+                    return@addInterceptor proceedWithDnsRecovery(chain, request)
+                }
+                val uid = GlobalData.currentUid
+                val generation = GlobalData.sessionGeneration
+                val requestedAt = System.nanoTime()
+                proceedWithDnsRecovery(chain, request).also { response ->
+                    response.forumMessageBadge(uid)?.let { unread ->
+                        GlobalData.updateMessageBadge(uid, unread, generation, requestedAt)
+                    }
+                }
             }
             // 2. 网络拦截器
             builder.addNetworkInterceptor { chain ->

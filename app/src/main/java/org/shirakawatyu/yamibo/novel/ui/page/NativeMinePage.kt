@@ -179,13 +179,7 @@ fun NativeMinePage(
             if (current.profile != null && current.profile === previousProfile && !current.isLoading) {
                 bottomNavBarVM.refreshMessageBadge()
             }
-            viewModel.uiState.collect { updated ->
-                val profile = updated.profile
-                if (profile != null && profile !== previousProfile) {
-                    bottomNavBarVM.updateMessageBadge(profile.uid, profile.hasNewMessage)
-                }
-                previousProfile = profile
-            }
+            viewModel.uiState.collect { previousProfile = it.profile }
         }
     }
     LaunchedEffect(bottomNavBarVM) {
