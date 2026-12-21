@@ -3,8 +3,12 @@ package org.shirakawatyu.yamibo.novel.ui.component
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboDangerColor
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboOutlinedInputColors
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -26,7 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ButtonDefaults
@@ -38,11 +42,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -93,6 +99,7 @@ fun YamiboTextEditorDialog(
     val canConfirm = inputVisible && confirmEnabled && !busy && trimmedLength >= minimumLength && withinMaximum
     val countText = when {
         maximumLength != null -> trimmedLength.toString() + " / " + maximumLength
+        minimumLength > 1 && trimmedLength >= minimumLength -> ""
         minimumLength > 1 -> trimmedLength.toString() + " / 至少 " + minimumLength + " 字"
         else -> trimmedLength.toString() + " 字"
     }
@@ -147,7 +154,10 @@ fun YamiboTextEditorDialog(
                         onTextChange(text)
                     }
                     if (inputVisible) {
-                        OutlinedTextField(
+                        val interactionSource = remember { MutableInteractionSource() }
+                        val fieldColors = yamiboOutlinedInputColors()
+                        val fieldShape = RoundedCornerShape(16.dp)
+                        BasicTextField(
                             value = value,
                             onValueChange = { next ->
                                 if (maximumLength == null || next.text.length <= maximumLength) {
@@ -156,14 +166,46 @@ fun YamiboTextEditorDialog(
                                 }
                             },
                             enabled = !busy,
-                            placeholder = { Text(placeholder) },
                             minLines = minLines,
                             maxLines = maxLines,
-                            shape = RoundedCornerShape(16.dp),
-                            colors = yamiboOutlinedInputColors(),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 108.dp, max = 320.dp)
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (busy) 0.38f else 1f)
+                            ),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            interactionSource = interactionSource,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 108.dp, max = 320.dp),
+                            decorationBox = { innerTextField ->
+                                OutlinedTextFieldDefaults.DecorationBox(
+                                    value = value.text,
+                                    innerTextField = {
+                                        Column(Modifier.fillMaxWidth()) {
+                                            Box(Modifier.weight(1f, fill = false)) { innerTextField() }
+                                            Text(
+                                                text = countText,
+                                                modifier = Modifier.align(Alignment.End).padding(top = 4.dp),
+                                                color = countColor,
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
+                                    },
+                                    enabled = !busy,
+                                    singleLine = false,
+                                    visualTransformation = VisualTransformation.None,
+                                    interactionSource = interactionSource,
+                                    placeholder = { Text(placeholder) },
+                                    colors = fieldColors,
+                                    contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 10.dp),
+                                    container = {
+                                        OutlinedTextFieldDefaults.Container(
+                                            enabled = !busy,
+                                            isError = false,
+                                            interactionSource = interactionSource,
+                                            colors = fieldColors,
+                                            shape = fieldShape
+                                        )
+                                    }
+                                )
+                            }
                         )
                         if (showForumSmilies && showSmilies) {
                             ForumSmileyGrid(
@@ -205,12 +247,7 @@ fun YamiboTextEditorDialog(
                                 tint = MaterialTheme.colorScheme.primary)
                         }
                     }
-                    Text(
-                        text = if (inputVisible) countText else "",
-                        modifier = Modifier.weight(1f).padding(start = if (onPickImages != null) 4.dp else 0.dp),
-                        color = countColor,
-                        style = MaterialTheme.typography.labelSmall
-                    )
+                    Spacer(Modifier.weight(1f))
                     if (inputVisible && onDiscard != null && value.text.isNotEmpty()) {
                         TextButton(
                             colors = ButtonDefaults.textButtonColors(contentColor = yamiboDangerColor()),
