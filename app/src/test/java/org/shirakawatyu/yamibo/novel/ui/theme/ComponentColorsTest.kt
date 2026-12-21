@@ -37,4 +37,43 @@ class ComponentColorsTest {
             assertTrue(theme.label, ratio(icon.luminance(), indicator.luminance()) >= 3f)
         }
     }
+
+    @Test
+    fun selectedPollOptionHasPrimaryBorderAndDistinctDeepenedFillAcrossThemes() {
+        fun ratio(a: Float, b: Float) = (maxOf(a, b) + 0.05f) / (minOf(a, b) + 0.05f)
+
+        val cases = YamiboAppTheme.entries.flatMap { theme ->
+            buildList {
+                add(theme.label to theme.scheme)
+                if (theme.isDark) {
+                    add("${theme.label}(纯黑)" to theme.pureBlackScheme)
+                }
+            }
+        }
+
+        cases.forEach { (label, scheme) ->
+            val unselected = pollOptionColors(scheme, selected = false, canVote = true)
+            val selected = pollOptionColors(scheme, selected = true, canVote = true)
+            val readOnly = pollOptionColors(scheme, selected = false, canVote = false)
+
+            assertEquals(label, scheme.outlineVariant, unselected.border)
+            assertEquals(label, scheme.primary, selected.border)
+            assertEquals(label, null, readOnly.border)
+            assertNotEquals(label, unselected.container, selected.container)
+            assertTrue(
+                "$label selected fill should stand out from unselected",
+                ratio(selected.container.luminance(), unselected.container.luminance()) >= 1.25f
+            )
+            if (scheme.background.luminance() >= 0.5f) {
+                assertTrue(
+                    "$label light theme selected fill should be darker than unselected",
+                    selected.container.luminance() < unselected.container.luminance()
+                )
+            }
+            assertTrue(
+                "$label selected text should stay readable",
+                ratio(selected.content.luminance(), selected.container.luminance()) >= 4.5f
+            )
+        }
+    }
 }

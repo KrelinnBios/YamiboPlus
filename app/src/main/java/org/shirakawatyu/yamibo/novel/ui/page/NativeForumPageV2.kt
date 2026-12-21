@@ -1,5 +1,6 @@
 package org.shirakawatyu.yamibo.novel.ui.page
 
+import org.shirakawatyu.yamibo.novel.ui.theme.pollOptionColors
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboOutlinedInputColors
 import android.graphics.Bitmap
 import androidx.compose.animation.animateContentSize
@@ -2041,25 +2042,20 @@ private fun PollOptionRow(
     onClick: () -> Unit
 ) {
     val percent = (option.percent ?: 0f).coerceIn(0f, 100f)
-    val containerColor = if (canVote && selected) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant
-    }
-    val textColor = if (canVote && selected) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
+    val optionColors = pollOptionColors(
+        scheme = MaterialTheme.colorScheme,
+        selected = selected,
+        canVote = canVote
+    )
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (canVote) Modifier.clickable(onClick = onClick) else Modifier),
         shape = RoundedCornerShape(10.dp),
-        color = containerColor,
-        border = if (canVote && !selected) {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        } else null
+        color = optionColors.container,
+        border = optionColors.border?.let { borderColor ->
+            BorderStroke(if (canVote && selected) 1.5.dp else 1.dp, borderColor)
+        }
     ) {
         Column(
             Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -2084,7 +2080,7 @@ private fun PollOptionRow(
                 Text(
                     text = option.text,
                     modifier = Modifier.weight(1f),
-                    color = textColor
+                    color = optionColors.content
                 )
                 if (showVoteStats) {
                     Spacer(Modifier.width(8.dp))
@@ -2095,7 +2091,7 @@ private fun PollOptionRow(
                     }
                     Text(
                         text = percentText + "% (" + (option.voteCount ?: 0) + localizedUiText("票") + ")",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = optionColors.secondaryContent,
                         style = MaterialTheme.typography.labelSmall
                     )
                 }
@@ -2834,7 +2830,11 @@ private fun AuthorAvatarV2(name: String, avatarUrl: String?, size: Int, onOpenPr
 
 @Composable
 private fun SmallTagV2(text: String) {
-    Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
         Box(
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
             contentAlignment = Alignment.Center

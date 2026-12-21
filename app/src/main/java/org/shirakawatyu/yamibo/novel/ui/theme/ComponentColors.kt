@@ -40,24 +40,90 @@ fun yamiboComponentColors(scheme: ColorScheme): YamiboComponentColors {
     )
 }
 
-internal fun bottomNavSelectionColors(scheme: ColorScheme, bar: Color): Pair<Color, Color> {
-    fun contrast(a: Color, b: Color): Float {
-        val low = minOf(a.luminance(), b.luminance())
-        val high = maxOf(a.luminance(), b.luminance())
-        return (high + 0.05f) / (low + 0.05f)
-    }
+private fun contrastRatio(a: Color, b: Color): Float {
+    val low = minOf(a.luminance(), b.luminance())
+    val high = maxOf(a.luminance(), b.luminance())
+    return (high + 0.05f) / (low + 0.05f)
+}
 
+internal fun bottomNavSelectionColors(scheme: ColorScheme, bar: Color): Pair<Color, Color> {
     val regular = scheme.primaryContainer
-    val indicator = if (contrast(regular, bar) >= 1.35f) regular else {
+    val indicator = if (contrastRatio(regular, bar) >= 1.35f) regular else {
         val stronger = listOf(0.20f, 0.28f, 0.36f, 0.48f).map { lerp(bar, scheme.primary, it) }
-        stronger.firstOrNull { contrast(it, bar) >= 1.35f }
-            ?: lerp(bar, scheme.onSurface, 0.44f).takeIf { contrast(it, bar) >= 1.35f }
+        stronger.firstOrNull { contrastRatio(it, bar) >= 1.35f }
+            ?: lerp(bar, scheme.onSurface, 0.44f).takeIf { contrastRatio(it, bar) >= 1.35f }
             ?: scheme.onSurface
     }
     val icon = listOf(scheme.primary, scheme.onPrimaryContainer, scheme.onSurface)
-        .firstOrNull { contrast(it, indicator) >= 3f }
-        ?: if (contrast(Color.Black, indicator) >= contrast(Color.White, indicator)) Color.Black else Color.White
+        .firstOrNull { contrastRatio(it, indicator) >= 3f }
+        ?: if (contrastRatio(Color.Black, indicator) >= contrastRatio(Color.White, indicator)) Color.Black else Color.White
     return indicator to icon
+}
+
+internal data class PollOptionColors(
+    val container: Color,
+    val content: Color,
+    val secondaryContent: Color,
+    val border: Color?
+)
+
+internal fun pollOptionColors(
+    scheme: ColorScheme,
+    selected: Boolean,
+    canVote: Boolean
+): PollOptionColors {
+    val unselectedContainer = scheme.surfaceVariant
+    if (!canVote || !selected) {
+        return PollOptionColors(
+            container = unselectedContainer,
+            content = scheme.onSurface,
+            secondaryContent = scheme.onSurfaceVariant,
+            border = if (canVote) scheme.outlineVariant else null
+        )
+    }
+
+    fun pickContent(container: Color): Color =
+        listOf(scheme.onPrimaryContainer, scheme.onSurface)
+            .firstOrNull { contrastRatio(it, container) >= 4.5f }
+            ?: if (contrastRatio(Color.Black, container) >= contrastRatio(Color.White, container)) {
+                Color.Black
+            } else {
+                Color.White
+            }
+
+    val isDark = scheme.background.luminance() < 0.5f
+    val selectedContainer = if (isDark) {
+        val candidates = listOf(0.18f, 0.26f, 0.34f, 0.42f, 0.50f).map { fraction ->
+            lerp(scheme.primaryContainer, scheme.primary, fraction)
+        }
+        candidates.firstOrNull { candidate ->
+            contrastRatio(candidate, unselectedContainer) >= 1.28f &&
+                contrastRatio(pickContent(candidate), candidate) >= 4.5f
+        } ?: candidates.lastOrNull { candidate ->
+            contrastRatio(pickContent(candidate), candidate) >= 4.5f
+        } ?: candidates.first()
+    } else {
+        val primaryTinted = listOf(0.16f, 0.24f, 0.34f, 0.44f).map { fraction ->
+            lerp(scheme.primaryContainer, scheme.primary, fraction)
+        }
+        primaryTinted.firstOrNull { candidate ->
+            candidate.luminance() < unselectedContainer.luminance() &&
+                contrastRatio(unselectedContainer, candidate) >= 1.25f &&
+                contrastRatio(pickContent(candidate), candidate) >= 4.5f
+        } ?: lerp(
+            lerp(scheme.primaryContainer, scheme.primary, 0.32f),
+            scheme.onPrimaryContainer,
+            0.12f
+        )
+    }
+
+    val content = pickContent(selectedContainer)
+    return PollOptionColors(
+        container = selectedContainer,
+        content = content,
+        secondaryContent = content.copy(alpha = 0.78f),
+        border = scheme.primary
+    )
 }
 
 internal val LocalYamiboComponentColors = compositionLocalOf<YamiboComponentColors?> { null }
