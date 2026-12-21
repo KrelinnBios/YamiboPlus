@@ -14,6 +14,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -52,6 +54,7 @@ internal fun YamiboSearchField(
     surroundingColor: Color = MaterialTheme.colorScheme.background,
     resultCount: Int? = null,
     resultCountIsPageOnly: Boolean = false,
+    focusRequester: FocusRequester? = null,
     trailingActions: @Composable RowScope.() -> Unit = {}
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -111,7 +114,9 @@ internal fun YamiboSearchField(
                     onDone = { onSubmit() },
                     onGo = { onSubmit() }
                 ),
-                modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused }
+                modifier = Modifier.weight(1f)
+                    .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                    .onFocusChanged { focused = it.isFocused }
                     .semantics { contentDescription = placeholder },
                 decorationBox = { innerTextField ->
                     Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.CenterStart) {

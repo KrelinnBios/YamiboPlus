@@ -954,7 +954,7 @@ enum class YamiboAppTheme(val label: String, val isDark: Boolean, val scheme: Co
     ),
 
     SAFFRON_LIGHT(
-        label = "\u85CF\u7EA2\u00B7\u6D45",
+        label = "\u8D6D\u9EC4\u00B7\u6D45",
         isDark = false,
         scheme = yamiboLightScheme(
             primary = Color(0xFF805B16),
@@ -968,7 +968,7 @@ enum class YamiboAppTheme(val label: String, val isDark: Boolean, val scheme: Co
     ),
 
     SAFFRON_DARK(
-        label = "\u85CF\u7EA2\u00B7\u6DF1",
+        label = "\u8D6D\u9EC4\u00B7\u6DF1",
         isDark = true,
         scheme = yamiboDarkScheme(
             primary = Color(0xFFF7C76F),
@@ -1298,7 +1298,7 @@ enum class YamiboThemePalette(
         listOf(Color(0xFFA31530), Color(0xFFFFDAD5), Color(0xFFFFB3AC), Color(0xFF281819))
     ),
     ORANGE(
-        "蜜橙",
+        "陶橙",
         YamiboAppTheme.ORANGE_LIGHT,
         YamiboAppTheme.ORANGE_DARK,
         listOf(Color(0xFFB0452D), Color(0xFFFFDAD0), Color(0xFFFFB4A2), Color(0xFF291813))
@@ -1316,7 +1316,7 @@ enum class YamiboThemePalette(
         listOf(Color(0xFFF2B705), Color(0xFFFFE08A), Color(0xFFDBC06F), Color(0xFF1D1913))
     ),
     LIME(
-        "柠黄",
+        "黄绿",
         YamiboAppTheme.LIME_LIGHT,
         YamiboAppTheme.LIME_DARK,
         listOf(Color(0xFF7B8E00), Color(0xFFE8F58B), Color(0xFFC8DB66), Color(0xFF1F2210))
@@ -1394,7 +1394,7 @@ enum class YamiboThemePalette(
         themeSwatches(YamiboAppTheme.LILAC_LIGHT, YamiboAppTheme.LILAC_DARK)
     ),
     FJORD(
-        "\u5CE1\u6E7E",
+        "湖蓝",
         YamiboAppTheme.FJORD_LIGHT,
         YamiboAppTheme.FJORD_DARK,
         themeSwatches(YamiboAppTheme.FJORD_LIGHT, YamiboAppTheme.FJORD_DARK)
@@ -1406,7 +1406,7 @@ enum class YamiboThemePalette(
         themeSwatches(YamiboAppTheme.DUNE_LIGHT, YamiboAppTheme.DUNE_DARK)
     ),
     GLACIER(
-        "\u51B0\u5DDD",
+        "冰蓝",
         YamiboAppTheme.GLACIER_LIGHT,
         YamiboAppTheme.GLACIER_DARK,
         themeSwatches(YamiboAppTheme.GLACIER_LIGHT, YamiboAppTheme.GLACIER_DARK)
@@ -1436,13 +1436,13 @@ enum class YamiboThemePalette(
         themeSwatches(YamiboAppTheme.CORAL_LIGHT, YamiboAppTheme.CORAL_DARK)
     ),
     SAFFRON(
-        "\u85CF\u7EA2",
+        "\u8D6D\u9EC4",
         YamiboAppTheme.SAFFRON_LIGHT,
         YamiboAppTheme.SAFFRON_DARK,
         themeSwatches(YamiboAppTheme.SAFFRON_LIGHT, YamiboAppTheme.SAFFRON_DARK)
     ),
     SAGE(
-        "\u9F20\u5C3E\u8349",
+        "灰绿",
         YamiboAppTheme.SAGE_LIGHT,
         YamiboAppTheme.SAGE_DARK,
         themeSwatches(YamiboAppTheme.SAGE_LIGHT, YamiboAppTheme.SAGE_DARK)
@@ -1454,7 +1454,7 @@ enum class YamiboThemePalette(
         themeSwatches(YamiboAppTheme.STONE_LIGHT, YamiboAppTheme.STONE_DARK)
     ),
     LEMON(
-        "\u871C\u67E0",
+        "芥黄",
         YamiboAppTheme.LEMON_LIGHT,
         YamiboAppTheme.LEMON_DARK,
         themeSwatches(YamiboAppTheme.LEMON_LIGHT, YamiboAppTheme.LEMON_DARK)
@@ -1466,13 +1466,13 @@ enum class YamiboThemePalette(
         themeSwatches(YamiboAppTheme.SPROUT_LIGHT, YamiboAppTheme.SPROUT_DARK)
     ),
     ORCHID(
-        "\u5170\u82B1",
+        "兰紫",
         YamiboAppTheme.ORCHID_LIGHT,
         YamiboAppTheme.ORCHID_DARK,
         themeSwatches(YamiboAppTheme.ORCHID_LIGHT, YamiboAppTheme.ORCHID_DARK)
     ),
     ROSEBERRY(
-        "\u73AB\u679C",
+        "莓红",
         YamiboAppTheme.ROSEBERRY_LIGHT,
         YamiboAppTheme.ROSEBERRY_DARK,
         themeSwatches(YamiboAppTheme.ROSEBERRY_LIGHT, YamiboAppTheme.ROSEBERRY_DARK)

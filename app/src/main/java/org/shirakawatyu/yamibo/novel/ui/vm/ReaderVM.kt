@@ -34,7 +34,7 @@ import org.shirakawatyu.yamibo.novel.bean.ContentType
 import org.shirakawatyu.yamibo.novel.bean.ReaderSettings
 import org.shirakawatyu.yamibo.novel.constant.RequestConfig
 import org.shirakawatyu.yamibo.novel.global.GlobalData
-import org.shirakawatyu.yamibo.novel.ui.page.typefaceFromMode
+import org.shirakawatyu.yamibo.novel.util.reader.NovelBodyFont
 import org.shirakawatyu.yamibo.novel.ui.state.ChapterInfo
 import org.shirakawatyu.yamibo.novel.ui.state.GlobalChapter
 import org.shirakawatyu.yamibo.novel.ui.state.ReaderState
@@ -604,7 +604,7 @@ class ReaderVM(private val applicationContext: Context) : ViewModel() {
                     loadImages = settings?.loadImages ?: false,
                     isVerticalMode = settings?.isVerticalMode ?: false,
                     translationMode = LanguageModeUtil.readerTranslationMode(GlobalData.languageMode.value),
-                    fontFamily = 0
+                    fontFamily = NovelBodyFont.fromId(settings?.fontFamily ?: 0).id
                 )
                 updateFontRatios()
                 loadWithSettings(initialPageNum)
@@ -1663,7 +1663,7 @@ class ReaderVM(private val applicationContext: Context) : ViewModel() {
                 fontSize = state.fontSize,
                 letterSpacing = state.letterSpacing,
                 charRatios = currentAsciiRatios,
-                typeface = typefaceFromMode(state.fontFamily)
+                typeface = NovelBodyFont.fromId(state.fontFamily).typeface(applicationContext)
             )
         } else {
             val passagesList = ArrayList<Content>()
@@ -1678,7 +1678,7 @@ class ReaderVM(private val applicationContext: Context) : ViewModel() {
                             state.letterSpacing,
                             state.lineHeight,
                             currentAsciiRatios,
-                            typefaceFromMode(state.fontFamily)
+                            NovelBodyFont.fromId(state.fontFamily).typeface(applicationContext)
                         )
                         // 硬分章标记只放在该楼层分页后的第一片上，后续分页片不再算新章起点。
                         for ((pieceIndex, t) in pagedText.withIndex()) {
@@ -2131,7 +2131,7 @@ class ReaderVM(private val applicationContext: Context) : ViewModel() {
             backgroundColor = null,
             loadImages = state.loadImages,
             isVerticalMode = state.isVerticalMode,
-            fontFamily = 0
+            fontFamily = state.fontFamily
         )
         SettingsUtil.saveSettings(settings)
     }
@@ -2155,6 +2155,14 @@ class ReaderVM(private val applicationContext: Context) : ViewModel() {
     fun setReadingMode(isVertical: Boolean, currentPage: Int) {
         if (isVertical == _uiState.value.isVerticalMode) return
         _uiState.value = _uiState.value.copy(isVerticalMode = isVertical, initPage = currentPage)
+        saveSettings(currentPage)
+    }
+
+    fun setBodyFont(id: Int, currentPage: Int) {
+        val font = NovelBodyFont.fromId(id)
+        if (_uiState.value.fontFamily == font.id) return
+        _uiState.value = _uiState.value.copy(fontFamily = font.id)
+        updateFontRatios()
         saveSettings(currentPage)
     }
 
@@ -2265,7 +2273,7 @@ class ReaderVM(private val applicationContext: Context) : ViewModel() {
 
     fun updateFontRatios() {
         val state = _uiState.value
-        val typeface = typefaceFromMode(state.fontFamily)
+        val typeface = NovelBodyFont.fromId(state.fontFamily).typeface(applicationContext)
         val fontSizePx = ValueUtil.spToPx(state.fontSize)
         currentAsciiRatios = FontMetricsUtil.getAsciiWidthRatios(typeface, fontSizePx)
     }

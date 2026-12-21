@@ -10,18 +10,24 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboSearchField
@@ -75,6 +81,20 @@ internal class ForumSearchVM : ViewModel() {
 @Composable
 internal fun NativeForumSearchPage(nav: NavController, vm: ForumSearchVM = viewModel()) {
     val focus = LocalFocusManager.current
+    val searchFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var initialFocusRequested by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(lifecycle) {
+        if (initialFocusRequested) return@LaunchedEffect
+        lifecycle.currentStateFlow.first { it == Lifecycle.State.RESUMED }
+        withFrameNanos { }
+        initialFocusRequested = true
+        if (searchFocus.requestFocus()) {
+            withFrameNanos { }
+            keyboard?.show()
+        }
+    }
     val scheme = MaterialTheme.colorScheme
     val blocking by ForumBlocklistManager.enabled.collectAsState()
     val blocked by ForumBlocklistManager.items.collectAsState()
@@ -104,6 +124,7 @@ internal fun NativeForumSearchPage(nav: NavController, vm: ForumSearchVM = viewM
                 .padding(top = 10.dp, bottom = if (showHint) 0.dp else 10.dp),
             enabled = !vm.loading,
             submitFromIcon = true,
+            focusRequester = searchFocus,
             resultCount = rows.size.takeIf { result != null && !vm.loading && visibleError == null },
             resultCountIsPageOnly = result?.let { it.totalPages > 1 || it.previousUrl != null || it.nextUrl != null } == true
         )
@@ -116,7 +137,7 @@ internal fun NativeForumSearchPage(nav: NavController, vm: ForumSearchVM = viewM
         }
         if (showHint) {
             Text(
-                localizedUiText("输入关键词后，点放大镜或键盘上的「搜索」。"),
+                localizedUiText("输入关键词后，点击放大镜或键盘上的「搜索」。"),
                 Modifier.fillMaxWidth().padding(horizontal = AccountListCardSpacing.Edge, vertical = 8.dp),
                 color = scheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall

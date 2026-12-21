@@ -5,7 +5,6 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.graphics.Typeface
 import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -149,6 +148,10 @@ import org.shirakawatyu.yamibo.novel.ui.component.ReaderBrightnessSlider
 import org.shirakawatyu.yamibo.novel.ui.component.ReaderSettingRowMinHeight
 import org.shirakawatyu.yamibo.novel.ui.component.ReaderBrightnessOverlay
 import org.shirakawatyu.yamibo.novel.util.reader.ReadingBrightness
+import org.shirakawatyu.yamibo.novel.util.reader.NovelBodyFont
+import org.shirakawatyu.yamibo.novel.util.reader.NovelPaper
+import org.shirakawatyu.yamibo.novel.util.reader.novelPaperTexture
+import org.shirakawatyu.yamibo.novel.util.localizedUiText
 import org.shirakawatyu.yamibo.novel.ui.state.ChapterInfo
 import org.shirakawatyu.yamibo.novel.ui.state.GlobalChapter
 import org.shirakawatyu.yamibo.novel.ui.state.ReaderState
@@ -167,12 +170,6 @@ import org.shirakawatyu.yamibo.novel.util.reader.ReaderReturnBridge
 import org.shirakawatyu.yamibo.novel.util.reader.ReaderSpacingOptions
 import org.shirakawatyu.yamibo.novel.util.reader.rememberScreenCorner
 import kotlin.math.roundToInt
-
-fun typefaceFromMode(mode: Int): Typeface = when (mode) {
-    1 -> Typeface.create("sans-serif-medium", Typeface.NORMAL) // 黑体
-    2 -> Typeface.create("serif", Typeface.NORMAL)             // 宋体
-    else -> Typeface.DEFAULT                                    // 系统
-}
 
 /**
  * 阅读器页面，用于格式化显示原论坛内容
@@ -198,9 +195,10 @@ fun ReaderPage(
         viewModelStoreOwner = LocalContext.current as ComponentActivity,
         factory = ViewModelFactory(LocalContext.current.applicationContext)
     )
-    val currentTypeface = Typeface.DEFAULT
     // 全屏与状态栏高度处理
     val context = LocalContext.current
+    val bodyFont = NovelBodyFont.fromId(uiState.fontFamily)
+    val currentTypeface = remember(bodyFont, context) { bodyFont.typeface(context) }
     val window = remember(context) { context.findActivity()?.window }
     val view = remember(window) { window?.decorView }
     val statusBarsPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -308,9 +306,13 @@ fun ReaderPage(
         }
     }
     ReaderTheme {
-        val themeBackground = MaterialTheme.colorScheme.background
-        val finalBackground = themeBackground
-        val targetStatusBarColor = MaterialTheme.colorScheme.primary
+        var paperId by rememberSaveable { mutableStateOf(NovelPaper.load(context).name) }
+        val paper = NovelPaper.fromId(paperId)
+        val followsTheme = paper == NovelPaper.THEME
+        val finalBackground = if (followsTheme) MaterialTheme.colorScheme.background else paper.paper
+        val readerInk = if (followsTheme) MaterialTheme.colorScheme.onBackground else paper.ink
+        val readerMeta = if (followsTheme) MaterialTheme.colorScheme.onSurfaceVariant else paper.ink
+        val targetStatusBarColor = if (followsTheme) MaterialTheme.colorScheme.primary else paper.ink
         val statusBarContentColor =
             remember { androidx.compose.animation.Animatable(Color.Transparent) }
         LaunchedEffect(targetStatusBarColor) {
@@ -660,6 +662,7 @@ fun ReaderPage(
                     .fillMaxSize()
                     .clip(RoundedCornerShape(topStart = screenCorner, bottomStart = screenCorner))
                     .background(finalBackground)
+                    .novelPaperTexture(paper)
                     .focusRequester(focusRequester)
                     .focusable()
                     .onPreviewKeyEvent { event ->
@@ -755,7 +758,7 @@ fun ReaderPage(
                                 Text(
                                     "页面加载失败",
                                     fontSize = 18.sp,
-                                    color = MaterialTheme.colorScheme.onBackground
+                                    color = readerInk
                                 )
                                 Spacer(Modifier.height(24.dp))
                                 Button(onClick = { readerVM.retryLoad() }) { Text("重试") }
@@ -816,7 +819,9 @@ fun ReaderPage(
                                                     currentPage = index + 1,
                                                     pageCount = uiState.htmlList.size,
                                                     nightMode = false,
-                                                    backgroundColor = finalBackground,
+                                                    backgroundColor = Color.Transparent,
+                                                    inkColor = readerInk,
+                                                    metaColor = readerMeta,
                                                     isVerticalMode = true,
                                                     onRefresh = onRefreshAction,
                                                     bookTitle = bookTitle,
@@ -871,7 +876,9 @@ fun ReaderPage(
                                                 currentPage = page + 1,
                                                 pageCount = uiState.htmlList.size,
                                                 nightMode = false,
-                                                backgroundColor = finalBackground,
+                                                backgroundColor = Color.Transparent,
+                                                inkColor = readerInk,
+                                                metaColor = readerMeta,
                                                 isVerticalMode = false,
                                                 onRefresh = onRefreshAction,
                                                 bookTitle = bookTitle,
@@ -892,6 +899,7 @@ fun ReaderPage(
                                         currentPage = currentPageIndex + 1,
                                         pageCount = uiState.htmlList.size,
                                         backgroundColor = finalBackground,
+                                        textColor = readerMeta,
                                         padding = uiState.padding,
                                         alpha = effectiveAlpha
                                     )
@@ -992,6 +1000,12 @@ fun ReaderPage(
                         uiState = uiState,
                         currentPercentage = currentPercentage,
                         brightness = readerBrightness,
+                        paper = paper,
+                        onBodyFontChange = { choice -> readerVM.setBodyFont(choice.id, currentPageIndex) },
+                        onPaperChange = { choice ->
+                            paperId = choice.name
+                            NovelPaper.save(context, choice)
+                        },
                         onBrightnessChange = { value ->
                             readerBrightness = ReadingBrightness.normalized(value)
                             ReadingBrightness.saveNovel(context, readerBrightness)
@@ -1034,12 +1048,15 @@ fun ReaderPage(
 }
 
 @Composable
-fun ReaderSettingsBar(
+private fun ReaderSettingsBar(
     modifier: Modifier = Modifier,
     uiState: ReaderState,
     currentPercentage: Float,
     brightness: Float,
     onBrightnessChange: (Float) -> Unit,
+    paper: NovelPaper,
+    onPaperChange: (NovelPaper) -> Unit,
+    onBodyFontChange: (NovelBodyFont) -> Unit,
     pageCount: Int,
     currentPage: Int,
     onSetPage: (page: Int) -> Unit,
@@ -1104,6 +1121,9 @@ fun ReaderSettingsBar(
                         uiState = uiState,
                         brightness = brightness,
                         onBrightnessChange = onBrightnessChange,
+                        paper = paper,
+                        onPaperChange = onPaperChange,
+                        onBodyFontChange = onBodyFontChange,
                         onSetFontSize = onSetFontSize,
                         onSetLineHeight = onSetLineHeight,
                         onSetPadding = onSetPadding,
@@ -1529,6 +1549,9 @@ private fun SpacingSettingsMenu(
     uiState: ReaderState,
     brightness: Float,
     onBrightnessChange: (Float) -> Unit,
+    paper: NovelPaper,
+    onPaperChange: (NovelPaper) -> Unit,
+    onBodyFontChange: (NovelBodyFont) -> Unit,
     onSetFontSize: (fontSize: TextUnit) -> Unit,
     onSetLineHeight: (lineHeight: TextUnit) -> Unit,
     onSetPadding: (padding: Dp) -> Unit,
@@ -1566,6 +1589,8 @@ private fun SpacingSettingsMenu(
             )
 
             ReaderBrightnessSlider(value = brightness, onValueChange = onBrightnessChange)
+            NovelPaperSettingRow(paper, onPaperChange)
+            NovelFontSettingRow(NovelBodyFont.fromId(uiState.fontFamily), onBodyFontChange)
 
             ReaderSettingSlider(
                 label = "正文字号",
@@ -1654,6 +1679,7 @@ private fun VerticalModeHeader(
     currentPage: Int,
     pageCount: Int,
     backgroundColor: Color,
+    textColor: Color,
     padding: Dp,
     alpha: Float = 1f
 ) {
@@ -1681,7 +1707,7 @@ private fun VerticalModeHeader(
             Text(
                 text = "$currentPage/${pageCount.coerceAtLeast(1)}",
                 fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = textColor,
                 modifier = Modifier.padding(start = 1.dp, top = 4.dp, end = 4.dp),
                 textAlign = TextAlign.End
             )

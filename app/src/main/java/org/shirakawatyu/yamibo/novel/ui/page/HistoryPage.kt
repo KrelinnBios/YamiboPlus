@@ -5,6 +5,8 @@ import org.shirakawatyu.yamibo.novel.ui.component.YamiboSearchField
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,7 +33,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -64,6 +67,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboManagementCapsule
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -579,385 +584,398 @@ fun HistoryPage(navController: NavController) {
         )
     }
 
-    Scaffold(
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        "浏览历史",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = topBarContentColor
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = {
-                        if (!isExiting) {
-                            isExiting = true
-                            navController.popBackStack()
-                        }
-                    }) {
-                        Icon(
-                            Icons.Default.ArrowBack,
-                            contentDescription = "返回",
-                            tint = topBarContentColor
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            if (isManageMode) localizedUiText("管理历史 (${selectedUrls.size})")
+                            else localizedUiText("浏览历史"),
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = topBarContentColor
                         )
-                    }
-                },
-                actions = {
-                    if (isManageMode) {
-                        TextButton(onClick = {
-                            isManageMode = false
-                            selectedUrls = emptySet()
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = {
+                            if (!isExiting) {
+                                isExiting = true
+                                navController.popBackStack()
+                            }
                         }) {
-                            Text(
-                                "完成",
-                                color = topBarContentColor,
-                                fontSize = 15.sp
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "返回",
+                                tint = topBarContentColor
                             )
                         }
-                    } else {
-                        if (historyList.isNotEmpty()) {
-                            IconButton(onClick = { isManageMode = true }) {
-                                Icon(
-                                    Icons.Default.Checklist,
-                                    contentDescription = "管理",
-                                    tint = topBarContentColor,
-                                    modifier = Modifier.size(23.dp)
-                                )
-                            }
-                            IconButton(onClick = { showClearDialog = true }) {
-                                Icon(
-                                    Icons.Default.Delete,
-                                    contentDescription = "清空",
-                                    tint = topBarContentColor,
-                                    modifier = Modifier.size(23.dp)
-                                )
-                            }
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = topBarColor,
-                    scrolledContainerColor = topBarColor,
-                    titleContentColor = topBarContentColor,
-                    navigationIconContentColor = topBarContentColor,
-                    actionIconContentColor = topBarContentColor
-                )
-            )
-        },
-        bottomBar = {
-            if (isManageMode) {
-                val allSelected =
-                    filteredEntries.isNotEmpty() && selectedUrls.size == filteredEntries.size
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    tonalElevation = 3.dp,
-                    shadowElevation = 8.dp,
-                    color = pageBackground
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
-                            .padding(bottom = navBarPadding),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TextButton(onClick = {
-                            selectedUrls = if (allSelected) emptySet()
-                            else filteredEntries.map { it.url }.toSet()
-                        }) {
-                            Text(
-                                if (allSelected) "取消全选" else "全选",
-                                fontSize = 15.sp
-                            )
-                        }
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "已选 ${selectedUrls.size} 项",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 15.sp
-                            )
-                            Spacer(modifier = Modifier.width(16.dp))
-                            TextButton(
-                                onClick = {
-                                    scope.launch {
-                                        HistoryUtil.batchDelete(selectedUrls.toList())
-                                        selectedUrls = emptySet()
-                                        isManageMode = false
-                                    }
-                                },
-                                enabled = selectedUrls.isNotEmpty()
-                            ) {
-                                Icon(
-                                    Icons.Default.Delete,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                    tint = if (selectedUrls.isNotEmpty()) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    "删除",
-                                    color = if (selectedUrls.isNotEmpty()) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 15.sp
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        containerColor = pageBackground
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            // 搜索栏
-            YamiboSearchField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = localizedUiText("支持组合查询"),
-                onSubmit = { searchFocus.clearFocus() },
-                onClear = { searchQuery = "" },
-                surroundingColor = pageBackground,
-                resultCount = filteredEntries.size.takeIf { searchQuery.isNotBlank() || selectedStartDateMillis != null },
-                modifier = Modifier.padding(horizontal = AccountListCardSpacing.Edge).padding(top = 8.dp, bottom = 4.dp),
-                trailingActions = {
-                    val scheme = MaterialTheme.colorScheme
-                    IconButton(
-                        onClick = { showDatePicker = true },
-                        enabled = historyList.isNotEmpty(),
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(
-                            CalendarIcon,
-                            contentDescription = localizedUiText("按日期筛选"),
-                            tint = if (selectedStartDateMillis != null) scheme.primary else scheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            )
-
-            // 日期过滤标签
-            androidx.compose.animation.AnimatedVisibility(visible = selectedStartDateMillis != null) {
-                selectedStartDateMillis?.let { startMillis ->
-                    val endMillis = selectedEndDateMillis ?: startMillis
-                    val dateStr = if (startMillis == endMillis) {
-                        formatDateOnly(startMillis)
-                    } else {
-                        "${formatDateOnly(startMillis)} - ${formatDateOnly(endMillis)}"
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = AccountListCardSpacing.Edge)
-                            .padding(top = 4.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                            modifier = Modifier.clickable {
-                                selectedStartDateMillis = null
-                                selectedEndDateMillis = null
-                            }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    "已筛选日期: $dateStr",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
+                    },
+                    actions = {
+                        if (isManageMode) {
+                            IconButton(onClick = {
+                                isManageMode = false
+                                selectedUrls = emptySet()
+                            }) {
                                 Icon(
                                     Icons.Default.Close,
-                                    contentDescription = "清除",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(14.dp)
+                                    contentDescription = localizedUiText("退出管理"),
+                                    tint = topBarContentColor,
+                                    modifier = Modifier.size(23.dp)
                                 )
+                            }
+                        } else {
+                            if (historyList.isNotEmpty()) {
+                                IconButton(onClick = { isManageMode = true }) {
+                                    Icon(
+                                        Icons.Default.Checklist,
+                                        contentDescription = "管理",
+                                        tint = topBarContentColor,
+                                        modifier = Modifier.size(23.dp)
+                                    )
+                                }
+                                IconButton(onClick = { showClearDialog = true }) {
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        contentDescription = "清空",
+                                        tint = topBarContentColor,
+                                        modifier = Modifier.size(23.dp)
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = topBarColor,
+                        scrolledContainerColor = topBarColor,
+                        titleContentColor = topBarContentColor,
+                        navigationIconContentColor = topBarContentColor,
+                        actionIconContentColor = topBarContentColor
+                    )
+                )
+            },
+            containerColor = pageBackground
+        ) { paddingValues ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues)
+            ) {
+                // 搜索栏
+                YamiboSearchField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = localizedUiText("支持组合查询"),
+                    onSubmit = { searchFocus.clearFocus() },
+                    onClear = { searchQuery = "" },
+                    surroundingColor = pageBackground,
+                    resultCount = filteredEntries.size.takeIf { searchQuery.isNotBlank() || selectedStartDateMillis != null },
+                    modifier = Modifier.padding(horizontal = AccountListCardSpacing.Edge).padding(top = 8.dp, bottom = 4.dp),
+                    trailingActions = {
+                        val scheme = MaterialTheme.colorScheme
+                        IconButton(
+                            onClick = { showDatePicker = true },
+                            enabled = historyList.isNotEmpty(),
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                CalendarIcon,
+                                contentDescription = localizedUiText("按日期筛选"),
+                                tint = if (selectedStartDateMillis != null) scheme.primary else scheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                )
+
+                // 日期过滤标签
+                androidx.compose.animation.AnimatedVisibility(visible = selectedStartDateMillis != null) {
+                    selectedStartDateMillis?.let { startMillis ->
+                        val endMillis = selectedEndDateMillis ?: startMillis
+                        val dateStr = if (startMillis == endMillis) {
+                            formatDateOnly(startMillis)
+                        } else {
+                            "${formatDateOnly(startMillis)} - ${formatDateOnly(endMillis)}"
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = AccountListCardSpacing.Edge)
+                                .padding(top = 4.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                modifier = Modifier.clickable {
+                                    selectedStartDateMillis = null
+                                    selectedEndDateMillis = null
+                                }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "已筛选日期: $dateStr",
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "清除",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            if (filteredEntries.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        if (searchQuery.isNotBlank() || selectedStartDateMillis != null) "没有匹配的记录" else "暂无浏览记录",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 15.sp
-                    )
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    state = lazyListState,
-                    contentPadding = PaddingValues(bottom = navBarPadding + 16.dp)
-                ) {
-                    grouped.forEach { group ->
-                        stickyHeader(key = group.label) {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                color = pageBackground
-                            ) {
-                                Text(
-                                    text = group.label,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(
-                                        horizontal = 16.dp,
-                                        vertical = 10.dp
+                if (filteredEntries.isEmpty()) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            if (searchQuery.isNotBlank() || selectedStartDateMillis != null) "没有匹配的记录" else "暂无浏览记录",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 15.sp
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        state = lazyListState,
+                        contentPadding = PaddingValues(bottom = navBarPadding + if (isManageMode) 90.dp else 16.dp)
+                    ) {
+                        grouped.forEach { group ->
+                            stickyHeader(key = group.label) {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = pageBackground
+                                ) {
+                                    Text(
+                                        text = group.label,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(
+                                            horizontal = 16.dp,
+                                            vertical = 10.dp
+                                        )
                                     )
-                                )
+                                }
                             }
-                        }
 
-                        items(
-                            items = group.entries,
-                            key = { it.url }
-                        ) { entry ->
-                            val isSelected = entry.url in selectedUrls
+                            items(
+                                items = group.entries,
+                                key = { it.url }
+                            ) { entry ->
+                                val isSelected = entry.url in selectedUrls
 
-                            AccountListCard(
-                                modifier = Modifier.padding(
-                                    horizontal = AccountListCardSpacing.Edge,
-                                    vertical = AccountListCardSpacing.Gap / 2
-                                )
-                            ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        if (isManageMode) {
-                                            selectedUrls = if (isSelected) {
-                                                selectedUrls - entry.url
+                                AccountListCard(
+                                    modifier = Modifier.padding(
+                                        horizontal = AccountListCardSpacing.Edge,
+                                        vertical = AccountListCardSpacing.Gap / 2
+                                    )
+                                ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            if (isManageMode) {
+                                                selectedUrls = if (isSelected) {
+                                                    selectedUrls - entry.url
+                                                } else {
+                                                    selectedUrls + entry.url
+                                                }
                                             } else {
-                                                selectedUrls + entry.url
-                                            }
-                                        } else {
-                                            val targetUrl = entry.url
-                                            scope.launch {
-                                                when {
-                                                    YamiboPostLinkUtil.isExternalLink(targetUrl) -> {
-                                                        runCatching {
-                                                            context.startActivity(
-                                                                android.content.Intent(
-                                                                    android.content.Intent.ACTION_VIEW,
-                                                                    android.net.Uri.parse(targetUrl)
+                                                val targetUrl = entry.url
+                                                scope.launch {
+                                                    when {
+                                                        YamiboPostLinkUtil.isExternalLink(targetUrl) -> {
+                                                            runCatching {
+                                                                context.startActivity(
+                                                                    android.content.Intent(
+                                                                        android.content.Intent.ACTION_VIEW,
+                                                                        android.net.Uri.parse(targetUrl)
+                                                                    )
                                                                 )
-                                                            )
+                                                            }
                                                         }
-                                                    }
-                                                    !openNativeForumPost(navController, targetUrl) -> {
-                                                        navController.navigate("OtherWebPage/" + android.net.Uri.encode(targetUrl))
+                                                        !openNativeForumPost(navController, targetUrl) -> {
+                                                            navController.navigate("OtherWebPage/" + android.net.Uri.encode(targetUrl))
+                                                        }
                                                     }
                                                 }
                                             }
                                         }
+                                        .padding(
+                                            horizontal = AccountListCardSpacing.ContentHorizontal,
+                                            vertical = AccountListCardSpacing.ContentVertical
+                                        ),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (isManageMode) {
+                                        Checkbox(
+                                            checked = isSelected,
+                                            onCheckedChange = {
+                                                selectedUrls = if (isSelected) {
+                                                    selectedUrls - entry.url
+                                                } else {
+                                                    selectedUrls + entry.url
+                                                }
+                                            },
+                                            modifier = Modifier.padding(end = 12.dp)
+                                        )
                                     }
-                                    .padding(
-                                        horizontal = AccountListCardSpacing.ContentHorizontal,
-                                        vertical = AccountListCardSpacing.ContentVertical
-                                    ),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                if (isManageMode) {
-                                    Checkbox(
-                                        checked = isSelected,
-                                        onCheckedChange = {
-                                            selectedUrls = if (isSelected) {
-                                                selectedUrls - entry.url
-                                            } else {
-                                                selectedUrls + entry.url
-                                            }
-                                        },
-                                        modifier = Modifier.padding(end = 12.dp)
-                                    )
-                                }
 
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = entry.title,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        val metaText = buildString {
-                                            if (entry.author.isNotBlank()) append(entry.author)
-                                            if (entry.author.isNotBlank() && entry.section.isNotBlank()) append(
-                                                " · "
-                                            )
-                                            if (entry.section.isNotBlank()) append(entry.section)
-                                        }
-                                        if (metaText.isNotBlank()) {
-                                            Text(
-                                                text = metaText,
-                                                fontSize = 12.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f, fill = false)
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(8.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = formatEntryTime(entry.timestamp),
-                                            fontSize = 12.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                                                alpha = 0.7f
-                                            )
+                                            text = entry.title,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
-                                    }
-                                }
-
-                                if (!isManageMode) {
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    IconButton(
-                                        onClick = {
-                                            scope.launch {
-                                                HistoryUtil.deleteEntry(entry.url)
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            val metaText = buildString {
+                                                if (entry.author.isNotBlank()) append(entry.author)
+                                                if (entry.author.isNotBlank() && entry.section.isNotBlank()) append(
+                                                    " · "
+                                                )
+                                                if (entry.section.isNotBlank()) append(entry.section)
                                             }
-                                        },
-                                        modifier = Modifier.size(32.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Close,
-                                            contentDescription = "删除",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                                            modifier = Modifier.size(16.dp)
-                                        )
+                                            if (metaText.isNotBlank()) {
+                                                Text(
+                                                    text = metaText,
+                                                    fontSize = 12.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false)
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = formatEntryTime(entry.timestamp),
+                                                fontSize = 12.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                                    alpha = 0.7f
+                                                )
+                                            )
+                                        }
+                                    }
+
+                                    if (!isManageMode) {
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        IconButton(
+                                            onClick = {
+                                                scope.launch {
+                                                    HistoryUtil.deleteEntry(entry.url)
+                                                }
+                                            },
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Close,
+                                                contentDescription = "删除",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
                                     }
                                 }
-                            }
+                                }
                             }
                         }
                     }
                 }
             }
         }
+        AnimatedVisibility(
+            visible = isManageMode,
+            enter = slideInVertically { it + 100 },
+            exit = slideOutVertically { it + 100 },
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = navBarPadding + 24.dp)
+        ) {
+            val allSelected = filteredEntries.isNotEmpty() && filteredEntries.all { it.url in selectedUrls }
+            HistoryManagementCapsule(
+                selectedCount = selectedUrls.size,
+                supportsSelectAll = filteredEntries.isNotEmpty(),
+                allSelected = allSelected,
+                onToggleAll = {
+                    selectedUrls = if (allSelected) emptySet()
+                    else filteredEntries.map { it.url }.toSet()
+                },
+                onDelete = {
+                    val targets = selectedUrls.toList()
+                    if (targets.isNotEmpty()) {
+                        scope.launch {
+                            HistoryUtil.batchDelete(targets)
+                            selectedUrls = emptySet()
+                            isManageMode = false
+                        }
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun HistoryManagementCapsule(
+    selectedCount: Int,
+    supportsSelectAll: Boolean,
+    allSelected: Boolean,
+    onToggleAll: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    YamiboManagementCapsule {
+        Row(
+            Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            HistoryManageAction(
+                if (allSelected) "取消" else "全选", Icons.Default.SelectAll,
+                colors.onSurfaceVariant, supportsSelectAll, onToggleAll
+            )
+            HistoryManageAction(
+                "删除", Icons.Default.Delete, yamiboDangerColor(), selectedCount > 0, onDelete
+            )
+        }
+    }
+}
+
+@Composable
+private fun HistoryManageAction(
+    label: String,
+    icon: ImageVector,
+    tint: Color,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val contentColor = tint.copy(alpha = if (enabled) 1f else 0.38f)
+    Row(
+        Modifier.clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(localizedUiText(label), color = contentColor, fontSize = 13.sp, maxLines = 1, softWrap = false)
     }
 }

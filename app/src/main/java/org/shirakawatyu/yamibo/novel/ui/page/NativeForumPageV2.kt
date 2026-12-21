@@ -2183,10 +2183,10 @@ private fun ForumPollV2(
                     multiple = poll.isMultipleChoice,
                     onClick = {
                         optionId?.let { id ->
-                            selectedOptionIds = if (poll.isMultipleChoice) {
-                                if (selectedOptionIds.contains(id)) {
-                                    selectedOptionIds - id
-                                } else if (selectedOptionIds.size < poll.maxChoices.coerceAtLeast(1)) {
+                            selectedOptionIds = if (id in selectedOptionIds) {
+                                selectedOptionIds - id
+                            } else if (poll.isMultipleChoice) {
+                                if (selectedOptionIds.size < poll.maxChoices.coerceAtLeast(1)) {
                                     selectedOptionIds + id
                                 } else {
                                     YamiboToast.show(message = "最多可选 ${poll.maxChoices} 项")

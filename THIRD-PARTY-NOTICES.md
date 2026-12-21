@@ -55,3 +55,13 @@ GitHub、下载代理及论坛均为独立外部服务，不受本项目控制�
 完整许可证文本及上游版权声明以各项目发布内容为准；本文中的许可证标识和链接仅用于定位，不替代相应许可证正文。
 
 本项目使用或展示第三方材料，不代表 YamiboPlus 有权对其重新许可，也不代表相关权利人对本项目作出认可或背书。如发现版本、来源或权利标注不完整，请通过仓库反馈渠道指出相应组件、页面或内容。
+
+
+## 阅读字体
+
+- [Source Han Sans CN Regular (思源黑体)](https://github.com/adobe-fonts/source-han-sans/tree/2.005R), SIL Open Font License 1.1 ([OFL](app/src/main/assets/novel-fonts/source-han-sans-cn-OFL.txt)).
+- [Noto Serif SC（思源宋体）](https://github.com/google/fonts/tree/main/ofl/notoserifsc)，SIL Open Font License 1.1，见 [许可](app/src/main/assets/novel-fonts/noto-serif-sc-OFL.txt)。
+- [霞鹜文楷 TC](https://github.com/google/fonts/tree/main/ofl/lxgwwenkaitc)，SIL Open Font License 1.1，见 [许可](app/src/main/assets/novel-fonts/lxgw-wenkai-tc-OFL.txt)。
+- [昭源黑体正文版](https://github.com/chiron-fonts/chiron-hei-hk)，SIL Open Font License 1.1，见 [许可](app/src/main/assets/novel-fonts/chiron-hei-OFL.md)。
+- [昭源宋体正文版](https://github.com/chiron-fonts/chiron-sung-hk)，SIL Open Font License 1.1，见 [许可](app/src/main/assets/novel-fonts/chiron-sung-OFL.md)。
+- [昭源圆体](https://github.com/chiron-fonts/chiron-go-round-tc)，SIL Open Font License 1.1，见 [许可](app/src/main/assets/novel-fonts/chiron-rounded-OFL.md)。

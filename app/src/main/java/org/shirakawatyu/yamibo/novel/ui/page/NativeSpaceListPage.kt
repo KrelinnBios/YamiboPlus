@@ -37,9 +37,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Add
@@ -372,9 +372,9 @@ fun NativeSpaceListPage(
                         }
                     ) {
                         Icon(
-                            imageVector = if (blogManageMode) Icons.Default.Check
+                            imageVector = if (blogManageMode) Icons.Default.Close
                             else Icons.Default.Checklist,
-                            contentDescription = if (blogManageMode) "完成" else "管理日志",
+                            contentDescription = if (blogManageMode) "退出管理" else "管理日志",
                             tint = headerContent
                         )
                     }

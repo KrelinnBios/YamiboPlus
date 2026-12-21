@@ -5,7 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboManagementCapsule
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -33,9 +33,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import org.shirakawatyu.yamibo.novel.util.localizedUiText
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
@@ -629,7 +630,7 @@ fun FavoritePage(
     }
     // 管理模式「完成」用 ✔ 图标，与旁边的放大镜图标风格统一。
     @Composable
-    fun ManageDoneButton() {
+    fun ManageCloseButton() {
         IconButton(
             onClick = { favoriteVM.toggleManageMode() },
             modifier = Modifier
@@ -637,8 +638,8 @@ fun FavoritePage(
                 .padding(end = 4.dp)
         ) {
             Icon(
-                imageVector = Icons.Default.Check,
-                contentDescription = "完成",
+                imageVector = Icons.Default.Close,
+                contentDescription = localizedUiText("退出管理"),
                 modifier = Modifier.size(24.dp),
                 tint = topBarContentColor
             )
@@ -709,7 +710,7 @@ fun FavoritePage(
                             .padding(start = 6.dp, end = if (isInManageMode) 6.dp else 2.dp)
                     )
                     if (isInManageMode) {
-                        ManageDoneButton()
+                        ManageCloseButton()
                     } else {
                         MoreOptionsButton()
                     }
@@ -849,7 +850,7 @@ fun FavoritePage(
                                 tint = if (isSearching) MaterialTheme.colorScheme.primary else topBarContentColor
                             )
                         }
-                        ManageDoneButton()
+                        ManageCloseButton()
                     } else {
                         IconButton(
                             onClick = { isSearchBarExpanded = true },
@@ -1044,16 +1045,7 @@ fun FavoritePage(
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 32.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 3.dp,
-                    border = BorderStroke(
-                        width = 2.dp,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-                    ),
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                ) {
+                YamiboManagementCapsule {
                     Row(
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -1104,9 +1096,10 @@ fun FavoritePage(
                                 tint = neutral
                             )
                         }
+                        val deleteTint = yamiboDangerColor()
                         ManageActionButton(
                             label = "删除",
-                            tint = neutral,
+                            tint = deleteTint,
                             onClick = {
                                 if (selectedItems.isNotEmpty()) showDeleteConfirmDialog = true
                             }
@@ -1115,7 +1108,7 @@ fun FavoritePage(
                                 Icons.Default.Delete,
                                 "删除",
                                 modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.primary
+                                tint = deleteTint
                             )
                         }
                     }

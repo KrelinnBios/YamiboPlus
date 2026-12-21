@@ -57,6 +57,8 @@ fun ContentViewer(
     isVerticalMode: Boolean = false,
     onRefresh: () -> Unit = {},
     bookTitle: String = "",
+    inkColor: Color = MaterialTheme.colorScheme.onBackground,
+    metaColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     typeface: Typeface = Typeface.DEFAULT
 ) {
     // 顶部章节标题的固定高度
@@ -98,12 +100,12 @@ fun ContentViewer(
                             Icons.Default.Refresh,
                             "Image failed to load",
                             modifier = Modifier.size(48.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = metaColor
                         )
                         Text(
                             "图片加载失败",
                             fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = metaColor
                         )
                     }
                 },
@@ -136,7 +138,7 @@ fun ContentViewer(
                     lineHeight = lineHeight,
                     fontSize = fontSize,
                     letterSpacing = letterSpacing,
-                    color = MaterialTheme.colorScheme.onBackground,
+                    color = inkColor,
                     isVerticalMode = true,
                     typeface = typeface,
                     isParagraphEnd = data.isParagraphEnd
@@ -164,7 +166,7 @@ fun ContentViewer(
                     Text(
                         text = title,
                         fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.9f),
+                        color = metaColor.copy(alpha = 0.9f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
@@ -210,12 +212,12 @@ fun ContentViewer(
                                 Icons.Default.Refresh,
                                 "Image failed to load",
                                 modifier = Modifier.size(48.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                tint = metaColor
                             )
                             Text(
                                 "图片加载失败",
                                 fontSize = 14.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = metaColor
                             )
                         }
                     },
@@ -246,7 +248,7 @@ fun ContentViewer(
                         lineHeight = lineHeight,
                         fontSize = fontSize,
                         letterSpacing = letterSpacing,
-                        color = MaterialTheme.colorScheme.onBackground,
+                        color = inkColor,
                         isVerticalMode = false,
                         typeface = typeface
                     )
@@ -266,7 +268,7 @@ fun ContentViewer(
                     Text(
                         text = bookTitle,
                         fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                        color = metaColor.copy(alpha = 0.55f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
@@ -282,7 +284,7 @@ fun ContentViewer(
                 Text(
                     text = "${currentPage}/${pageCount}",
                     fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.9f),
+                    color = metaColor.copy(alpha = 0.9f),
                     textAlign = TextAlign.End
                 )
             }
