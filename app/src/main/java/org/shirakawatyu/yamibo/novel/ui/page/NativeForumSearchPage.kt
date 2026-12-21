@@ -1,6 +1,7 @@
 package org.shirakawatyu.yamibo.novel.ui.page
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -197,6 +198,7 @@ private fun ForumSearchResultCard(
                             item.forumName,
                             modifier = Modifier.weight(1f, fill = false)
                                 .background(scheme.background, RoundedCornerShape(6.dp))
+                                .border(1.dp, scheme.outlineVariant, RoundedCornerShape(6.dp))
                                 .padding(horizontal = 6.dp, vertical = 2.dp),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,

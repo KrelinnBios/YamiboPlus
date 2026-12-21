@@ -421,7 +421,12 @@ internal fun BlogDetailInlineTitle(
                     placeholderVerticalAlign = PlaceholderVerticalAlign.Center
                 )
             ) {
-                Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(6.dp), color = background) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    shape = RoundedCornerShape(6.dp),
+                    color = background,
+                    border = BorderStroke(1.dp, scheme.outlineVariant)
+                ) {
                     Row(
                         modifier = Modifier.padding(horizontal = padding),
                         verticalAlignment = Alignment.CenterVertically,

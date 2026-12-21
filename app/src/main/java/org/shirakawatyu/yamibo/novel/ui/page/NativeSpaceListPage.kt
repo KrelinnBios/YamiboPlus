@@ -1612,7 +1612,8 @@ private fun BlogMetadataBadges(item: SpaceListItem.Blog) {
         item.visibilityText.takeIf(String::isNotBlank)?.let { visibility ->
             Surface(
                 shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.tertiaryContainer
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
@@ -1636,7 +1637,8 @@ private fun BlogMetadataBadges(item: SpaceListItem.Blog) {
         item.category.takeIf(String::isNotBlank)?.let { category ->
             Surface(
                 shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Text(
                     text = category,
@@ -2030,6 +2032,7 @@ private fun UserThreadBadge(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(6.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         color = if (primary) {
             MaterialTheme.colorScheme.primaryContainer
         } else {
