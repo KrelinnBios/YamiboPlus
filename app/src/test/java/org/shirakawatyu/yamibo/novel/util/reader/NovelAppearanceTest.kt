@@ -22,8 +22,39 @@ class NovelAppearanceTest {
     }
 
     @Test fun fontsDisplaySystemFirstThenPinyinWithoutChangingSavedIds() {
-        assertEquals(listOf(0, 9, 2, 3, 6, 7, 8), NovelBodyFont.entries.map { it.id })
+        assertEquals(listOf(0, 8, 9, 2, 3), NovelBodyFont.entries.map { it.id })
         assertEquals(NovelBodyFont.SYSTEM, NovelBodyFont.fromId(0))
+        assertEquals(NovelBodyFont.SOURCE_HAN_SANS, NovelBodyFont.fromId(6))
+        assertEquals(NovelBodyFont.SERIF, NovelBodyFont.fromId(7))
+    }
+
+
+    @Test fun fontDownloadsUsePinnedSourcesAndCompleteHashes() {
+        assertEquals(null, NovelBodyFont.SYSTEM.download)
+        NovelBodyFont.entries.filter { it != NovelBodyFont.SYSTEM }.forEach { option ->
+            val source = requireNotNull(option.download)
+            assertTrue(source.url.startsWith("https://"))
+            assertTrue(source.sha256.matches(Regex("[a-f0-9]{64}")))
+            assertTrue(source.size > 0)
+            assertTrue(source.filename.endsWith(".ttf") || source.filename.endsWith(".otf"))
+        }
+    }
+
+    @Test fun fontDownloadRejectsTruncationExtraBytesAndIncorrectHash() = kotlinx.coroutines.runBlocking {
+        val bytes = "font".toByteArray()
+        val expected = NovelFontDownload("test.ttf", "https://example.invalid/test.ttf", bytes.size.toLong(),
+            java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) })
+        val complete = java.io.ByteArrayOutputStream()
+        val progress = mutableListOf<Int>()
+        copyVerifiedFont(bytes.inputStream(), complete, expected) { progress.add(it) }
+        assertTrue(bytes.contentEquals(complete.toByteArray()))
+        assertEquals(100, progress.last())
+        for (invalid in listOf("fon", "font-extra", "fOnt")) {
+            val e = runCatching {
+                copyVerifiedFont(invalid.toByteArray().inputStream(), java.io.ByteArrayOutputStream(), expected) {}
+            }.exceptionOrNull()
+            assertTrue(invalid, e is java.io.IOException)
+        }
     }
 
     @Test fun paperPresetsStayDistinctFromAppThemes() {

@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog
 import org.shirakawatyu.yamibo.novel.util.localizedUiText
 import org.shirakawatyu.yamibo.novel.util.reader.NovelBodyFont
@@ -89,34 +90,87 @@ private fun NovelPaperChoice(option: NovelPaper, current: NovelPaper, modifier: 
 @Composable
 internal fun NovelFontSettingRow(font: NovelBodyFont, onChange: (NovelBodyFont) -> Unit) {
     var open by remember { mutableStateOf(false) }
+    var downloading by remember { mutableStateOf<NovelBodyFont?>(null) }
+    var progress by remember { mutableIntStateOf(0) }
+    var error by remember { mutableStateOf(false) }
+    var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val select by rememberUpdatedState(onChange)
+    fun close() {
+        job?.cancel()
+        open = false
+        error = false
+    }
     NovelAppearanceRow("正文字体", font.label, { open = true })
     if (!open) return
-    val context = LocalContext.current
     YamiboAlertDialog(
-        onDismissRequest = { open = false },
+        onDismissRequest = { close() },
         title = { Text(localizedUiText("正文字体")) },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).selectableGroup()) {
                 NovelBodyFont.entries.forEach { option ->
-                    val family = remember(option, context) { FontFamily(option.typeface(context)) }
+                    val available = option.isAvailable(context)
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 55.dp)
-                            .selectable(font == option, role = Role.RadioButton, onClick = {
-                                open = false
-                                onChange(option)
+                            .selectable(font == option, enabled = downloading == null, role = Role.RadioButton, onClick = {
+                                error = false
+                                if (available) {
+                                    open = false
+                                    select(option)
+                                } else {
+                                    downloading = option
+                                    progress = 0
+                                    job = scope.launch {
+                                        try {
+                                            option.ensureDownloaded(context.applicationContext) { value ->
+                                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { progress = value }
+                                            }
+                                            open = false
+                                            select(option)
+                                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                            throw cancelled
+                                        } catch (_: Exception) {
+                                            error = true
+                                        } finally {
+                                            downloading = null
+                                            job = null
+                                        }
+                                    }
+                                }
                             }).padding(vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         RadioButton(selected = font == option, onClick = null, modifier = Modifier.padding(horizontal = 8.dp))
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(localizedUiText(option.label), style = MaterialTheme.typography.labelMedium)
-                            Text(localizedUiText("风从书页间吹过。"), fontFamily = family, fontSize = 16.sp)
+                            when {
+                                downloading == option -> Text(localizedUiText("下载中") + " ${progress}%",
+                                    color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+                                available -> {
+                                    val family = remember(option, context) { FontFamily(option.typeface(context)) }
+                                    Text(localizedUiText("清风自页间吹来。"), fontFamily = family, fontSize = 16.sp)
+                                }
+                                else -> {
+                                    val size = (requireNotNull(option.download).size / 1024.0 / 1024.0)
+                                    Text(localizedUiText("下载后可离线使用") + " · " +
+                                        String.format(java.util.Locale.ROOT, "%.1f MB", size),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
                         }
                     }
                 }
+                if (error) Text(localizedUiText("字体下载失败，请重试。"),
+                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
         },
-        confirmButton = { TextButton(onClick = { open = false }) { Text(localizedUiText("关闭")) } }
+        confirmButton = {
+            TextButton(onClick = { close() }) {
+                Text(localizedUiText(if (downloading == null) "关闭" else "取消下载"))
+            }
+        }
     )
 }
 

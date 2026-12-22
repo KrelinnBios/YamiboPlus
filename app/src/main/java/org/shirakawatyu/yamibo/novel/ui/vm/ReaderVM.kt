@@ -604,7 +604,8 @@ class ReaderVM(private val applicationContext: Context) : ViewModel() {
                     loadImages = settings?.loadImages ?: false,
                     isVerticalMode = settings?.isVerticalMode ?: false,
                     translationMode = LanguageModeUtil.readerTranslationMode(GlobalData.languageMode.value),
-                    fontFamily = NovelBodyFont.fromId(settings?.fontFamily ?: 0).id
+                    fontFamily = NovelBodyFont.fromId(settings?.fontFamily ?: 0)
+                        .takeIf { it.isAvailable(applicationContext) }?.id ?: NovelBodyFont.SYSTEM.id
                 )
                 updateFontRatios()
                 loadWithSettings(initialPageNum)
@@ -2160,7 +2161,7 @@ class ReaderVM(private val applicationContext: Context) : ViewModel() {
 
     fun setBodyFont(id: Int, currentPage: Int) {
         val font = NovelBodyFont.fromId(id)
-        if (_uiState.value.fontFamily == font.id) return
+        if (!font.isAvailable(applicationContext) || _uiState.value.fontFamily == font.id) return
         _uiState.value = _uiState.value.copy(fontFamily = font.id)
         updateFontRatios()
         saveSettings(currentPage)
