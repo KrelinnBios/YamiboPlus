@@ -23,14 +23,12 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -54,7 +52,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -128,6 +125,9 @@ import me.saket.telephoto.zoomable.coil.ZoomableAsyncImage
 import org.shirakawatyu.yamibo.novel.bean.MangaSettings
 import org.shirakawatyu.yamibo.novel.global.GlobalData
 import org.shirakawatyu.yamibo.novel.ui.component.ReaderProgressSlider
+import org.shirakawatyu.yamibo.novel.ui.component.ReaderBottomPanel
+import org.shirakawatyu.yamibo.novel.ui.component.ReaderCatalogButton
+import org.shirakawatyu.yamibo.novel.ui.component.ReaderSettingsButton
 import org.shirakawatyu.yamibo.novel.ui.vm.BottomNavBarVM
 import org.shirakawatyu.yamibo.novel.ui.vm.FavoriteVM
 import org.shirakawatyu.yamibo.novel.ui.vm.MangaDirectoryVM
@@ -1387,18 +1387,9 @@ fun NativeMangaPage(
                 visible = showUi && !showChapterList && !showSettingsPanel,
                 enter = fadeIn(tween(300)) + slideInVertically(tween(300)) { it / 2 },
                 exit = fadeOut(tween(300)) + slideOutVertically(tween(300)) { it / 2 },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 6.dp)
+                modifier = Modifier.align(Alignment.BottomCenter)
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))
-                        .pointerInput(Unit) { detectTapGestures {} }) {
+                ReaderBottomPanel(floating = true) {
                     Column(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
@@ -1487,17 +1478,7 @@ fun NativeMangaPage(
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            TextButton(
-                                onClick = { showChapterList = true },
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                            ) {
-                                Text(
-                                    "目录",
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
+                            ReaderCatalogButton(onClick = { showChapterList = true })
                             Spacer(modifier = Modifier.width(50.dp))
                             Box(
                                 modifier = Modifier
@@ -1516,17 +1497,7 @@ fun NativeMangaPage(
                                 )
                             }
                             Spacer(modifier = Modifier.width(50.dp))
-                            TextButton(
-                                onClick = { showSettingsPanel = true },
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                            ) {
-                                Text(
-                                    "设置",
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
+                            ReaderSettingsButton(onClick = { showSettingsPanel = true })
                         }
                     }
                 }

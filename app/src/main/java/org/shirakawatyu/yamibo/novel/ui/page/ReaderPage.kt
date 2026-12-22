@@ -20,8 +20,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import org.shirakawatyu.yamibo.novel.ui.component.yamiboDialogContainerColor
-import org.shirakawatyu.yamibo.novel.ui.component.yamiboDialogBorder
+import org.shirakawatyu.yamibo.novel.ui.component.ReaderBottomPanel
+import org.shirakawatyu.yamibo.novel.ui.component.ReaderCatalogButton
+import org.shirakawatyu.yamibo.novel.ui.component.ReaderSettingsButton
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -37,7 +38,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -323,6 +323,7 @@ fun ReaderPage(
             )
         }
         var showSettings by remember { mutableStateOf(false) }
+        var showSpacingMenu by remember { mutableStateOf(false) }
         var readerBrightness by rememberSaveable {
             mutableFloatStateOf(ReadingBrightness.loadNovel(context))
         }
@@ -573,6 +574,7 @@ fun ReaderPage(
             if (showSettings) {
                 settingsOnOpen = Triple(uiState.fontSize, uiState.lineHeight, uiState.padding)
             } else {
+                showSpacingMenu = false
                 view?.isFocusableInTouchMode = true
                 view?.requestFocus()
                 awaitFrame()
@@ -660,7 +662,7 @@ fun ReaderPage(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .clip(RoundedCornerShape(topStart = screenCorner, bottomStart = screenCorner))
+                    .clip(RoundedCornerShape(topStart = screenCorner, bottomStart = if (showSettings) 0.dp else screenCorner))
                     .background(finalBackground)
                     .novelPaperTexture(paper)
                     .focusRequester(focusRequester)
@@ -928,76 +930,79 @@ fun ReaderPage(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.2f))
+                            .background(Color.Black.copy(alpha = if (showSpacingMenu) 0.35f else 0f))
                             .clickable(
                                 indication = null,
                                 interactionSource = remember { MutableInteractionSource() },
                                 onClick = onSettingsMaskClick
                             )
                     )
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .align(Alignment.TopCenter),
-                        color = MaterialTheme.colorScheme.surface,
-                        shadowElevation = 8.dp
-                    ) {
-                        Row(
+                    if (!showSpacingMenu) {
+                        Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = statusBarHeight)
-                                .padding(horizontal = 8.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .align(Alignment.TopCenter),
+                            color = MaterialTheme.colorScheme.surface,
+                            shadowElevation = 8.dp
                         ) {
-                            IconButton(onClick = exitReader) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
-                            }
-                            // 顶栏只显示当前目录章节名，与章节目录保持一致。
-                            Column(
+                            Row(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .clickable {
-                                        returnToOriginalPost()
-                                        showSettings = false
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                                    .fillMaxWidth()
+                                    .padding(top = statusBarHeight)
+                                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(
-                                    text = currentChapterTitle
-                                        ?.takeIf { it.isNotBlank() && it != "footer" }
-                                        ?: "小说阅读",
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 15.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                IconButton(onClick = exitReader) {
+                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
+                                }
+                                // 顶栏只显示当前目录章节名，与章节目录保持一致。
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable {
+                                            returnToOriginalPost()
+                                            showSettings = false
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 12.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        text = currentChapterTitle
+                                            ?.takeIf { it.isNotBlank() && it != "footer" }
+                                            ?: "小说阅读",
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontSize = 15.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
 
-                            }
-                            IconButton(onClick = onToggleFavorite) {
-                                Icon(
-                                    imageVector = if (uiState.isFavorited) {
-                                        Icons.Filled.Favorite
-                                    } else {
-                                        Icons.Outlined.FavoriteBorder
-                                    },
-                                    contentDescription = if (uiState.isFavorited) "取消收藏" else "收藏",
-                                    tint = if (uiState.isFavorited) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.outline
-                                    }
-                                )
+                                }
+                                IconButton(onClick = onToggleFavorite) {
+                                    Icon(
+                                        imageVector = if (uiState.isFavorited) {
+                                            Icons.Filled.Favorite
+                                        } else {
+                                            Icons.Outlined.FavoriteBorder
+                                        },
+                                        contentDescription = if (uiState.isFavorited) "取消收藏" else "收藏",
+                                        tint = if (uiState.isFavorited) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.outline
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
                     ReaderSettingsBar(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .align(Alignment.BottomCenter)
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                            .align(Alignment.BottomCenter),
                         uiState = uiState,
+                        showSpacingMenu = showSpacingMenu,
+                        onShowSpacingMenu = { showSpacingMenu = true },
                         currentPercentage = currentPercentage,
                         brightness = readerBrightness,
                         paper = paper,
@@ -1051,6 +1056,8 @@ fun ReaderPage(
 private fun ReaderSettingsBar(
     modifier: Modifier = Modifier,
     uiState: ReaderState,
+    showSpacingMenu: Boolean,
+    onShowSpacingMenu: () -> Unit,
     currentPercentage: Float,
     brightness: Float,
     onBrightnessChange: (Float) -> Unit,
@@ -1067,7 +1074,6 @@ private fun ReaderSettingsBar(
     onSetReadingMode: (isVertical: Boolean) -> Unit,
     onSetLoadImages: (Boolean) -> Unit
 ) {
-    var showSpacingMenu by remember { mutableStateOf(false) }
     var chapterPillVisible by remember { mutableStateOf(false) }
     var dynamicChapterTitle by remember { mutableStateOf("") }
     Box(modifier = modifier) {
@@ -1103,19 +1109,8 @@ private fun ReaderSettingsBar(
                 )
             }
         }
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(
-                    indication = null,
-                    interactionSource = remember { MutableInteractionSource() },
-                    onClick = {}),
-            color = yamiboDialogContainerColor(),
-            shape = RoundedCornerShape(24.dp),
-            shadowElevation = 8.dp,
-            border = yamiboDialogBorder()
-        ) {
-            Box(modifier = Modifier.navigationBarsPadding()) {
+        ReaderBottomPanel(floating = !showSpacingMenu) {
+            Box {
                 if (showSpacingMenu) {
                     SpacingSettingsMenu(
                         uiState = uiState,
@@ -1137,7 +1132,7 @@ private fun ReaderSettingsBar(
                         pageCount = pageCount,
                         currentPage = currentPage,
                         onSetPage = onSetPage,
-                        onShowSpacingMenu = { showSpacingMenu = true },
+                        onShowSpacingMenu = onShowSpacingMenu,
                         onShowChapters = onShowChapters,
                         onPillStateChange = { visible, title ->
                             chapterPillVisible = visible
@@ -1484,21 +1479,7 @@ private fun MainSettingsMenu(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.CenterStart
             ) {
-                TextButton(
-                    onClick = onShowChapters,
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                        horizontal = 12.dp,
-                        vertical = 8.dp
-                    )
-                ) {
-                    Text(
-                        "目录",
-                        color = MaterialTheme.colorScheme.primary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
-                    )
-                }
+                ReaderCatalogButton(onClick = onShowChapters)
             }
             Box(
                 modifier = Modifier
@@ -1521,21 +1502,7 @@ private fun MainSettingsMenu(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.CenterEnd
             ) {
-                TextButton(
-                    onClick = onShowSpacingMenu,
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                        horizontal = 12.dp,
-                        vertical = 8.dp
-                    )
-                ) {
-                    Text(
-                        "设置",
-                        color = MaterialTheme.colorScheme.primary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
-                    )
-                }
+                ReaderSettingsButton(onClick = onShowSpacingMenu)
             }
         }
     }
