@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import org.shirakawatyu.yamibo.novel.bean.space.BlogDetail
 import androidx.compose.ui.test.performSemanticsAction
@@ -124,6 +125,32 @@ class BlogDetailInlineTitleTest {
         assertTrue(author.right <= views.left)
         assertEquals(views.left, comments.left, 1f)
         assertEquals(viewCount.left, commentCount.left, 1f)
+        val upper = compose.onNodeWithText("123456", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val lower = compose.onNodeWithText("0", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue(lower.top - upper.bottom <= 4.dp)
+        assertTrue(lower.top >= upper.bottom)
     }
 
+
+    @Test
+    fun headerMetricsRemainCompactAtDefaultFontSize() {
+        compose.setContent {
+            MaterialTheme {
+                Box(Modifier.width(280.dp)) {
+                    BlogDetailHeader(
+                        BlogDetail(
+                            blogId = "1", ownerUid = "", category = "", title = "Example",
+                            authorName = "Author", authorAvatarUrl = null, time = "2026-12-22 16:36",
+                            viewCount = "194", commentCount = "0", blocks = emptyList(), comments = emptyList()
+                        ),
+                        onOpenAuthor = {}
+                    )
+                }
+            }
+        }
+        val a = compose.onNodeWithText("194", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val b = compose.onNodeWithText("0", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue(b.top >= a.bottom)
+        assertTrue(b.top - a.bottom <= 4.dp)
+    }
 }

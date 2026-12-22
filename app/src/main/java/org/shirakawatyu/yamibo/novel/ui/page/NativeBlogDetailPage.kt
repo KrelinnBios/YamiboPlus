@@ -506,9 +506,8 @@ internal fun BlogDetailHeader(
             }
             Spacer(Modifier.width(8.dp))
             Column(
-                modifier = Modifier.heightIn(min = 42.dp),
                 horizontalAlignment = Alignment.Start,
-                verticalArrangement = Arrangement.SpaceBetween
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 ForumThreadMetric(detail.viewCount.ifBlank { "0" }, ForumMetric.Views)
                 ForumThreadMetric(detail.comments.size.toString(), ForumMetric.Comments)

@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotEquals
 import org.junit.Rule
 import org.junit.Test
@@ -45,5 +46,41 @@ class NovelPaperChoiceTest {
         assertEquals(primary.value, borderColor())
         compose.runOnIdle { selection.value = NovelPaper.INK }
         assertNotEquals(primary.value, borderColor())
+    }
+
+    @Test
+    fun readingBackgroundPreviewHasSubtleOutlineInThemeAndCustomColors() {
+        val paper = mutableStateOf(NovelPaper.THEME)
+        val dark = mutableStateOf(false)
+        val lightBackground = Color(0xFFFFF4D0)
+        val darkBackground = Color(0xFF24262B)
+        val outline = Color.Magenta
+        compose.setContent {
+            MaterialTheme(colorScheme = if (dark.value) {
+                darkColorScheme(background = darkBackground, outline = outline)
+            } else {
+                lightColorScheme(background = lightBackground, outline = outline)
+            }) {
+                NovelPaperSettingRow(paper.value) { paper.value = it }
+            }
+        }
+        fun assertSubtleOutline(expected: Color) {
+            val pixels = compose.onNodeWithTag("novel-paper-preview", useUnmergedTree = true)
+                .captureToImage().toPixelMap()
+            assertEquals(expected, pixels[pixels.width / 2, pixels.height / 2])
+            val edge = pixels[pixels.width / 2, 0]
+            assertNotEquals(expected, edge)
+            assertNotEquals(outline, edge)
+            assertTrue(maxOf(
+                kotlin.math.abs(expected.red - edge.red),
+                kotlin.math.abs(expected.green - edge.green),
+                kotlin.math.abs(expected.blue - edge.blue)
+            ) <= 0.30f)
+        }
+        assertSubtleOutline(lightBackground)
+        compose.runOnIdle { dark.value = true }
+        assertSubtleOutline(darkBackground)
+        compose.runOnIdle { paper.value = NovelPaper.INK }
+        assertSubtleOutline(NovelPaper.INK.paper)
     }
 }

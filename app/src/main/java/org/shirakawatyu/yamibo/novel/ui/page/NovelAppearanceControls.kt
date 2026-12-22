@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
@@ -34,7 +35,13 @@ internal fun NovelPaperSettingRow(paper: NovelPaper, onChange: (NovelPaper) -> U
     val scheme = MaterialTheme.colorScheme
     NovelAppearanceRow("阅读背景", paper.label, { open = true }) {
         val color = if (paper == NovelPaper.THEME) scheme.background else paper.paper
-        Spacer(Modifier.size(16.dp).background(color, CircleShape).border(1.dp, scheme.outline, CircleShape))
+        val ink = if (paper == NovelPaper.THEME) scheme.onBackground else paper.ink
+        Spacer(
+            Modifier.size(16.dp)
+                .background(color, CircleShape)
+                .border(0.5.dp, ink.copy(alpha = 0.25f), CircleShape)
+                .testTag("novel-paper-preview")
+        )
     }
     if (!open) return
     fun select(choice: NovelPaper) {
