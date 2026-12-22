@@ -121,6 +121,9 @@ class YamiboAlertDialogTest {
                 }
             }
         }
+        compose.onNodeWithText("发现新版本 1.0.99").assertIsDisplayed()
+        compose.onNodeWithText("Test notes").assertIsDisplayed()
+        compose.onNodeWithText("目标版本", substring = true).assertDoesNotExist()
         val manual = compose.onNodeWithText("\u624b\u52a8\u4e0b\u8f7d").assertIsDisplayed().getUnclippedBoundsInRoot()
         val later = compose.onNodeWithText("\u7a0d\u540e").assertIsDisplayed().getUnclippedBoundsInRoot()
         val install = compose.onNodeWithText("\u4e0b\u8f7d\u5e76\u5b89\u88c5").assertIsDisplayed().getUnclippedBoundsInRoot()
