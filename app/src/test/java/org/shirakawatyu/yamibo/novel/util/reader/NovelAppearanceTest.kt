@@ -22,7 +22,7 @@ class NovelAppearanceTest {
     }
 
     @Test fun fontsDisplaySystemFirstThenPinyinWithoutChangingSavedIds() {
-        assertEquals(listOf(0, 8, 9, 2, 3), NovelBodyFont.entries.map { it.id })
+        assertEquals(listOf(0, 9, 2, 8, 3, 10), NovelBodyFont.entries.map { it.id })
         assertEquals(NovelBodyFont.SYSTEM, NovelBodyFont.fromId(0))
         assertEquals(NovelBodyFont.SOURCE_HAN_SANS, NovelBodyFont.fromId(6))
         assertEquals(NovelBodyFont.SERIF, NovelBodyFont.fromId(7))
@@ -54,6 +54,38 @@ class NovelAppearanceTest {
                 copyVerifiedFont(invalid.toByteArray().inputStream(), java.io.ByteArrayOutputStream(), expected) {}
             }.exceptionOrNull()
             assertTrue(invalid, e is java.io.IOException)
+        }
+    }
+
+
+    @Test fun fontArchiveAcceptsOnlyThePinnedEntryAndBytes() = kotlinx.coroutines.runBlocking {
+        val bytes = "font".toByteArray()
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val source = NovelFontDownload("test.ttf", "https://example.invalid/test.zip",
+            100, "a".repeat(64), "test.ttf", bytes.size.toLong(), digest)
+        fun archive(entry: String, data: ByteArray, extra: Boolean = false): ByteArray {
+            val buffer = java.io.ByteArrayOutputStream()
+            java.util.zip.ZipOutputStream(buffer).use { zip ->
+                zip.putNextEntry(java.util.zip.ZipEntry(entry))
+                zip.write(data)
+                zip.closeEntry()
+                if (extra) {
+                    zip.putNextEntry(java.util.zip.ZipEntry("extra.ttf"))
+                    zip.write(data)
+                    zip.closeEntry()
+                }
+            }
+            return buffer.toByteArray()
+        }
+        val output = java.io.ByteArrayOutputStream()
+        extractVerifiedFont(archive("test.ttf", bytes).inputStream(), output, source)
+        assertTrue(bytes.contentEquals(output.toByteArray()))
+        for (invalid in listOf(archive("../test.ttf", bytes), archive("test.ttf", "fOnt".toByteArray()),
+            archive("test.ttf", bytes, extra = true))) {
+            assertTrue(runCatching {
+                extractVerifiedFont(invalid.inputStream(), java.io.ByteArrayOutputStream(), source)
+            }.exceptionOrNull() is java.io.IOException)
         }
     }
 

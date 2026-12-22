@@ -62,4 +62,5 @@ GitHub、下载代理及论坛均为独立外部服务，不受本项目控制�
 - [Source Han Sans CN Regular (思源黑体)](https://github.com/adobe-fonts/source-han-sans/tree/2.005R)，SIL Open Font License 1.1（[许可](app/src/main/assets/novel-fonts/source-han-sans-cn-OFL.txt)）。
 - [Source Han Serif CN Regular (思源宋体)](https://github.com/adobe-fonts/source-han-serif/tree/2.003R)，SIL Open Font License 1.1（[许可](app/src/main/assets/novel-fonts/source-han-serif-OFL.txt)）。
 - [霞鹜文楷 GB 屏幕阅读版](https://github.com/lxgw/LxgwWenKai-Screen/tree/v1.530)，SIL Open Font License 1.1（[许可](app/src/main/assets/novel-fonts/lxgw-wenkai-screen-OFL.txt)）。
-- [975 圆体 SC](https://github.com/lxgw/975Yuan/tree/26.07.26)，SIL Open Font License 1.1（[许可](app/src/main/assets/novel-fonts/975yuan-OFL.txt)）。
+- [文渊圆体 SC](https://github.com/takushun-wu/WenYuanFonts/tree/v1.110)，SIL Open Font License 1.1（[许可](app/src/main/assets/novel-fonts/wenyuan-rounded-OFL.md)）。
+- [朱雀仿宋](https://github.com/TrionesType/zhuque/tree/v0.212)，SIL Open Font License 1.1（[许可](app/src/main/assets/novel-fonts/zhuque-fangsong-OFL.txt)）。
