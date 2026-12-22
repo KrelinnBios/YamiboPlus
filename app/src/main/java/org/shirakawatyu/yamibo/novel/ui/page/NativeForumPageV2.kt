@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.verticalScroll
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -273,10 +274,24 @@ fun NativeForumPageV2(
     bottomNavBarVM: BottomNavBarVM
 ) {
     val state by forumVM.uiState.collectAsState()
+    // A board selected inside the forum is an in-page state, not another NavHost
+    // destination. A board opened from a link, by contrast, has its own BBSPage
+    // route and must allow Navigation to return to the original page.
+    var linkedBoardEntry by rememberSaveable { mutableStateOf(false) }
+    val showForumIndex = {
+        linkedBoardEntry = false
+        forumVM.showForumIndex()
+    }
+    ForumBoardBackHandler(
+        boardSelected = state.selectedForum != null,
+        hasLinkedBoardOrigin = linkedBoardEntry,
+        onBackToIndex = showForumIndex
+    )
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(editorResult, lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             editorResult.remove<String>("linked_board")?.let(YamiboPostLinkUtil::boardLink)?.let { (fid, page) ->
+                linkedBoardEntry = true
                 forumVM.openLinkedBoard(fid, page)
             }
             if (editorResult.remove<Boolean>(EDITOR_SAVED) == true) forumVM.refreshAfterEditor()
@@ -319,7 +334,7 @@ fun NativeForumPageV2(
     LaunchedEffect(bottomNavBarVM) {
         bottomNavBarVM.categoryHomeEvent.collect { index ->
             if (index == 2) {
-                forumVM.showForumIndex()
+                showForumIndex()
                 listState.animateScrollToItem(0)
             }
         }
@@ -344,7 +359,7 @@ fun NativeForumPageV2(
             showLogo = state.selectedForum == null,
             headerColor = headerColor,
             contentColor = headerContent,
-            onBack = if (state.selectedForum == null) null else forumVM::showForumIndex
+            onBack = if (state.selectedForum == null) null else showForumIndex
         ) {
             IconButton(onClick = onSearch) {
                 Icon(Icons.Default.Search, "搜索论坛")
@@ -414,7 +429,7 @@ fun NativeForumPageV2(
                 state.error != null && currentItemsEmptyV2(state) -> ForumErrorV2(state.error.orEmpty(), forumVM::refresh)
                 state.selectedForum == null -> ForumIndexListV2(
                     state = state,
-                    onForumClick = forumVM::openForum,
+                    onForumClick = { forum -> linkedBoardEntry = false; forumVM.openForum(forum) },
                     onBannerClick = { threadId -> onOpenWeb(ForumActionUrls.thread(threadId)) },
                     listState = listState
                 )
@@ -445,6 +460,16 @@ fun NativeForumPageV2(
         }
     }
     blockTarget?.let { NativeBlockMenuV2(it) { blockTarget = null } }
+}
+
+/** Consume Android Back only for the board that is state inside the current forum page. */
+@Composable
+internal fun ForumBoardBackHandler(
+    boardSelected: Boolean,
+    hasLinkedBoardOrigin: Boolean,
+    onBackToIndex: () -> Unit
+) {
+    BackHandler(enabled = boardSelected && !hasLinkedBoardOrigin, onBack = onBackToIndex)
 }
 
 @Composable
@@ -882,6 +907,13 @@ private fun ForumThreadListV2(
     val regular = groupedThreads.regular
     val forum = state.selectedForum
     val availableTypes = state.availableTypes
+    // A pull-to-refresh also retries failed avatars; successful images stay in place.
+    var avatarRetryGeneration by remember(forum?.id) { mutableIntStateOf(0) }
+    var wasLoading by remember(forum?.id) { mutableStateOf(state.isLoading) }
+    LaunchedEffect(state.isLoading) {
+        if (wasLoading && !state.isLoading) avatarRetryGeneration++
+        wasLoading = state.isLoading
+    }
     val sortListState = rememberCenteredLazyListState(
         selectedIndex = ForumSort.entries.indexOf(state.sortBy).coerceAtLeast(0),
         itemCount = ForumSort.entries.size,
@@ -1011,14 +1043,14 @@ private fun ForumThreadListV2(
             }
         }
         if (stickyExpanded) items(sticky, key = { "sticky-${it.id}" }) { thread ->
-            ForumThreadCardV2(thread, { onThreadClick(thread) }, { onThreadLongClick(thread) }, onOpenProfile)
+            ForumThreadCardV2(thread, { onThreadClick(thread) }, { onThreadLongClick(thread) }, onOpenProfile, avatarRetryGeneration)
         }
         items(
             regular,
             key = { thread -> "thread-${thread.id}" },
             contentType = { "regular-thread" }
         ) { thread ->
-            ForumThreadCardV2(thread, { onThreadClick(thread) }, { onThreadLongClick(thread) }, onOpenProfile)
+            ForumThreadCardV2(thread, { onThreadClick(thread) }, { onThreadLongClick(thread) }, onOpenProfile, avatarRetryGeneration)
         }
         if (visible.isNotEmpty()) {
             item("forum-pagination", contentType = "forum-pagination") {
@@ -1168,7 +1200,8 @@ private fun ForumThreadCardV2(
     thread: ForumThread,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    onOpenProfile: (String) -> Unit
+    onOpenProfile: (String) -> Unit,
+    avatarRetryGeneration: Int = 0
 ) {
     val openAuthor = forumAuthorAction(thread.authorId, onOpenProfile)
     Surface(
@@ -1189,7 +1222,8 @@ private fun ForumThreadCardV2(
                     name = thread.authorName,
                     avatarUrl = thread.avatarUrl,
                     size = 36,
-                    onOpenProfile = openAuthor
+                    onOpenProfile = openAuthor,
+                    retryGeneration = avatarRetryGeneration
                 )
                 Spacer(Modifier.width(9.dp))
                 Row(
@@ -2784,7 +2818,13 @@ private fun Modifier.forumAuthorClickable(onOpenProfile: (() -> Unit)?): Modifie
     if (onOpenProfile != null) clickable(onClick = onOpenProfile) else this
 
 @Composable
-private fun AuthorAvatarV2(name: String, avatarUrl: String?, size: Int, onOpenProfile: (() -> Unit)? = null) {
+private fun AuthorAvatarV2(
+    name: String,
+    avatarUrl: String?,
+    size: Int,
+    onOpenProfile: (() -> Unit)? = null,
+    retryGeneration: Int = 0
+) {
     val context = LocalContext.current
     val sizePx = with(LocalDensity.current) { size.dp.roundToPx() }
     val candidates = remember(avatarUrl) {
@@ -2792,6 +2832,30 @@ private fun AuthorAvatarV2(name: String, avatarUrl: String?, size: Int, onOpenPr
     }
     var attempt by remember(avatarUrl) { mutableStateOf(0) }
     var loaded by remember(avatarUrl, sizePx) { mutableStateOf(false) }
+    var sawTransientFailure by remember(avatarUrl) { mutableStateOf(false) }
+    var retriedTransientFailure by remember(avatarUrl) { mutableStateOf(false) }
+    var appliedRetryGeneration by remember(avatarUrl) { mutableIntStateOf(retryGeneration) }
+    LaunchedEffect(retryGeneration) {
+        if (appliedRetryGeneration != retryGeneration) {
+            appliedRetryGeneration = retryGeneration
+            // Retry an exhausted chain, not an already visible/cached avatar.
+            if (candidates.isNotEmpty() && attempt >= candidates.size && !loaded) {
+                sawTransientFailure = false
+                retriedTransientFailure = false
+                attempt = 0
+            }
+        }
+    }
+    LaunchedEffect(attempt, sawTransientFailure, retriedTransientFailure) {
+        if (candidates.isNotEmpty() && attempt >= candidates.size &&
+            sawTransientFailure && !retriedTransientFailure
+        ) {
+            delay(1500)
+            retriedTransientFailure = true
+            sawTransientFailure = false
+            attempt = 0
+        }
+    }
     val activeAttempt = attempt
     val target = candidates.getOrNull(activeAttempt)
     val request = remember(context, target, sizePx) {
@@ -2814,9 +2878,11 @@ private fun AuthorAvatarV2(name: String, avatarUrl: String?, size: Int, onOpenPr
                     model = request,
                     contentDescription = name,
                     contentScale = ContentScale.Crop,
-                    onError = {
+                    onError = { error ->
                         if (attempt == activeAttempt) {
                             loaded = false
+                            sawTransientFailure = sawTransientFailure ||
+                                ForumImageSessionPolicy.isRetryableAvatarFailure(error.result.throwable)
                             attempt = activeAttempt + 1
                         }
                     },

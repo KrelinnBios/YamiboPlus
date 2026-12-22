@@ -19,6 +19,19 @@ import org.junit.Test
 import org.shirakawatyu.yamibo.novel.global.YamiboRetrofit
 
 class ForumImageSessionPolicyTest {
+    @Test
+    fun avatarRetryDistinguishesTemporaryErrorsFromMissingOrForbiddenImages() {
+        fun http(code: Int): Throwable = coil.network.HttpException(
+            okhttp3.Response.Builder()
+                .request(Request.Builder().url("https://bbs.yamibo.com/uc_server/data/avatar/test.jpg").build())
+                .protocol(okhttp3.Protocol.HTTP_1_1).code(code).message("test").build()
+        )
+        assertTrue(ForumImageSessionPolicy.isRetryableAvatarFailure(java.net.SocketTimeoutException()))
+        assertTrue(ForumImageSessionPolicy.isRetryableAvatarFailure(java.net.UnknownHostException()))
+        listOf(408, 429, 500, 503).forEach { assertTrue(ForumImageSessionPolicy.isRetryableAvatarFailure(http(it))) }
+        listOf(400, 401, 403, 404, 410).forEach { assertFalse(ForumImageSessionPolicy.isRetryableAvatarFailure(http(it))) }
+        assertFalse(ForumImageSessionPolicy.isRetryableAvatarFailure(IllegalArgumentException("bad image")))
+    }
     private val fakeAuthA = "${org.shirakawatyu.yamibo.novel.util.YamiboSession.AUTHENTICATION_COOKIE_NAME}=mockA; abymg_id=waf1"
     private val fakeAuthB = "${org.shirakawatyu.yamibo.novel.util.YamiboSession.AUTHENTICATION_COOKIE_NAME}=mockB; abymg_id=waf1"
 

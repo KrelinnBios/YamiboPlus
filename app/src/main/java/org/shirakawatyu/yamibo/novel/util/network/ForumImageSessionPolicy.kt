@@ -86,6 +86,13 @@ object ForumImageSessionPolicy {
             ?.plus("_avatar_middle.jpg")
     }
 
+    /** A missing avatar is a genuine placeholder; retry only transient network failures. */
+    internal fun isRetryableAvatarFailure(error: Throwable): Boolean = when (error) {
+        is coil.network.HttpException -> error.response.code.let { it == 408 || it == 429 || it in 500..599 }
+        is java.io.IOException -> true
+        else -> false
+    }
+
     internal fun shouldAttachForumSession(url: HttpUrl): Boolean =
         isTrustedForumOrigin(url) && !isPublicForumStaticImage(url)
 
