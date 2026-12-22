@@ -41,6 +41,7 @@ import org.shirakawatyu.yamibo.novel.bean.Content
 import org.shirakawatyu.yamibo.novel.bean.ContentType
 import org.shirakawatyu.yamibo.novel.constant.RequestConfig
 import org.shirakawatyu.yamibo.novel.global.GlobalData
+import org.shirakawatyu.yamibo.novel.util.network.ForumImageSessionPolicy
 import org.shirakawatyu.yamibo.novel.util.reader.ValueUtil // [NEW] Import ValueUtil
 
 @Composable
@@ -75,9 +76,10 @@ fun ContentViewer(
                 .addHeader("User-Agent", RequestConfig.UA)
                 .bitmapConfig(Bitmap.Config.RGB_565)
 
-            if (cookie.isNotBlank()) {
-                imageRequestBuilder.addHeader("Cookie", cookie)
-            }
+            ForumImageSessionPolicy.applyImageRequestPolicy(
+                imageRequestBuilder, data.data, cookie,
+                ForumImageSessionPolicy.accountCacheScope(cookie = cookie)
+            )
 
             SubcomposeAsyncImage(
                 modifier = Modifier
@@ -186,9 +188,10 @@ fun ContentViewer(
                     .addHeader("User-Agent", RequestConfig.UA)
                     .bitmapConfig(Bitmap.Config.RGB_565)
 
-                if (cookie.isNotBlank()) {
-                    imageRequestBuilder.addHeader("Cookie", cookie)
-                }
+                ForumImageSessionPolicy.applyImageRequestPolicy(
+                    imageRequestBuilder, data.data, cookie,
+                    ForumImageSessionPolicy.accountCacheScope(cookie = cookie)
+                )
 
                 SubcomposeAsyncImage(
                     modifier = Modifier

@@ -2,6 +2,8 @@ package org.shirakawatyu.yamibo.novel.util.reader
 
 import android.content.Context
 import com.alibaba.fastjson2.JSON
+import com.alibaba.fastjson2.JSONArray
+import com.alibaba.fastjson2.JSONObject
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import org.shirakawatyu.yamibo.novel.constant.RequestConfig
@@ -174,8 +176,26 @@ object AuthenticatedThreadPageLoader {
         val postList = variables.getJSONArray("postlist")
             ?: throw IllegalStateException("API 未返回 postlist")
         val combinedHtml = (0 until postList.size).joinToString("") { index ->
-            val message = postList.getJSONObject(index)?.getString("message").orEmpty()
-            """<div class="message">$message</div>"""
+            val post = postList.getJSONObject(index)
+            val message = post?.getString("message").orEmpty()
+            val rawAttachments = post?.get("attachments") ?: post?.get("attachlist")
+            val attachments = when (rawAttachments) {
+                is JSONArray -> (0 until rawAttachments.size).mapNotNull { rawAttachments.getJSONObject(it) }
+                is JSONObject -> rawAttachments.values.mapNotNull { it as? JSONObject }
+                else -> emptyList()
+            }
+            val imageExtensions = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "avif")
+            val images = attachments.mapNotNull { attachment ->
+                val aid = attachment.getString("aid").orEmpty().takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val file = attachment.getString("attachment").orEmpty()
+                val extension = attachment.getString("filename").orEmpty().substringAfterLast('.', "").lowercase()
+                val isImage = attachment.getString("isimage")?.toIntOrNull()?.let { it != 0 } == true ||
+                    extension in imageExtensions
+                if (!isImage || file.isBlank()) return@mapNotNull null
+                ReaderImageMarkup.ApiImage(aid, file, attachment.getString("url").orEmpty())
+            }
+            val body = ReaderImageMarkup.apiMessage(message, images, "${RequestConfig.BASE_URL}/")
+            """<div class="message">${body.html()}</div>"""
         }
 
         return ApiReaderPage(

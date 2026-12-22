@@ -43,6 +43,7 @@ import org.shirakawatyu.yamibo.novel.util.SettingsUtil
 import org.shirakawatyu.yamibo.novel.util.reader.ReaderReturnBridge
 import org.shirakawatyu.yamibo.novel.util.reader.ReaderMemoryPrewarmManager
 import org.shirakawatyu.yamibo.novel.util.reader.ReaderSpacingOptions
+import org.shirakawatyu.yamibo.novel.util.reader.ReaderImageMarkup
 import org.shirakawatyu.yamibo.novel.util.favorite.FavoriteUtil
 import org.shirakawatyu.yamibo.novel.util.history.HistoryUtil
 import org.shirakawatyu.yamibo.novel.util.reader.CacheData
@@ -50,7 +51,6 @@ import org.shirakawatyu.yamibo.novel.util.reader.CacheUtil
 import org.shirakawatyu.yamibo.novel.util.reader.AuthenticatedThreadPageLoader
 import org.shirakawatyu.yamibo.novel.util.reader.ChineseConvertUtil
 import org.shirakawatyu.yamibo.novel.util.reader.FontMetricsUtil
-import org.shirakawatyu.yamibo.novel.util.reader.HTMLUtil
 import org.shirakawatyu.yamibo.novel.util.reader.LocalCacheUtil
 import org.shirakawatyu.yamibo.novel.util.reader.TextUtil
 import org.shirakawatyu.yamibo.novel.util.reader.ValueUtil
@@ -1248,11 +1248,12 @@ class ReaderVM(private val applicationContext: Context) : ViewModel() {
                     )
                 )
 
+                val imageMode = _uiState.value.loadImages
                 val (passages, chapters) = withContext(readerLayoutDispatcher) {
                     val preloadContent = parseHtmlToContentList(
                         html = combinedHtml,
                         translationMode = _uiState.value.translationMode,
-                        loadImages = _uiState.value.loadImages
+                        loadImages = imageMode
                     )
                     paginateContent(
                         isFromCache = false,
@@ -1262,6 +1263,7 @@ class ReaderVM(private val applicationContext: Context) : ViewModel() {
                     )
                 }
 
+                if (imageMode != _uiState.value.loadImages) return@launch
                 nextHtmlList = passages
                 nextChapterList = chapters
                 nextRawHtml = combinedHtml
@@ -1426,21 +1428,22 @@ class ReaderVM(private val applicationContext: Context) : ViewModel() {
         loadImages: Boolean
     ): List<Content> {
         val result = ArrayList<Content>()
-        val doc = Jsoup.parse(html)
+        val doc = Jsoup.parse(html, "${RequestConfig.BASE_URL}/")
         // 只删「本帖最后由…编辑」这类编辑提示（i.pstatus），不要删所有 <i>：
         // 部分作者把章节标题写成斜体 <i>第二章…</i>，删光 <i> 会连标题一起丢，导致目录缺章。
         doc.select("i.pstatus").forEach { it.remove() }
 
-        val messageNodes = doc.getElementsByClass("message")
+        val messageNodes = doc.getElementsByClass("message").map { ReaderImageMarkup.cleanMessage(it) }
         if (messageNodes.isEmpty()) return result
 
         val threadId = extractTid()
         val linkedDirectoryMessages = messageNodes.map { node ->
             isReaderLinkedChapterDirectory(node, threadId)
         }
-        val rawTexts = messageNodes.map { node ->
-            HTMLUtil.toText(markReaderEmbeddedChapterHeadings(node, threadId).html())
+        val markedMessages = messageNodes.map { node ->
+            ReaderImageMarkup.markImages(markReaderEmbeddedChapterHeadings(node, threadId), loadImages)
         }
+        val rawTexts = markedMessages.map { it.text }
         val delimiter = "|||YAMIBO_SEP|||"
         val combinedText = rawTexts.joinToString(delimiter)
 
@@ -1462,7 +1465,7 @@ class ReaderVM(private val applicationContext: Context) : ViewModel() {
         val replyRegex = Regex("发表于\\s*\\d{4}-\\d{1,2}-\\d{1,2}")
 
         val firstLines = messageNodes.indices.map { i ->
-            (convertedTexts.getOrElse(i) { rawTexts[i] })
+            ReaderImageMarkup.withoutMarkers(convertedTexts.getOrElse(i) { rawTexts[i] })
                 .lines().firstOrNull { it.isNotBlank() }?.trim() ?: ""
         }
         val dividerHeadings = messageNodes.mapIndexed { index, node ->
@@ -1562,31 +1565,13 @@ class ReaderVM(private val applicationContext: Context) : ViewModel() {
                             }
                         }
                     } else {
-                        currentValidTitle = firstLine.take(30)
+                        if (firstLine.isNotBlank()) currentValidTitle = firstLine.take(30)
                     }
                 }
 
-                if (segment.text.isNotBlank()) {
-                    result.add(
-                        Content(segment.text, ContentType.TEXT, currentValidTitle, chapterStart = isHardStart)
-                    )
-                }
-            }
-
-            if (loadImages) {
-                for (element in node.getElementsByTag("img")) {
-                    var src = element.attr("zoomfile")
-                    if (src.isBlank()) src = element.attr("file")
-                    if (src.isBlank()) src = element.attr("src")
-                    if (src.isBlank() || src.contains("smiley/")) continue
-
-                    val normalizedSrc = if (!src.startsWith("http://") && !src.startsWith("https://")) {
-                        "${RequestConfig.BASE_URL}/${src}"
-                    } else {
-                        src
-                    }
-                    result.add(Content(normalizedSrc, ContentType.IMG, currentValidTitle))
-                }
+                result.addAll(
+                    ReaderImageMarkup.contentParts(segment.text, markedMessages[i].images, currentValidTitle, isHardStart)
+                )
             }
         }
 
@@ -2208,6 +2193,11 @@ class ReaderVM(private val applicationContext: Context) : ViewModel() {
         val currentPage = latestPage
         val anchor = capturePageAnchor(currentPage)
         _uiState.value = _uiState.value.copy(loadImages = load)
+        // Parsed preloaded pages reflect the old image option. Keep their raw HTML in the normal
+        // cache, but do not display the stale pagination after switching modes.
+        nextHtmlList = null
+        nextChapterList = null
+        nextRawHtml = null
         saveCurrentSettings()
 
         val html = currentRawHtml
@@ -2223,6 +2213,13 @@ class ReaderVM(private val applicationContext: Context) : ViewModel() {
 
                 val pageToScrollTo = resolvePageAnchor(anchor, newPages, newChapters)
                 applyRepaginatedContent(newPages, newChapters, pageToScrollTo)
+                // A legacy cache may contain the attachment popup but not the image outside the
+                // post body. Recover from the network without discarding readable offline text.
+                if (load && newPages.none { it.type == ContentType.IMG } &&
+                    Jsoup.parse(html).getElementsByClass("message").any(ReaderImageMarkup::hasAttachmentHints)
+                ) {
+                    forceRefreshCurrentPage(silentIfContentPresent = true)
+                }
             }
         } else {
             _uiState.value = _uiState.value.copy(initPage = currentPage)

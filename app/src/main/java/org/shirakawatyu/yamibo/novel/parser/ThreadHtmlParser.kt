@@ -3,6 +3,7 @@ package org.shirakawatyu.yamibo.novel.parser
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
+import org.shirakawatyu.yamibo.novel.util.reader.ReaderImageMarkup
 
 data class ParsedReaderThreadPage(
     val combinedHtml: String,
@@ -131,7 +132,7 @@ object ThreadHtmlParser {
         if (messages.isEmpty()) return emptyList()
 
         val candidates = messages.map { source ->
-            val message = source.clone()
+            val message = ReaderImageMarkup.cleanMessage(source, includeAdjacent = true)
             message.select(".locked-tip, .pstatus, .quote").remove()
             val normalizedText = message.wholeText()
                 .replace('\u00A0', ' ')
@@ -143,6 +144,7 @@ object ThreadHtmlParser {
                 textLength = normalizedText.length,
                 hasChapterHeading = chapterHeadingRegex.containsMatchIn(normalizedText.take(80)),
                 hasSubstantiveLockedContent = lockedContentLength >= 80,
+                hasImages = message.selectFirst("img") != null,
                 isThreadStarter = isThreadStarterMessage(source)
             )
         }
@@ -158,6 +160,7 @@ object ThreadHtmlParser {
             candidate.hasChapterHeading ||
                 candidate.hasSubstantiveLockedContent ||
                 candidate.textLength >= SUBSTANTIVE_READER_TEXT_LENGTH ||
+                candidate.hasImages ||
                 (candidate.isThreadStarter && candidate.textLength >= 10)
         }.map(ReaderMessageCandidate::message)
             .ifEmpty { candidates.map(ReaderMessageCandidate::message) }
@@ -265,6 +268,7 @@ object ThreadHtmlParser {
         val textLength: Int,
         val hasChapterHeading: Boolean,
         val hasSubstantiveLockedContent: Boolean,
+        val hasImages: Boolean,
         val isThreadStarter: Boolean
     )
 }
