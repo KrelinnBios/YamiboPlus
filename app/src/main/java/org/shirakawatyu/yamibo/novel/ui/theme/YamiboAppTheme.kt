@@ -1149,6 +1149,34 @@ enum class YamiboAppTheme(val label: String, val isDark: Boolean, val scheme: Co
         )
     ),
 
+    PINE_LIGHT(
+        label = "松绿·浅",
+        isDark = false,
+        scheme = yamiboLightScheme(
+            primary = Color(0xFF166534),
+            primaryContainer = Color(0xFFAAE9B9),
+            secondary = Color(0xFF47684F),
+            secondaryContainer = Color(0xFFD5ECDA),
+            background = Color(0xFFF3FAF4),
+            surface = Color(0xFFFBFEFC),
+            surfaceVariant = Color(0xFFDFEDE1)
+        )
+    ),
+
+    PINE_DARK(
+        label = "松绿·深",
+        isDark = true,
+        scheme = yamiboDarkScheme(
+            primary = Color(0xFF83DBA0),
+            primaryContainer = Color(0xFF174D2C),
+            secondary = Color(0xFFB7D4BD),
+            secondaryContainer = Color(0xFF304B36),
+            background = Color(0xFF131D16),
+            surface = Color(0xFF1D2B22),
+            surfaceVariant = Color(0xFF354C3B)
+        )
+    ),
+
     WHITE(
         label = "月白",
         isDark = false,
@@ -1478,17 +1506,17 @@ enum class YamiboThemePalette(
         themeSwatches(YamiboAppTheme.ROSEBERRY_LIGHT, YamiboAppTheme.ROSEBERRY_DARK)
     ),
 
-    WHITE(
-        "月白",
-        YamiboAppTheme.WHITE,
-        YamiboAppTheme.WHITE,
-        listOf(Color(0xFF3F3F46), Color(0xFFE8E8EC), Color(0xFF3F3F46), Color(0xFFFFFFFF))
+    PINE(
+        "松绿",
+        YamiboAppTheme.PINE_LIGHT,
+        YamiboAppTheme.PINE_DARK,
+        themeSwatches(YamiboAppTheme.PINE_LIGHT, YamiboAppTheme.PINE_DARK)
     ),
-    BLACK(
-        "墨黑",
+    MONOCHROME(
+        "黑白",
+        YamiboAppTheme.WHITE,
         YamiboAppTheme.BLACK,
-        YamiboAppTheme.BLACK,
-        listOf(Color(0xFFE4E4E7), Color(0xFF3F3F46), Color(0xFFE4E4E7), Color(0xFF0A0A0A))
+        themeSwatches(YamiboAppTheme.WHITE, YamiboAppTheme.BLACK)
     );
 
     fun resolve(isDark: Boolean): YamiboAppTheme = if (isDark) darkTheme else lightTheme
@@ -1496,16 +1524,18 @@ enum class YamiboThemePalette(
     companion object {
         internal val displayOrder by lazy {
             val colors = entries
-                .filterNot { it == CLASSIC || it == WHITE || it == BLACK }
+                .filterNot { it == CLASSIC || it == MONOCHROME }
                 // Start on the red side of the wheel, using the color shown in the first swatch.
                 .sortedBy { (it.swatches.first().rgbHueDegrees() + 15f) % 360f }
-            listOf(CLASSIC) + colors + listOf(WHITE, BLACK)
+            listOf(CLASSIC) + colors + listOf(MONOCHROME)
         }
 
         val DEFAULT = CLASSIC
 
-        fun parse(name: String?): YamiboThemePalette? =
-            entries.firstOrNull { it.name == name }
+        fun parse(name: String?): YamiboThemePalette? = when (name) {
+            "WHITE", "BLACK" -> MONOCHROME
+            else -> entries.firstOrNull { it.name == name }
+        }
 
         fun fromTheme(theme: YamiboAppTheme): YamiboThemePalette = when (theme) {
             YamiboAppTheme.CLASSIC_LIGHT, YamiboAppTheme.CLASSIC_DARK -> CLASSIC
@@ -1543,8 +1573,8 @@ enum class YamiboThemePalette(
             YamiboAppTheme.ORCHID_LIGHT, YamiboAppTheme.ORCHID_DARK -> ORCHID
             YamiboAppTheme.ROSEBERRY_LIGHT, YamiboAppTheme.ROSEBERRY_DARK -> ROSEBERRY
 
-            YamiboAppTheme.WHITE -> WHITE
-            YamiboAppTheme.BLACK -> BLACK
+            YamiboAppTheme.PINE_LIGHT, YamiboAppTheme.PINE_DARK -> PINE
+            YamiboAppTheme.WHITE, YamiboAppTheme.BLACK -> MONOCHROME
         }
     }
 }
@@ -1595,15 +1625,27 @@ data class YamiboThemePreference(
             val palette = YamiboThemePalette.parse(paletteName)
                 ?: legacyTheme?.let(YamiboThemePalette::fromTheme)
                 ?: YamiboThemePalette.DEFAULT
-            val mode = YamiboThemeMode.parse(modeName) ?: when {
-                legacyTheme == null -> YamiboThemeMode.LIGHT
-                legacyTheme.isDark -> YamiboThemeMode.DARK
-                else -> YamiboThemeMode.LIGHT
+            // Before merging, WHITE and BLACK ignored theme mode. Preserve the user's
+            // actual old appearance once; a saved MONOCHROME preference follows its mode.
+            val oldFixed = when {
+                paletteName == "WHITE" -> YamiboAppTheme.WHITE
+                paletteName == "BLACK" -> YamiboAppTheme.BLACK
+                paletteName == null && legacyTheme in listOf(YamiboAppTheme.WHITE, YamiboAppTheme.BLACK) -> legacyTheme
+                else -> null
+            }
+            val mode = when (oldFixed) {
+                YamiboAppTheme.WHITE -> YamiboThemeMode.LIGHT
+                YamiboAppTheme.BLACK -> YamiboThemeMode.DARK
+                else -> YamiboThemeMode.parse(modeName) ?: when {
+                    legacyTheme == null -> YamiboThemeMode.LIGHT
+                    legacyTheme.isDark -> YamiboThemeMode.DARK
+                    else -> YamiboThemeMode.LIGHT
+                }
             }
             return YamiboThemePreference(
                 palette = palette,
                 mode = mode,
-                pureBlack = pureBlackValue?.toBooleanStrictOrNull() ?: false
+                pureBlack = oldFixed != YamiboAppTheme.WHITE && (pureBlackValue?.toBooleanStrictOrNull() ?: false)
             )
         }
     }

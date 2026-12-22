@@ -12,14 +12,14 @@ class YamiboThemePreferenceTest {
     fun displayOrderKeepsAllPaletteIdsWithClassicAndNeutralAnchors() {
         val order = YamiboThemePalette.displayOrder
         assertEquals(YamiboThemePalette.CLASSIC, order.first())
-        assertEquals(listOf(YamiboThemePalette.WHITE, YamiboThemePalette.BLACK), order.takeLast(2))
+        assertEquals(YamiboThemePalette.MONOCHROME, order.last())
         assertEquals(36, order.size)
         assertEquals(YamiboThemePalette.entries.size, order.size)
         assertEquals(YamiboThemePalette.entries.toSet(), order.toSet())
     }
     @Test
     fun chromaticPalettesFollowTheVisibleColorWheel() {
-        val order = YamiboThemePalette.displayOrder.drop(1).dropLast(2)
+        val order = YamiboThemePalette.displayOrder.drop(1).dropLast(1)
         val hues = order.map { (it.swatches.first().rgbHueDegrees() + 15f) % 360f }
         assertTrue(hues.zipWithNext().all { (a, b) -> a <= b })
         assertTrue(order.indexOf(YamiboThemePalette.CORAL) < order.indexOf(YamiboThemePalette.ORANGE))
@@ -81,9 +81,6 @@ class YamiboThemePreferenceTest {
     @Test
     fun everyPaletteResolvesToPairedLightAndDarkThemes() {
         YamiboThemePalette.entries.forEach { palette ->
-            if (palette == YamiboThemePalette.WHITE || palette == YamiboThemePalette.BLACK) {
-                return@forEach
-            }
             assertFalse(palette.label, palette.resolve(isDark = false).isDark)
             assertTrue(palette.label, palette.resolve(isDark = true).isDark)
             assertNotEquals(palette.label, palette.lightTheme, palette.darkTheme)
@@ -95,7 +92,7 @@ class YamiboThemePreferenceTest {
         val ids = listOf(
             "WINE", "LILAC", "FJORD", "DUNE",
             "GLACIER", "COBALT", "DEEP_SEA", "IRIS", "CORAL", "SAFFRON", "SAGE", "STONE",
-            "LEMON", "SPROUT", "ORCHID", "ROSEBERRY"
+            "LEMON", "SPROUT", "ORCHID", "ROSEBERRY", "PINE", "MONOCHROME"
         )
         val palettes = ids.map { id ->
             val preference = YamiboThemePreference.fromStored(id, "SYSTEM", null, null)
@@ -125,15 +122,30 @@ class YamiboThemePreferenceTest {
 
 
     @Test
-    fun whitePaletteIsAlwaysLightAndBlackPaletteIsAlwaysDark() {
-        assertEquals(
-            YamiboAppTheme.WHITE,
-            YamiboThemePalette.WHITE.resolve(isDark = true)
-        )
-        assertEquals(
-            YamiboAppTheme.BLACK,
-            YamiboThemePalette.BLACK.resolve(isDark = false)
-        )
+    fun monochromeResolvesLightDarkAndAutomaticModes() {
+        val palette = YamiboThemePalette.MONOCHROME
+        assertEquals(YamiboAppTheme.WHITE, palette.resolve(isDark = false))
+        assertEquals(YamiboAppTheme.BLACK, palette.resolve(isDark = true))
+        val auto = YamiboThemePreference.fromStored("MONOCHROME", "SYSTEM", "false", "WHITE")
+        assertEquals(YamiboAppTheme.WHITE, auto.resolve(false))
+        assertEquals(YamiboAppTheme.BLACK, auto.resolve(true))
+    }
+
+    @Test
+    fun legacyWhiteAndBlackRetainTheirActualAppearance() {
+        val white = YamiboThemePreference.fromStored("WHITE", "DARK", "true", "WHITE")
+        assertEquals(YamiboThemePalette.MONOCHROME, white.palette)
+        assertEquals(YamiboThemeMode.LIGHT, white.mode)
+        assertFalse(white.pureBlack)
+        assertEquals(YamiboAppTheme.WHITE, white.resolve(true))
+        val black = YamiboThemePreference.fromStored("BLACK", "LIGHT", "true", "BLACK")
+        assertEquals(YamiboThemePalette.MONOCHROME, black.palette)
+        assertEquals(YamiboThemeMode.DARK, black.mode)
+        assertTrue(black.pureBlack)
+        assertEquals(YamiboAppTheme.BLACK, black.resolve(false))
+        val older = YamiboThemePreference.fromStored(null, null, null, "BLACK")
+        assertEquals(YamiboThemePalette.MONOCHROME, older.palette)
+        assertEquals(YamiboAppTheme.BLACK, older.resolve(false))
     }
 
     @Test

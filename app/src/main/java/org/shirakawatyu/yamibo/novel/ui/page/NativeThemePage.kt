@@ -90,9 +90,6 @@ fun NativeThemePage(
     val componentColors = yamiboComponentColors()
     val paletteRows = remember { YamiboThemePalette.displayOrder.chunked(4) }
 
-    // 纯白固定浅色（模式卡全部禁用）；纯黑默认深色（自动/浅色禁用，仅深色与纯黑可点）。
-    val isWhiteFixed = palette == YamiboThemePalette.WHITE
-    val isBlackFixed = palette == YamiboThemePalette.BLACK
 
     fun updateTheme(next: YamiboThemePreference) {
         if (next == preference) return
@@ -155,8 +152,8 @@ fun NativeThemePage(
                     modifier = Modifier.weight(1f),
                     icon = Icons.Default.AutoMode,
                     label = "自动",
-                    selected = mode == YamiboThemeMode.SYSTEM && !pureBlack && !isWhiteFixed && !isBlackFixed,
-                    enabled = !isWhiteFixed && !isBlackFixed,
+                    selected = mode == YamiboThemeMode.SYSTEM && !pureBlack,
+                    enabled = true,
                     onClick = {
                         updateTheme(YamiboThemePreference(palette, YamiboThemeMode.SYSTEM, false))
                     }
@@ -165,8 +162,8 @@ fun NativeThemePage(
                     modifier = Modifier.weight(1f),
                     icon = Icons.Default.LightMode,
                     label = "浅色",
-                    selected = isWhiteFixed || (mode == YamiboThemeMode.LIGHT && !pureBlack && !isBlackFixed),
-                    enabled = !isWhiteFixed && !isBlackFixed,
+                    selected = mode == YamiboThemeMode.LIGHT && !pureBlack,
+                    enabled = true,
                     onClick = {
                         updateTheme(YamiboThemePreference(palette, YamiboThemeMode.LIGHT, false))
                     }
@@ -175,9 +172,8 @@ fun NativeThemePage(
                     modifier = Modifier.weight(1f),
                     icon = Icons.Default.DarkMode,
                     label = "深色",
-                    selected = (isBlackFixed && !pureBlack) ||
-                            (mode == YamiboThemeMode.DARK && !pureBlack && !isWhiteFixed),
-                    enabled = !isWhiteFixed,
+                    selected = mode == YamiboThemeMode.DARK && !pureBlack,
+                    enabled = true,
                     onClick = {
                         updateTheme(YamiboThemePreference(palette, YamiboThemeMode.DARK, false))
                     }
@@ -186,8 +182,8 @@ fun NativeThemePage(
                     modifier = Modifier.weight(1f),
                     icon = Icons.Default.Contrast,
                     label = "纯黑",
-                    selected = pureBlack && !isWhiteFixed,
-                    enabled = !isWhiteFixed,
+                    selected = pureBlack,
+                    enabled = true,
                     onClick = {
                         updateTheme(YamiboThemePreference(palette, YamiboThemeMode.DARK, true))
                     }
