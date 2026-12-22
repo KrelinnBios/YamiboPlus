@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog as AlertDialog
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboDialogTextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -288,7 +289,7 @@ fun NativeBlocklistPage(
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                YamiboDialogTextButton(onClick = {
                     showClearDialog = false
                     scope.launch(Dispatchers.IO) {
                         ForumBlocklistManager.clear()

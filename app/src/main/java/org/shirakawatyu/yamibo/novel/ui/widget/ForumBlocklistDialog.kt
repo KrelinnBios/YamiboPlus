@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog as AlertDialog
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboDialogTextButton
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboDangerColor
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -313,7 +314,7 @@ fun ForumBlocklistDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            YamiboDialogTextButton(onClick = onDismiss) {
                 Text("关闭")
             }
         },
@@ -350,7 +351,7 @@ fun ForumBlocklistDialog(
                 )
             },
             confirmButton = {
-                TextButton(
+                YamiboDialogTextButton(
                     onClick = {
                         showClearConfirmation = false
                         ForumBlocklistManager.clear()

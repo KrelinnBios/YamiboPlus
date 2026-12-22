@@ -16,7 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import org.shirakawatyu.yamibo.novel.util.localizedUiText
 
-internal enum class ForumMetric { Views, Replies }
+internal enum class ForumMetric { Views, Replies, Comments }
 
 @Composable
 internal fun ForumThreadMetric(
@@ -31,7 +31,13 @@ internal fun ForumThreadMetric(
     ) {
         Icon(
             imageVector = if (views) Icons.Outlined.Visibility else Icons.Outlined.ChatBubbleOutline,
-            contentDescription = localizedUiText(if (views) "浏览次数" else "回复数"),
+            contentDescription = localizedUiText(
+                when (metric) {
+                    ForumMetric.Views -> "浏览次数"
+                    ForumMetric.Replies -> "回复数"
+                    ForumMetric.Comments -> "评论数"
+                }
+            ),
             tint = color,
             modifier = Modifier.size(14.dp)
         )

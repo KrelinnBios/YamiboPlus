@@ -76,6 +76,7 @@ import org.shirakawatyu.yamibo.novel.bean.space.UserSpaceProfile
 import org.shirakawatyu.yamibo.novel.global.GlobalData
 import org.shirakawatyu.yamibo.novel.repository.SpaceAccountRepository
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboDialogTextButton
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboLoadError
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboComponentColors
 import org.shirakawatyu.yamibo.novel.ui.widget.YamiboToast
@@ -513,7 +514,7 @@ private fun ProfileEditDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(drafts.toMap()) }) {
+            YamiboDialogTextButton(onClick = { onSave(drafts.toMap()) }) {
                 Text(LanguageModeUtil.displayText("保存"))
             }
         },

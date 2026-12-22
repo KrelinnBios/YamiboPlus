@@ -6,11 +6,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -120,4 +122,36 @@ class ReaderBottomPanelTest {
             assertEquals(1, settingsClicks)
         }
     }
+    @Test fun actionRowKeepsBothButtonsStableAsPageCountChanges() {
+        val page = mutableStateOf("1 / 16")
+        val width = mutableStateOf(320.dp)
+        compose.setContent {
+            MaterialTheme {
+                Box(Modifier.width(width.value).testTag("action-root")) {
+                    ReaderActionRow(page.value, {}, {})
+                }
+            }
+        }
+        fun bounds(description: String) =
+            compose.onNodeWithContentDescription(description).fetchSemanticsNode().boundsInRoot
+        val left = bounds("目录")
+        val right = bounds("设置")
+        val rootCenter = compose.onNodeWithTag("action-root").fetchSemanticsNode().boundsInRoot.center.x
+        assertEquals(rootCenter, (left.center.x + right.center.x) / 2f, 1f)
+        assertEquals(left.center.y, right.center.y, 1f)
+        compose.runOnIdle { page.value = "8705 / 123456" }
+        assertEquals(left.center.x, bounds("目录").center.x, 1f)
+        assertEquals(right.center.x, bounds("设置").center.x, 1f)
+        val counter = compose.onNodeWithText("8705 / 123456").fetchSemanticsNode().boundsInRoot
+        assertTrue(counter.left >= left.right - 1f)
+        assertTrue(counter.right <= right.left + 1f)
+        compose.runOnIdle { width.value = 232.dp }
+        val narrowLeft = bounds("目录")
+        val narrowRight = bounds("设置")
+        val narrowRoot = compose.onNodeWithTag("action-root").fetchSemanticsNode().boundsInRoot
+        assertTrue(narrowLeft.left >= narrowRoot.left - 1f)
+        assertTrue(narrowRight.right <= narrowRoot.right + 1f)
+        assertEquals(narrowRoot.center.x, (narrowLeft.center.x + narrowRight.center.x) / 2f, 1f)
+    }
+
 }

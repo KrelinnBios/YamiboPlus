@@ -55,7 +55,7 @@ fun LegacyMigrationNoticeDialog(onOpenBackup: () -> Unit) {
             )
         },
         confirmButton = {
-            TextButton(
+            YamiboDialogTextButton(
                 enabled = !isClosing,
                 onClick = { close(openBackup = true) }
             ) {

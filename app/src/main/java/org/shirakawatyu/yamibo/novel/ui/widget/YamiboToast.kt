@@ -1,5 +1,6 @@
 package org.shirakawatyu.yamibo.novel.ui.widget
 
+import org.shirakawatyu.yamibo.novel.ui.component.yamiboCapsuleLabelAlignment
 import android.content.Context
 import android.graphics.drawable.ColorDrawable
 import android.view.Gravity
@@ -146,7 +147,7 @@ fun YamiboToastPill(
             )
             Text(
                 text = message,
-                modifier = Modifier.padding(start = 10.dp),
+                modifier = Modifier.padding(start = 10.dp).yamiboCapsuleLabelAlignment(),
                 color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,

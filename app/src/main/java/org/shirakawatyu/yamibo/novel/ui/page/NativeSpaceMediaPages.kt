@@ -80,6 +80,7 @@ import org.shirakawatyu.yamibo.novel.bean.space.SpaceWallPage
 import org.shirakawatyu.yamibo.novel.global.GlobalData
 import org.shirakawatyu.yamibo.novel.repository.SpaceAccountRepository
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboDialogTextButton
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboLoadError
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboTextEditorDialog
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboDangerColor
@@ -925,7 +926,7 @@ internal fun NativeWallPage(
             title = { Text("确认删除留言") },
             text = { Text("确定要删除 ${target.authorName.ifBlank { "该用户" }} 的这条留言吗？") },
             confirmButton = {
-                TextButton(
+                YamiboDialogTextButton(
                     enabled = !holder.sending,
                     onClick = { holder.deleteComment(targetUid, target) }
                 ) {

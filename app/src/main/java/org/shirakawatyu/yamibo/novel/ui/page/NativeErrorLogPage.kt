@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog as AlertDialog
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboDialogTextButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -155,7 +156,7 @@ fun NativeErrorLogPage(
                 Text(LanguageModeUtil.displayText("将删除全部历史错误日志，此操作不可恢复。"))
             },
             confirmButton = {
-                TextButton(onClick = {
+                YamiboDialogTextButton(onClick = {
                     showClearAllDialog = false
                     ErrorLogStore.clearAll()
                     YamiboToast.show(message = "日志已清空")
@@ -212,7 +213,7 @@ fun NativeErrorLogPage(
                         Text(LanguageModeUtil.displayText("复制"))
                     }
                     Spacer(Modifier.width(8.dp))
-                    TextButton(onClick = { selectedDay = null }) {
+                    YamiboDialogTextButton(onClick = { selectedDay = null }) {
                         Text(LanguageModeUtil.displayText("关闭"))
                     }
                 }

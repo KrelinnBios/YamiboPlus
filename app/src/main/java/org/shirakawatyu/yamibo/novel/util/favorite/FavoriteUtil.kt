@@ -1,5 +1,6 @@
 package org.shirakawatyu.yamibo.novel.util.favorite
 
+import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.alibaba.fastjson2.JSON
 import com.alibaba.fastjson2.JSONObject
@@ -312,65 +313,57 @@ class FavoriteUtil {
                 })
             }
 
-        suspend fun moveUrlToTopSuspend(url: String) {
-            writeMutex.withLock {
-                val map = getFavoriteMapSuspend()
-                if (map.containsKey(url)) {
-                    // 记录置顶前的前驱条目 URL，供“取消置顶”回到原位；原本就是第一个则记空串。
-                    // 已置顶过的保留首次记录的原位，避免重复置顶把原位覆盖掉。
-                    val keys = map.keys.toList()
-                    val idx = keys.indexOf(url)
-                    val existingAnchor = map[url]?.pinAnchorUrl
-                    val anchor = existingAnchor ?: if (idx > 0) keys[idx - 1] else ""
-                    val fav = map.remove(url)!!.copy(pinAnchorUrl = anchor)
-                    val newMap = LinkedHashMap<String, Favorite>()
-                    newMap[url] = fav
-                    newMap.putAll(map)
-                    pendingFavMap = null
-                    suspendCancellableCoroutine { cont ->
-                        DataStoreUtil.Companion.addData(
-                            JSON.toJSONString(newMap),
-                            key
-                        ) { cont.resume(Unit) }
+        /** Compute the new order without mutating the caller's snapshot. Missing items are not successes. */
+        internal fun orderAfterPin(
+            items: LinkedHashMap<String, Favorite>,
+            url: String,
+            pin: Boolean
+        ): LinkedHashMap<String, Favorite>? {
+            val favorite = items[url] ?: return null
+            if ((favorite.pinAnchorUrl != null) == pin) return LinkedHashMap(items)
+            val remaining = LinkedHashMap(items)
+            remaining.remove(url)
+            val result = linkedMapOf<String, Favorite>()
+            if (pin) {
+                val keys = items.keys.toList()
+                val index = keys.indexOf(url)
+                val anchor = if (index > 0) keys[index - 1] else ""
+                result[url] = favorite.copy(pinAnchorUrl = anchor)
+                result.putAll(remaining)
+            } else {
+                val anchor = favorite.pinAnchorUrl.orEmpty()
+                val restored = favorite.copy(pinAnchorUrl = null)
+                if (anchor.isEmpty()) {
+                    result[url] = restored
+                    result.putAll(remaining)
+                } else {
+                    remaining.forEach { (key, value) ->
+                        result[key] = value
+                        if (key == anchor) result[url] = restored
                     }
+                    if (url !in result) result[url] = restored
                 }
             }
+            return result
         }
 
-        // 取消置顶：把该条放回置顶前的原位（紧跟在记录的前驱之后；前驱为空则回到最前，
-        // 前驱已被删除则退回末尾兜底），并清除置顶标记。
-        suspend fun restoreUrlToOriginalSuspend(url: String) {
-            writeMutex.withLock {
-                val map = getFavoriteMapSuspend()
-                val fav = map[url] ?: return
-                val anchor = fav.pinAnchorUrl ?: return
-                map.remove(url)
-                val restored = fav.copy(pinAnchorUrl = null)
-                val newMap = LinkedHashMap<String, Favorite>()
-                when {
-                    anchor.isEmpty() -> {
-                        newMap[url] = restored
-                        newMap.putAll(map)
-                    }
-                    map.containsKey(anchor) -> {
-                        for ((k, v) in map) {
-                            newMap[k] = v
-                            if (k == anchor) newMap[url] = restored
-                        }
-                    }
-                    else -> {
-                        newMap.putAll(map)
-                        newMap[url] = restored
-                    }
-                }
-                pendingFavMap = null
-                suspendCancellableCoroutine { cont ->
-                    DataStoreUtil.Companion.addData(
-                        JSON.toJSONString(newMap),
-                        key
-                    ) { cont.resume(Unit) }
-                }
+        /** Only report success after the DataStore edit completes. */
+        suspend fun setPinnedSuspend(url: String, pin: Boolean): Boolean = writeMutex.withLock {
+            val store = checkNotNull(GlobalData.dataStore) { "DataStore not initialized" }
+            var found = false
+            store.edit { preferences ->
+                val items = pendingFavMap?.let { LinkedHashMap(it) }
+                    ?: preferences[key]?.let(::jsonToHashMap)
+                    ?: linkedMapOf()
+                val updated = orderAfterPin(items, normalizeUrl(url), pin) ?: return@edit
+                preferences[key] = JSON.toJSONString(updated)
+                found = true
             }
+            if (found) {
+                saveJob?.cancel()
+                pendingFavMap = null
+            }
+            found
         }
 
         suspend fun resetMangaCacheCountsSuspend() {

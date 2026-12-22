@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog as AlertDialog
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboDialogTextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -205,7 +206,7 @@ fun NativeBackupPage(
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                YamiboDialogTextButton(onClick = {
                     val uri = pendingImportUri
                     pendingImportUri = null
                     isImporting = true
@@ -250,7 +251,7 @@ fun NativeBackupPage(
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                YamiboDialogTextButton(onClick = {
                     showImportDoneDialog = false
                     BackupUtil.restartApp(context)
                 }) {

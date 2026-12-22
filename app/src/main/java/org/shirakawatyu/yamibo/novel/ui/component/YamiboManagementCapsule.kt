@@ -1,6 +1,7 @@
 package org.shirakawatyu.yamibo.novel.ui.component
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -24,3 +25,6 @@ internal fun YamiboManagementCapsule(
         content = content
     )
 }
+
+/** CJK glyphs sit slightly below the font line box; preserve the hit box and center the visible ink. */
+internal fun Modifier.yamiboCapsuleLabelAlignment(): Modifier = offset(y = (-1).dp)

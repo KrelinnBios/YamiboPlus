@@ -17,10 +17,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboDialogTextButton
 import org.shirakawatyu.yamibo.novel.util.localizedUiText
 import org.shirakawatyu.yamibo.novel.util.reader.NovelBodyFont
 import org.shirakawatyu.yamibo.novel.util.reader.NovelPaper
@@ -57,12 +59,12 @@ internal fun NovelPaperSettingRow(paper: NovelPaper, onChange: (NovelPaper) -> U
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { open = false }) { Text(localizedUiText("关闭")) } }
+        confirmButton = { YamiboDialogTextButton(onClick = { open = false }) { Text(localizedUiText("关闭")) } }
     )
 }
 
 @Composable
-private fun NovelPaperChoice(option: NovelPaper, current: NovelPaper, modifier: Modifier, onClick: () -> Unit) {
+internal fun NovelPaperChoice(option: NovelPaper, current: NovelPaper, modifier: Modifier, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val followsTheme = option == NovelPaper.THEME
     val selected = option == current
@@ -71,7 +73,7 @@ private fun NovelPaperChoice(option: NovelPaper, current: NovelPaper, modifier: 
         shape = RoundedCornerShape(9.dp),
         color = if (followsTheme) scheme.background else option.paper,
         border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) {
-            if (followsTheme) scheme.primary else option.ink
+            scheme.primary
         } else {
             if (followsTheme) scheme.outlineVariant else option.ink.copy(alpha = 0.20f)
         })
@@ -81,8 +83,13 @@ private fun NovelPaperChoice(option: NovelPaper, current: NovelPaper, modifier: 
                 .novelPaperTexture(option).heightIn(min = 48.dp).padding(horizontal = 3.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(localizedUiText(option.label), color = if (followsTheme) scheme.onBackground else option.ink,
-                style = MaterialTheme.typography.labelMedium)
+            Text(
+                localizedUiText(option.label),
+                modifier = Modifier.fillMaxWidth().offset(y = (-1).dp),
+                textAlign = TextAlign.Center,
+                color = if (followsTheme) scheme.onBackground else option.ink,
+                style = MaterialTheme.typography.labelMedium
+            )
         }
     }
 }
@@ -167,7 +174,7 @@ internal fun NovelFontSettingRow(font: NovelBodyFont, onChange: (NovelBodyFont) 
             }
         },
         confirmButton = {
-            TextButton(onClick = { close() }) {
+            YamiboDialogTextButton(onClick = { close() }) {
                 Text(localizedUiText(if (downloading == null) "关闭" else "取消下载"))
             }
         }

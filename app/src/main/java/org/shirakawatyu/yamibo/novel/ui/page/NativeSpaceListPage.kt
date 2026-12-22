@@ -1,5 +1,6 @@
 package org.shirakawatyu.yamibo.novel.ui.page
 
+import org.shirakawatyu.yamibo.novel.ui.component.yamiboCapsuleLabelAlignment
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -119,6 +120,8 @@ import org.shirakawatyu.yamibo.novel.bean.space.SpaceListItem
 import org.shirakawatyu.yamibo.novel.bean.space.ForumInlineImage
 import org.shirakawatyu.yamibo.novel.bean.space.BlogBatchOperation
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog as AlertDialog
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboDialogTextButton
+import org.shirakawatyu.yamibo.novel.ui.component.yamiboMenuContentInsets
 import org.shirakawatyu.yamibo.novel.bean.space.SpacePageKind
 import org.shirakawatyu.yamibo.novel.bean.space.SpaceTabSpec
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboDialogSurface
@@ -855,7 +858,7 @@ fun NativeSpaceListPage(
             title = { Text(target.title) },
             text = { Text("确定删除${target.label}吗？") },
             confirmButton = {
-                TextButton(
+                YamiboDialogTextButton(
                     enabled = !viewModel.actionBusy,
                     onClick = {
                         viewModel.submitDoingAction(currentRequest, target.actionUrl) { result, success ->
@@ -904,7 +907,7 @@ fun NativeSpaceListPage(
                 )
             },
             confirmButton = {
-                TextButton(
+                YamiboDialogTextButton(
                     enabled = !viewModel.actionBusy,
                     onClick = {
                         viewModel.submitBlogBatchAction(
@@ -1700,7 +1703,7 @@ private fun BlogManageActionButton(
     ) {
         Icon(icon, contentDescription = label, modifier = Modifier.size(18.dp), tint = color)
         Spacer(Modifier.width(3.dp))
-        Text(text = label, color = color, fontSize = 12.sp, maxLines = 1)
+        Text(text = label, modifier = Modifier.yamiboCapsuleLabelAlignment(), color = color, fontSize = 12.sp, maxLines = 1)
     }
 }
 
@@ -1725,7 +1728,7 @@ private fun BlogActionMenu(
                 .padding(horizontal = 24.dp)
         ) {
             Column(
-                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
+                modifier = Modifier.yamiboMenuContentInsets(),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 if (target.title.isNotBlank()) {

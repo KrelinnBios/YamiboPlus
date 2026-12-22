@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -45,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
@@ -126,7 +129,8 @@ fun YamiboTextEditorDialog(
                 .imePadding()
         ) {
             Column(
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp),
+                // The header's 48dp icon hit box already adds visual top space.
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 17.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -138,7 +142,7 @@ fun YamiboTextEditorDialog(
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    IconButton(onClick = onDismiss, enabled = !busy) {
+                    IconButton(onClick = onDismiss, enabled = !busy, modifier = Modifier.offset(x = 16.dp)) {
                         Icon(Icons.Default.Close, contentDescription = "关闭")
                     }
                 }
@@ -233,7 +237,8 @@ fun YamiboTextEditorDialog(
                 ) {
                     if (showForumSmilies) {
                         IconButton(enabled = !busy, onClick = { showSmilies = !showSmilies },
-                            modifier = if (onPickImages != null) Modifier.size(42.dp) else Modifier) {
+                            modifier = if (onPickImages != null) Modifier.offset(x = (-12).dp).size(42.dp)
+                            else Modifier.offset(x = (-15).dp)) {
                             Icon(
                                 Icons.Outlined.SentimentSatisfied,
                                 contentDescription = if (showSmilies) "收起表情" else "论坛表情",
@@ -242,7 +247,7 @@ fun YamiboTextEditorDialog(
                         }
                     }
                     if (onPickImages != null) {
-                        IconButton(enabled = !busy, onClick = onPickImages, modifier = Modifier.size(42.dp)) {
+                        IconButton(enabled = !busy, onClick = onPickImages, modifier = Modifier.offset(x = (-12).dp).size(42.dp)) {
                             Icon(Icons.Default.Image, contentDescription = "添加图片",
                                 tint = MaterialTheme.colorScheme.primary)
                         }
@@ -293,14 +298,14 @@ fun YamiboTextEditorDialog(
 }
 
 @Composable
-private fun ForumSmileyGrid(
+internal fun ForumSmileyGrid(
     enabled: Boolean,
     onSelect: (String) -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth().testTag("forum-smiley-grid")
     ) {
         Column(
             modifier = Modifier.padding(10.dp),
@@ -309,25 +314,27 @@ private fun ForumSmileyGrid(
             (1..30).chunked(10).forEach { row ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     row.forEach { id ->
-                        AsyncImage(
-                            model = ImageRequest.Builder(LocalContext.current)
-                                .data(
-                                    "https://bbs.yamibo.com/static/image/smiley/comcom/" +
-                                        id + ".gif"
-                                )
-                                .crossfade(false)
-                                .build(),
-                            contentDescription = "论坛表情 " + id,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clickable(enabled = enabled) {
-                                    onSelect("[em:" + id + ":]")
-                                }
-                        )
+                        Box(
+                            modifier = Modifier.weight(1f).aspectRatio(1f)
+                                .clickable(enabled = enabled) { onSelect("[em:" + id + ":]") },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(LocalContext.current)
+                                    .data(
+                                        "https://bbs.yamibo.com/static/image/smiley/comcom/" +
+                                            id + ".gif"
+                                    )
+                                    .crossfade(false)
+                                    .build(),
+                                contentDescription = "论坛表情 " + id,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
                     }
                 }
             }

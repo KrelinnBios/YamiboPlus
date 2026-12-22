@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -126,8 +125,7 @@ import org.shirakawatyu.yamibo.novel.bean.MangaSettings
 import org.shirakawatyu.yamibo.novel.global.GlobalData
 import org.shirakawatyu.yamibo.novel.ui.component.ReaderProgressSlider
 import org.shirakawatyu.yamibo.novel.ui.component.ReaderBottomPanel
-import org.shirakawatyu.yamibo.novel.ui.component.ReaderCatalogButton
-import org.shirakawatyu.yamibo.novel.ui.component.ReaderSettingsButton
+import org.shirakawatyu.yamibo.novel.ui.component.ReaderActionRow
 import org.shirakawatyu.yamibo.novel.ui.vm.BottomNavBarVM
 import org.shirakawatyu.yamibo.novel.ui.vm.FavoriteVM
 import org.shirakawatyu.yamibo.novel.ui.vm.MangaDirectoryVM
@@ -1473,32 +1471,13 @@ fun NativeMangaPage(
                             Spacer(modifier = Modifier.height(8.dp))
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            ReaderCatalogButton(onClick = { showChapterList = true })
-                            Spacer(modifier = Modifier.width(50.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(MaterialTheme.colorScheme.secondaryContainer)
-                                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                val displayLocal = (currentItem?.localIndex ?: 0) + 1
-                                val displayTotal = currentItem?.chapterTotalPages ?: 1
-                                Text(
-                                    text = "$displayLocal / $displayTotal",
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(50.dp))
-                            ReaderSettingsButton(onClick = { showSettingsPanel = true })
-                        }
+                        val displayLocal = (currentItem?.localIndex ?: 0) + 1
+                        val displayTotal = currentItem?.chapterTotalPages ?: 1
+                        ReaderActionRow(
+                            pageLabel = "$displayLocal / $displayTotal",
+                            onCatalog = { showChapterList = true },
+                            onSettings = { showSettingsPanel = true }
+                        )
                     }
                 }
             }

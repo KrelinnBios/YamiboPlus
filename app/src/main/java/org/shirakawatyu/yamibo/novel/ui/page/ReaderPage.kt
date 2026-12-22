@@ -21,8 +21,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import org.shirakawatyu.yamibo.novel.ui.component.ReaderBottomPanel
-import org.shirakawatyu.yamibo.novel.ui.component.ReaderCatalogButton
-import org.shirakawatyu.yamibo.novel.ui.component.ReaderSettingsButton
+import org.shirakawatyu.yamibo.novel.ui.component.ReaderActionRow
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -65,6 +64,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog as AlertDialog
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboDialogTextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerState
@@ -559,7 +559,7 @@ fun ReaderPage(
                 title = { Text("确认加载图片") },
                 text = { Text("开启后将加载帖子中的图片，这会显著增加加载时间") },
                 confirmButton = {
-                    TextButton(onClick = {
+                    YamiboDialogTextButton(onClick = {
                         readerVM.toggleLoadImages(true); showImageWarning = false
                     }) { Text("确认开启") }
                 },
@@ -1471,40 +1471,11 @@ private fun MainSettingsMenu(
 
         Spacer(Modifier.height(8.dp))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                ReaderCatalogButton(onClick = onShowChapters)
-            }
-            Box(
-                modifier = Modifier
-                    .weight(1.5f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.secondaryContainer)
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = displayText,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                ReaderSettingsButton(onClick = onShowSpacingMenu)
-            }
-        }
+        ReaderActionRow(
+            pageLabel = displayText,
+            onCatalog = onShowChapters,
+            onSettings = onShowSpacingMenu
+        )
     }
 }
 

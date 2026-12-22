@@ -32,6 +32,8 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -54,6 +56,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog as AlertDialog
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboDialogTextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -94,6 +97,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import org.shirakawatyu.yamibo.novel.ui.component.yamiboDialogContainerColor
 import org.shirakawatyu.yamibo.novel.ui.component.yamiboDialogBorder
+import org.shirakawatyu.yamibo.novel.ui.component.yamiboDialogContentInsets
 import androidx.compose.ui.zIndex
 import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
@@ -259,7 +263,7 @@ private sealed interface MineDialogState {
     object Blocklist : MineDialogState
 }
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, ExperimentalCoilApi::class)
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, ExperimentalCoilApi::class, ExperimentalLayoutApi::class)
 @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
 @Composable
 fun MinePage(
@@ -1580,12 +1584,7 @@ fun MinePage(
                             border = yamiboDialogBorder()
                         ) {
                             Column(
-                                modifier = Modifier.padding(
-                                    start = 24.dp,
-                                    top = 24.dp,
-                                    end = 24.dp,
-                                    bottom = 6.dp
-                                )
+                                modifier = Modifier.yamiboDialogContentInsets()
                             ) {
                                 Text(
                                     strings.settings,
@@ -1594,7 +1593,7 @@ fun MinePage(
                                 )
                                 Spacer(Modifier.height(18.dp))
                                 Column(
-                                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                                    modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Row(
@@ -1750,10 +1749,10 @@ fun MinePage(
                                     Text(strings.clearCache + "（${formatFileSize(cacheSizeBytes)}）")
                                 }
                                 Spacer(Modifier.height(12.dp))
-                                Row(
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    itemVerticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     TextButton(
                                         onClick = { showBackupDialog = true },
@@ -1805,10 +1804,8 @@ fun MinePage(
                                     ) {
                                         Text(strings.checkUpdate)
                                     }
-                                    TextButton(
+                                    YamiboDialogTextButton(
                                         onClick = { mineDialog = MineDialogState.None },
-                                        modifier = Modifier.defaultMinSize(minWidth = 1.dp),
-                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                                     ) {
                                         Text(strings.close)
                                     }
@@ -1831,7 +1828,7 @@ fun MinePage(
                                 )
                             },
                             confirmButton = {
-                                TextButton(onClick = {
+                                YamiboDialogTextButton(onClick = {
                                     showClearCacheDialog = false
                                     isClearingCache = true
                                     scope.launch {
@@ -1869,7 +1866,7 @@ fun MinePage(
                             title = { Text(strings.backup, fontSize = 18.sp) },
                             text = { Text(strings.backupDialogText, fontSize = 14.sp) },
                             confirmButton = {
-                                TextButton(
+                                YamiboDialogTextButton(
                                     enabled = !isBackupWorking,
                                     onClick = {
                                         exportBackupLauncher.launch(BackupUtil.suggestedFileName())
@@ -1906,7 +1903,7 @@ fun MinePage(
                             title = { Text(strings.importConfirmTitle, fontSize = 18.sp) },
                             text = { Text(strings.importConfirmText, fontSize = 15.sp) },
                             confirmButton = {
-                                TextButton(
+                                YamiboDialogTextButton(
                                     enabled = !isBackupWorking,
                                     onClick = {
                                         isBackupWorking = true
@@ -1954,7 +1951,7 @@ fun MinePage(
                             title = { Text(strings.importDoneTitle, fontSize = 18.sp) },
                             text = { Text(strings.importDoneText, fontSize = 15.sp) },
                             confirmButton = {
-                                TextButton(onClick = { BackupUtil.restartApp(context) }) {
+                                YamiboDialogTextButton(onClick = { BackupUtil.restartApp(context) }) {
                                     Text(strings.restartNow, fontSize = 15.sp)
                                 }
                             }

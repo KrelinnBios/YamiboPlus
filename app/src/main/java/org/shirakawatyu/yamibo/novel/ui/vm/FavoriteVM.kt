@@ -1033,15 +1033,16 @@ class FavoriteVM(private val applicationContext: Context) : ViewModel() {
         }
     }
 
-    fun moveToTop(url: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            FavoriteUtil.moveUrlToTopSuspend(url)
-        }
-    }
-
-    fun unpinToOriginal(url: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            FavoriteUtil.restoreUrlToOriginalSuspend(url)
+    fun setFavoritePinned(url: String, pin: Boolean, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val success = try {
+                withContext(Dispatchers.IO) { FavoriteUtil.setPinnedSuspend(url, pin) }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+            onResult(success)
         }
     }
 

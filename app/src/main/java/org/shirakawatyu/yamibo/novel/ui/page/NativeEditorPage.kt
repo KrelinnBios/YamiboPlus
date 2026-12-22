@@ -1,5 +1,7 @@
 package org.shirakawatyu.yamibo.novel.ui.page
 
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboDialogTextButton
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboLabeledFormField
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboInputContainerColor
 import android.net.Uri
@@ -85,12 +87,12 @@ internal fun NativeEditorPage(url: String, nav: NavController, vm: NativeEditorV
         }
     }
     pendingBlogImage?.let { localImage ->
-        AlertDialog(
+        YamiboAlertDialog(
             onDismissRequest = { pendingBlogImage = null },
             title = { Text(localizedUiText("上传到论坛相册？")) },
             text = { Text(localizedUiText("图片会立即上传到百合会的默认相册。即使不发表日志，图片也可能在相册中可见。")) },
             confirmButton = {
-                TextButton(onClick = {
+                YamiboDialogTextButton(onClick = {
                     pendingBlogImage = null
                     vm.attachImage(context, localImage)
                 }, enabled = vm.canAttachImages && !sending) {

@@ -1,5 +1,6 @@
 package org.shirakawatyu.yamibo.novel.ui.page
 
+import org.shirakawatyu.yamibo.novel.ui.component.yamiboCapsuleLabelAlignment
 import org.shirakawatyu.yamibo.novel.util.localizedUiText
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboSearchField
 import androidx.compose.ui.platform.LocalFocusManager
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.filled.Delete
 import org.shirakawatyu.yamibo.novel.ui.component.AccountListCard
 import org.shirakawatyu.yamibo.novel.ui.component.AccountListCardSpacing
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog as AlertDialog
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboDialogTextButton
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -432,7 +434,7 @@ private fun HistoryHeatmapPickerDialog(
         },
         confirmButton = {
             // 允许在未选任何日期时确定：取消全部选择后点确定即清除日期筛选。
-            TextButton(
+            YamiboDialogTextButton(
                 onClick = {
                     onConfirm(draftStart, if (draftStart != null) draftEnd ?: draftStart else null)
                     onDismiss()
@@ -564,7 +566,7 @@ fun HistoryPage(navController: NavController) {
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                YamiboDialogTextButton(onClick = {
                     scope.launch { HistoryUtil.clearHistory() }
                     showClearDialog = false
                     isManageMode = false
@@ -976,6 +978,6 @@ private fun HistoryManageAction(
     ) {
         Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(4.dp))
-        Text(localizedUiText(label), color = contentColor, fontSize = 13.sp, maxLines = 1, softWrap = false)
+        Text(localizedUiText(label), modifier = Modifier.yamiboCapsuleLabelAlignment(), color = contentColor, fontSize = 13.sp, maxLines = 1, softWrap = false)
     }
 }

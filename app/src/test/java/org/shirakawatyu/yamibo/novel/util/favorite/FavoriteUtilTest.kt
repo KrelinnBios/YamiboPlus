@@ -95,4 +95,21 @@ class FavoriteUtilTest {
             FavoriteUtil.decodeTitle("【姜姐姐 &amp;amp; Miss PM】月夜花園 01")
         )
     }
+    @Test
+    fun pinAndUnpinRestoreOriginalOrderAndAreIdempotent() {
+        val a = Favorite(title = "A", url = "a")
+        val b = Favorite(title = "B", url = "b")
+        val c = Favorite(title = "C", url = "c")
+        val initial = linkedMapOf(a.url to a, b.url to b, c.url to c)
+        val pinned = checkNotNull(FavoriteUtil.orderAfterPin(initial, b.url, true))
+        assertEquals(listOf("b", "a", "c"), pinned.keys.toList())
+        assertEquals("a", pinned["b"]?.pinAnchorUrl)
+        assertEquals(initial, FavoriteUtil.orderAfterPin(pinned, b.url, false))
+        assertEquals(pinned, FavoriteUtil.orderAfterPin(pinned, b.url, true))
+        assertEquals(initial, FavoriteUtil.orderAfterPin(initial, b.url, false))
+        assertEquals(null, FavoriteUtil.orderAfterPin(initial, "missing", true))
+        assertEquals(null, FavoriteUtil.orderAfterPin(initial, "missing", false))
+        assertEquals(null, initial["b"]?.pinAnchorUrl)
+    }
+
 }

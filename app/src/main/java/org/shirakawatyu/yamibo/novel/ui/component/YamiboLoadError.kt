@@ -131,7 +131,7 @@ private fun ErrorLogDialog(onDismiss: () -> Unit) {
                     Text(LanguageModeUtil.displayText("复制"))
                 }
                 Spacer(Modifier.width(4.dp))
-                TextButton(onClick = onDismiss) {
+                YamiboDialogTextButton(onClick = onDismiss) {
                     Text(LanguageModeUtil.displayText("关闭"))
                 }
             }
@@ -167,7 +167,7 @@ private fun ErrorLogDialogVisible(onDismiss: () -> Unit) {
                     Text(LanguageModeUtil.displayText(chineseText(22797, 21046)))
                 }
                 Spacer(Modifier.width(4.dp))
-                TextButton(onClick = onDismiss) {
+                YamiboDialogTextButton(onClick = onDismiss) {
                     Text(LanguageModeUtil.displayText(chineseText(20851, 38381)))
                 }
             }

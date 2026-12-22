@@ -163,7 +163,7 @@ fun SupportProjectDialog(onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(onClick = { openExternalSupportUrl(context, GITHUB_REPO_URL) }) {
+            YamiboDialogTextButton(onClick = { openExternalSupportUrl(context, GITHUB_REPO_URL) }) {
                 Text(LanguageModeUtil.displayText("去 GitHub 点 Star"))
             }
         },

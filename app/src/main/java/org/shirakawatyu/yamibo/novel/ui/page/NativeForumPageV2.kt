@@ -84,6 +84,8 @@ import androidx.compose.material3.ButtonDefaults
 import org.shirakawatyu.yamibo.novel.ui.component.AccountListCard
 import org.shirakawatyu.yamibo.novel.ui.component.AccountListCardSpacing
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog as AlertDialog
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboDialogTextButton
+import org.shirakawatyu.yamibo.novel.ui.component.yamiboDialogContentInsets
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboChoiceRow
 import androidx.compose.material3.CircularProgressIndicator
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboDropdownMenu
@@ -1181,7 +1183,7 @@ private fun ForumPaginationV2(
                 )
             },
             confirmButton = {
-                TextButton(
+                YamiboDialogTextButton(
                     enabled = validPage != null,
                     onClick = {
                         validPage?.let(onGoToPage)
@@ -1745,7 +1747,7 @@ fun NativeThreadPageV2(
             title = { Text(localizedUiText("回帖置顶")) },
             text = { Text(localizedUiText("只影响这条回复，不会置顶整个主题。")) },
             confirmButton = {
-                TextButton(onClick = { submit(!form.isPinned) }, enabled = !replyPinBusy) {
+                YamiboDialogTextButton(onClick = { submit(!form.isPinned) }, enabled = !replyPinBusy) {
                     Text(localizedUiText(if (form.isPinned) "取消置顶" else "置顶"))
                 }
             },
@@ -2011,18 +2013,13 @@ private fun ForumPostCardV2(
                     Spacer(Modifier.height(6.dp))
                     ForumPollV2(poll) { optionIds -> onVotePoll(poll, optionIds) }
                 }
- post.ratingSummary?.let { summary ->
-                    Spacer(Modifier.height(6.dp))
+                post.ratingSummary?.let { summary ->
                     ForumPostRatingV2(summary) { onOpenRatings(post) }
                 }
                 if (post.comments.isNotEmpty()) {
-                    Spacer(Modifier.height(6.dp))
                     ForumCommentsV2(post.comments) { uid ->
                         onOpenLink(ForumActionUrls.userSpace(uid, "profile"))
                     }
-                }
-                if (post.ratingSummary != null || post.comments.isNotEmpty()) {
-                    Spacer(Modifier.height(6.dp))
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 ForumPostFooter(post.editedAt) {
@@ -2262,7 +2259,7 @@ private fun ForumPollV2(
 }
 
 @Composable
-private fun ForumPostRatingV2(
+internal fun ForumPostRatingV2(
     summary: ForumPostRatingSummary,
     onOpenRatings: (ForumPostRatingSummary) -> Unit
 ) {
@@ -2350,9 +2347,8 @@ private fun ForumPostRatingV2(
                         text = localizedUiText("查看全部评分"),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 28.dp)
-                            .clickable { onOpenRatings(summary) }
-                            .padding(top = 4.dp),
+                            // The entire rating card is already clickable.
+                            .padding(top = 2.dp),
                         textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.primary,
                         style = MaterialTheme.typography.labelMedium,
@@ -2691,7 +2687,7 @@ internal fun NativeBlockMenuV2(target: NativeForumBlockTarget, onDismiss: () -> 
         YamiboDialogSurface(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
         ) {
-            Column(Modifier.padding(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 6.dp)) {
+            Column(Modifier.yamiboDialogContentInsets(20.dp)) {
                 Text(
                     "加入屏蔽名单",
                     style = MaterialTheme.typography.headlineSmall,
@@ -2754,7 +2750,7 @@ internal fun NativeBlockMenuV2(target: NativeForumBlockTarget, onDismiss: () -> 
                     }
                 )
                 Spacer(Modifier.height(4.dp))
-                TextButton(
+                YamiboDialogTextButton(
                     onClick = onDismiss,
                     modifier = Modifier.align(Alignment.End)
                 ) {
@@ -3218,7 +3214,7 @@ private fun ForumRatingsDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 6.dp)
+                    .yamiboDialogContentInsets()
             ) {
                 Text(
                     text = localizedUiText("查看全部评分"),
@@ -3364,7 +3360,7 @@ private fun ForumRatingsDialog(
                         }
                     }
                 }
-                TextButton(
+                YamiboDialogTextButton(
                     onClick = onDismiss,
                     modifier = Modifier
                         .align(Alignment.End)

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import org.shirakawatyu.yamibo.novel.ui.component.AccountListCard
 import org.shirakawatyu.yamibo.novel.ui.component.AccountListCardSpacing
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog as AlertDialog
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboDialogTextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -362,7 +364,7 @@ fun NativeBlogDetailPage(
                 )
             },
             confirmButton = {
-                TextButton(
+                YamiboDialogTextButton(
                     enabled = !commentBusy,
                     onClick = {
                         deleteTarget = null
@@ -472,7 +474,7 @@ internal fun BlogDetailInlineTitle(
 }
 
 @Composable
-private fun BlogDetailHeader(
+internal fun BlogDetailHeader(
     detail: org.shirakawatyu.yamibo.novel.bean.space.BlogDetail,
     onOpenAuthor: () -> Unit
 ) {
@@ -490,28 +492,26 @@ private fun BlogDetailHeader(
             SpaceAvatar(detail.authorAvatarUrl, 42)
             Spacer(Modifier.width(10.dp))
             Column(
-                modifier = Modifier.height(42.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 42.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(detail.authorName, color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+                Text(
+                    detail.authorName,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Text(detail.time, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             }
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
             Column(
-                modifier = Modifier.height(42.dp),
-                horizontalAlignment = Alignment.End,
+                modifier = Modifier.heightIn(min = 42.dp),
+                horizontalAlignment = Alignment.Start,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    "${localizedUiText("浏览")} ${detail.viewCount.ifBlank { "0" }}",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp
-                )
-                Text(
-                    "${localizedUiText("评论")} ${detail.comments.size}",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp
-                )
+                ForumThreadMetric(detail.viewCount.ifBlank { "0" }, ForumMetric.Views)
+                ForumThreadMetric(detail.comments.size.toString(), ForumMetric.Comments)
             }
         }
     }

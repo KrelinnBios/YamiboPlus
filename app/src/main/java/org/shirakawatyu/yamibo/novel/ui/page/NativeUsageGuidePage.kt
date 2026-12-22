@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboDialogTextButton
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboComponentColors
 import org.shirakawatyu.yamibo.novel.util.localizedUiText
 
@@ -59,7 +60,7 @@ internal fun NativeWelcomeGuideDialog(onDismiss: () -> Unit, onOpenGuide: () -> 
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(localizedUiText("稍后")) } },
-        confirmButton = { TextButton(onClick = onOpenGuide) { Text(localizedUiText("查看完整说明")) } }
+        confirmButton = { YamiboDialogTextButton(onClick = onOpenGuide) { Text(localizedUiText("查看完整说明")) } }
     )
 }
 

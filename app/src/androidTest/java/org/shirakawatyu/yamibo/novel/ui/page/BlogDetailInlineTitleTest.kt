@@ -9,6 +9,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import org.shirakawatyu.yamibo.novel.bean.space.BlogDetail
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
@@ -85,4 +87,43 @@ class BlogDetailInlineTitleTest {
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         return layouts.single()
     }
+    @Test
+    fun headerShowsThemeMetricIconsAndCountsWithoutOverlap() {
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f)) {
+                MaterialTheme {
+                    Box(Modifier.width(280.dp)) {
+                        BlogDetailHeader(
+                            detail = BlogDetail(
+                                blogId = "1",
+                                ownerUid = "",
+                                category = "",
+                                title = "Example",
+                                authorName = "LongAuthorNameForNarrowScreen",
+                                authorAvatarUrl = null,
+                                time = "2026-12-22 16:36",
+                                viewCount = "123456",
+                                commentCount = "0",
+                                blocks = emptyList(),
+                                comments = emptyList()
+                            ),
+                            onOpenAuthor = {}
+                        )
+                    }
+                }
+            }
+        }
+        val views = compose.onNodeWithContentDescription("浏览次数", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val comments = compose.onNodeWithContentDescription("评论数", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val viewCount = compose.onNodeWithText("123456", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val commentCount = compose.onNodeWithText("0", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val author = compose.onNodeWithText("LongAuthorNameForNarrowScreen", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue(views.bottom <= comments.top)
+        assertTrue(views.right <= viewCount.left)
+        assertTrue(comments.right <= commentCount.left)
+        assertTrue(author.right <= views.left)
+        assertEquals(views.left, comments.left, 1f)
+        assertEquals(viewCount.left, commentCount.left, 1f)
+    }
+
 }

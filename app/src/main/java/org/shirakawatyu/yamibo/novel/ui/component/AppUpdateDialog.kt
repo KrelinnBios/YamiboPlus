@@ -3,7 +3,8 @@ package org.shirakawatyu.yamibo.novel.ui.component
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -39,6 +40,7 @@ private enum class UpdateDownloadState {
     FAILED
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppUpdateDialog(
     info: AppUpdateInfo,
@@ -130,10 +132,11 @@ fun AppUpdateDialog(
             }
         },
         confirmButton = {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(
                     enabled = state != UpdateDownloadState.DOWNLOADING,
@@ -143,16 +146,15 @@ fun AppUpdateDialog(
                         onDismiss()
                     }
                 ) {
-                    Text("手动下载", maxLines = 1, softWrap = false)
+                    Text("手动下载")
                 }
                 TextButton(
                     enabled = state != UpdateDownloadState.DOWNLOADING,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     onClick = onDismiss
                 ) {
-                    Text("稍后", maxLines = 1, softWrap = false)
+                    Text("稍后")
                 }
-                Spacer(Modifier.weight(1f))
                 Button(
                     modifier = Modifier.widthIn(min = 150.dp),
                     enabled = state != UpdateDownloadState.DOWNLOADING,
@@ -183,9 +185,7 @@ fun AppUpdateDialog(
                             UpdateDownloadState.INSTALLER_OPENED -> "重新打开安装器"
                             UpdateDownloadState.FAILED -> "重试自动更新"
                             UpdateDownloadState.READY -> "下载并安装"
-                        },
-                        maxLines = 1,
-                        softWrap = false
+                        }
                     )
                 }
             }

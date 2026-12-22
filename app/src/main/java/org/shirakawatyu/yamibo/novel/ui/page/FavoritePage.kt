@@ -1,5 +1,6 @@
 package org.shirakawatyu.yamibo.novel.ui.page
 
+import org.shirakawatyu.yamibo.novel.ui.component.yamiboCapsuleLabelAlignment
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboLabeledFormField
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -46,6 +47,8 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog as AlertDialog
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboDialogTextButton
+import org.shirakawatyu.yamibo.novel.ui.component.yamiboMenuContentInsets
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -665,6 +668,7 @@ fun FavoritePage(
             Spacer(Modifier.width(4.dp))
             Text(
                 text = label,
+                modifier = Modifier.yamiboCapsuleLabelAlignment(),
                 color = tint,
                 fontSize = 13.sp,
                 maxLines = 1,
@@ -1130,7 +1134,7 @@ fun FavoritePage(
                         .padding(horizontal = 24.dp)
                 ) {
                     Column(
-                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
+                        modifier = Modifier.yamiboMenuContentInsets(),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
@@ -1154,18 +1158,20 @@ fun FavoritePage(
                         )
                         // 同一个图钉按钮根据状态切换「置顶」和「取消置顶」。
                         val isPinned = target.pinAnchorUrl != null
+                        val pinSuccessMessage = localizedUiText(if (isPinned) "已取消置顶" else "已置顶")
+                        val pinFailureMessage = localizedUiText(if (isPinned) "取消置顶失败" else "置顶失败")
                         TextButton(
                             onClick = {
-                                if (isPinned) {
-                                    keepTopAfterUnpin = true
-                                    favoriteVM.unpinToOriginal(target.url)
-                                    itemActionTarget = null
-                                } else {
-                                    favoriteVM.moveToTop(target.url)
-                                    itemActionTarget = null
-                                    coroutineScope.launch {
-                                        delay(120)
-                                        lazyListState.animateScrollToItem(0)
+                                itemActionTarget = null
+                                if (isPinned) keepTopAfterUnpin = true
+                                favoriteVM.setFavoritePinned(target.url, pin = !isPinned) { success ->
+                                    if (!success) keepTopAfterUnpin = false
+                                    YamiboToast.show(message = if (success) pinSuccessMessage else pinFailureMessage)
+                                    if (success && !isPinned) {
+                                        coroutineScope.launch {
+                                            delay(120)
+                                            if (favoriteList.isNotEmpty()) lazyListState.animateScrollToItem(0)
+                                        }
                                     }
                                 }
                             },
@@ -1184,7 +1190,7 @@ fun FavoritePage(
                                         .rotate(35f)
                                 )
                                 Spacer(Modifier.width(12.dp))
-                                Text(if (isPinned) "取消置顶" else "置顶")
+                                Text(localizedUiText(if (isPinned) "取消置顶" else "置顶"))
                             }
                         }
                         if (target.type == 0) {
@@ -1367,7 +1373,7 @@ fun FavoritePage(
                     )
                 },
                 confirmButton = {
-                    TextButton(
+                    YamiboDialogTextButton(
                         onClick = {
                             singleDeleteTarget = null
                             favoriteVM.deleteFavorite(target) { message ->
@@ -1409,7 +1415,7 @@ fun FavoritePage(
                     )
                 },
                 confirmButton = {
-                    TextButton(
+                    YamiboDialogTextButton(
                         onClick = {
                             showDeleteConfirmDialog = false
                             favoriteVM.deleteSelectedFavorites { msg ->
@@ -1543,7 +1549,7 @@ fun FavoritePage(
                     }
                 },
                 confirmButton = {
-                    TextButton(
+                    YamiboDialogTextButton(
                         onClick = {
                             showMangaConfigDialog = false
                             mangaUpdateCheckTarget?.let { target ->

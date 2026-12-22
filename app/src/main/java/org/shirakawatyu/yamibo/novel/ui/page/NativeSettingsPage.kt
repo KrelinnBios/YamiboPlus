@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog as AlertDialog
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboDialogTextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -358,7 +359,7 @@ fun NativeSettingsPage(
             title = { Text("恢复原始设置") },
             text = { Text("将恢复主题、界面字号、界面亮度和本页设置。收藏、历史记录、备份和阅读页的独立设置不受影响。") },
             confirmButton = {
-                TextButton(onClick = {
+                YamiboDialogTextButton(onClick = {
                     restoreDefaultSettings()
                     showResetSettingsDialog = false
                     YamiboToast.show(message = "已恢复原始设置")
@@ -381,7 +382,7 @@ fun NativeSettingsPage(
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                YamiboDialogTextButton(onClick = {
                     showClearCacheDialog = false
                     scope.launch {
                         withContext(Dispatchers.IO) {
@@ -422,7 +423,7 @@ fun NativeSettingsPage(
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                YamiboDialogTextButton(onClick = {
                     val normalized = customDnsDraft.trim()
                     GlobalData.customDnsUrl.value = normalized
                     SettingsUtil.saveCustomDnsUrl(normalized)

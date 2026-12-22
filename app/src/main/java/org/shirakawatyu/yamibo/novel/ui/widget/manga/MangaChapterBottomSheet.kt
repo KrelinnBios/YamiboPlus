@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Refresh
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog as AlertDialog
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboDialogTextButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -163,7 +164,7 @@ fun MangaChapterPanel(
                 }
             },
             confirmButton = {
-                TextButton(
+                YamiboDialogTextButton(
                     onClick = {
                         if (editTitleText.isNotBlank()) {
                             onTitleEdit(

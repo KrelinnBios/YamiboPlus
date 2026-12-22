@@ -6,9 +6,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.ButtonColors
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
@@ -24,6 +30,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.window.DialogProperties
+
+/** Text action rows already include their own vertical inset. The 12dp compensation
+ * makes the visible title and bottom action text equally distant from the dialog edge. */
+internal fun Modifier.yamiboDialogContentInsets(inset: Dp = 24.dp): Modifier =
+    padding(start = inset, end = inset, top = inset, bottom = (inset - 12.dp).coerceAtLeast(0.dp))
+
+/** Menu action rows include touch padding; balance the visible title and final row. */
+internal fun Modifier.yamiboMenuContentInsets(): Modifier =
+    padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 6.dp)
 
 val YamiboDialogShape: Shape = RoundedCornerShape(28.dp)
 
@@ -94,7 +109,7 @@ fun YamiboAlertDialog(
 
     Dialog(onDismissRequest = onDismissRequest, properties = properties) {
         YamiboDialogSurface(modifier.widthIn(min = 280.dp, max = 560.dp)) {
-            Column(Modifier.padding(start = 24.dp, top = 24.dp, end = 24.dp, bottom = 6.dp)) {
+            Column(Modifier.yamiboDialogContentInsets()) {
                 CompositionLocalProvider(LocalContentColor provides scheme.primary) {
                     if (icon != null) {
                         Box(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 16.dp)) { icon() }
@@ -120,5 +135,30 @@ fun YamiboAlertDialog(
                 }
             }
         }
+    }
+}
+
+/** Rightmost text action aligns its label with the dialog content edge, not its padded button. */
+@Composable
+fun YamiboDialogTextButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    colors: ButtonColors = ButtonDefaults.textButtonColors(),
+    content: @Composable RowScope.() -> Unit
+) {
+    TextButton(
+        onClick = onClick,
+        modifier = modifier.widthIn(min = 48.dp),
+        enabled = enabled,
+        colors = colors,
+        contentPadding = PaddingValues(start = 12.dp, end = 0.dp, top = 8.dp, bottom = 8.dp)
+    ) {
+        Row(
+            modifier = Modifier.widthIn(min = 36.dp),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+            content = content
+        )
     }
 }
