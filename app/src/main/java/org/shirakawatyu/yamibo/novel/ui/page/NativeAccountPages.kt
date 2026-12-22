@@ -90,9 +90,10 @@ fun NativeUserProfilePage(
     bottomBarPadding: Dp = 0.dp,
     onOpenCreditLog: () -> Unit = {},
     onOpenUserGroup: () -> Unit = {},
-    onOpenPm: (String) -> Unit = {}
+    onOpenPm: (String) -> Unit = {},
+    repositoryOverride: SpaceAccountRepository? = null
 ) {
-    val repository = remember { SpaceAccountRepository() }
+    val repository = remember(repositoryOverride) { repositoryOverride ?: SpaceAccountRepository() }
     val scope = rememberCoroutineScope()
     val pullState = rememberPullToRefreshState()
     var profile by remember(uid) { mutableStateOf<UserSpaceProfile?>(null) }

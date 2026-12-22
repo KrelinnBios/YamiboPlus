@@ -12,7 +12,7 @@ class SpacePaginationParserTest {
         val html = """
             <html><body>
               <div class="xld xlda pml">
-                <dl id="pmlist_134016">
+                <dl id="pmlist_134016" class="bbda cur1 cl newpm">
                   <dd class="m avt">
                     <div class="newpm_avt" title="有未读消息"></div>
                     <a href="space-uid-8.html"><img src="peer.jpg"></a>

@@ -1,6 +1,15 @@
 package org.shirakawatyu.yamibo.novel.ui.component
 
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -34,7 +43,8 @@ internal fun YamiboTabRow(
     scrollable: Boolean = false,
     edgePadding: Dp = 12.dp,
     verbatimLabels: Set<String> = emptySet(),
-    compact: Boolean = false
+    compact: Boolean = false,
+    unreadIndices: Set<Int> = emptySet()
 ) {
     if (labels.isEmpty()) return
     val safeIndex = selectedIndex.coerceIn(0, labels.lastIndex)
@@ -63,14 +73,20 @@ internal fun YamiboTabRow(
                 if (verbatim) rawLabel else LanguageModeUtil.displayText(rawLabel)
             }
             val label: @Composable () -> Unit = {
-                Text(
-                    text = displayLabel,
-                    modifier = if (compact) Modifier.padding(horizontal = 2.dp) else Modifier,
-                    fontSize = 14.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    maxLines = if (compact) 2 else 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = displayLabel,
+                        modifier = if (compact) Modifier.padding(horizontal = 2.dp) else Modifier,
+                        fontSize = 14.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = if (compact) 2 else 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (index in unreadIndices) {
+                        Spacer(Modifier.width(6.dp))
+                        UnreadMessageDot()
+                    }
+                }
             }
             if (compact) {
                 Tab(
@@ -110,4 +126,14 @@ internal fun YamiboTabRow(
             tabs = tabsSlot
         )
     }
+}
+
+@Composable
+internal fun UnreadMessageDot() {
+    val label = LanguageModeUtil.displayText("未读")
+    Surface(
+        modifier = Modifier.size(8.dp).semantics { contentDescription = label },
+        shape = CircleShape,
+        color = org.shirakawatyu.yamibo.novel.ui.theme.UnreadBadgeColor
+    ) {}
 }

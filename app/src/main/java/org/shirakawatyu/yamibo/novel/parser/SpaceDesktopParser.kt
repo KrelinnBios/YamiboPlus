@@ -3,6 +3,7 @@ package org.shirakawatyu.yamibo.novel.parser
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.shirakawatyu.yamibo.novel.util.network.ForumImageSessionPolicy
 import org.jsoup.Jsoup
+import org.shirakawatyu.yamibo.novel.util.PrivateMessageLinks
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node
@@ -302,9 +303,10 @@ object SpaceDesktopParser {
 
     private fun parseMessageList(document: Document): List<SpaceListItem> =
         document.select(".pml > dl[id^=pmlist_], #pmlist li, .imglist li").mapNotNull { item ->
-            val link = item.selectFirst("a[href*='subop=view'], a[href*='touid=']") ?: return@mapNotNull null
-            val uid = Regex("[?&]touid=(\\d+)").find(link.attr("href"))?.groupValues?.get(1)
-                ?: return@mapNotNull null
+            val conversationUrl = item.select("a[href*='subop=view'], a[href*='touid=']").firstNotNullOfOrNull {
+                PrivateMessageLinks.normalize(it.absUrl("href"))
+            } ?: return@mapNotNull null
+            val uid = conversationUrl.queryParameter("touid") ?: return@mapNotNull null
             val content = item.selectFirst("dd.pm_c, .pm_c")
             val peerLink = content?.selectFirst(
                 "a[href*='space-uid-'], a[href*='mod=space'][href*='uid=']"
@@ -321,11 +323,11 @@ object SpaceDesktopParser {
                 time = time,
                 summary = content?.let(::privateMessageSummary).orEmpty(),
                 avatarUrl = item.selectFirst("img")?.let { avatarUrl(it) },
-                url = link.absUrl("href"),
+                url = conversationUrl.toString(),
                 messageCount = item.selectFirst(".pm_o .xg1")?.text()
                     ?.let { Regex("\\d+").find(it)?.value }
                     .orEmpty(),
-                isUnread = item.selectFirst(".newpm_avt") != null
+                isUnread = item.hasClass("newpm") || item.selectFirst(".mtit .mnum") != null
             )
         }
 
@@ -344,7 +346,7 @@ object SpaceDesktopParser {
 
     private fun parseNoticeList(document: Document): List<SpaceListItem> =
         document.select(".nts dl, .imglist li").mapNotNull { item ->
-            val body = item.selectFirst(".ntc_body, .mtxt") ?: return@mapNotNull null
+            val body = item.selectFirst(".ntc_body, .mbody, .mtxt") ?: return@mapNotNull null
             val actor = body.selectFirst(
                 "a[href*='space-uid-'], a[href*='mod=space'][href*='uid=']"
             )
@@ -366,13 +368,15 @@ object SpaceDesktopParser {
             }
             SpaceListItem.Notice(
                 title = actorName.ifBlank { bodyText.take(24) },
-                time = item.select("dt .xg1, .mtime")
+                time = item.select("dt .xg1, .mtime, .mtit span")
                     .map { it.text().trim() }
                     .firstNotNullOfOrNull { datePattern.find(it)?.value }
                     .orEmpty(),
                 summary = summary,
                 avatarUrl = item.selectFirst("img")?.let { avatarUrl(it) },
-                url = destination.absUrl("href")
+                url = destination.absUrl("href"),
+                isUnread = noticeBodyIsUnread(body),
+                noticeId = item.attr("notice").ifBlank { item.id().removePrefix("notice_").takeIf { it.all(Char::isDigit) }.orEmpty() }
             )
         }
 
@@ -449,7 +453,9 @@ object SpaceDesktopParser {
                 avatarUrl = item.selectFirst("img")?.let { avatarUrl(it) },
                 statusText = item.selectFirst(".xg1, .mtxt, dd")?.text()?.trim().orEmpty(),
                 spaceUrl = link.absUrl("href"),
-                pmUrl = item.selectFirst("a[href*='subop=view']")?.absUrl("href").orEmpty()
+                pmUrl = item.select("a[href*='ac=pm'], a[href*='do=pm']").firstNotNullOfOrNull {
+                    PrivateMessageLinks.normalize(it.absUrl("href"), uid)?.toString()
+                }.orEmpty()
             )
         }
 

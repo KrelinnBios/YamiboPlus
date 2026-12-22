@@ -156,7 +156,9 @@ class DynamicDns(private val bootstrapClient: OkHttpClient) : okhttp3.Dns {
 }
 
 /** 只看论坛接口的网络响应，忽略缓存和重定向。 */
-internal fun Response.forumMessageBadge(uid: String): Boolean? {
+internal fun Response.forumMessageBadge(uid: String): Boolean? = forumMessageUnreadStatus(uid)?.anyUnread
+
+internal fun Response.forumMessageUnreadStatus(uid: String): org.shirakawatyu.yamibo.novel.bean.forum.MessageUnreadStatus? {
     val url = request.url
     if (uid.isBlank() || uid == "0" || request.method != "GET" || code != 200 ||
         networkResponse?.code != 200 || priorResponse != null ||
@@ -173,8 +175,8 @@ internal fun Response.forumMessageBadge(uid: String): Boolean? {
     return try {
         val limit = 4096
         val prefix = peekBody(limit.toLong()).bytes()
-        if (prefix.size < limit) ProfileApiParser.parseMessageBadge(prefix.decodeToString(), uid)
-        else ProfileApiParser.parseForumMessageBadge(prefix, uid)
+        if (prefix.size < limit) ProfileApiParser.parseMessageUnreadStatus(prefix.decodeToString(), uid)
+        else ProfileApiParser.parseForumMessageUnreadStatus(prefix, uid)
     } catch (_: Exception) {
         // 未读字段缺失或超出预读范围不影响原请求。
         null
@@ -377,7 +379,7 @@ class YamiboRetrofit {
                 val generation = GlobalData.sessionGeneration
                 val requestedAt = System.nanoTime()
                 proceedWithDnsRecovery(chain, request).also { response ->
-                    response.forumMessageBadge(uid)?.let { unread ->
+                    response.forumMessageUnreadStatus(uid)?.let { unread ->
                         GlobalData.updateMessageBadge(uid, unread, generation, requestedAt)
                     }
                 }

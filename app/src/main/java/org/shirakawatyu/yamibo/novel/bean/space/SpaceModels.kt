@@ -23,7 +23,9 @@ sealed interface SpaceListItem {
         val time: String,
         val summary: String,
         val avatarUrl: String?,
-        val url: String
+        val url: String,
+        val isUnread: Boolean = false,
+        val noticeId: String = ""
     ) : SpaceListItem
 
     /** 好友条目 */

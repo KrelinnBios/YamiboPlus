@@ -17,6 +17,7 @@ import org.shirakawatyu.yamibo.novel.parser.SpaceMobileParser
 import org.shirakawatyu.yamibo.novel.util.CookieUtil
 import org.shirakawatyu.yamibo.novel.util.CurrentUserUtil
 import org.shirakawatyu.yamibo.novel.util.YamiboSession
+import org.shirakawatyu.yamibo.novel.util.FriendActionLinks
 import org.shirakawatyu.yamibo.novel.util.forum.DiscuzForm
 import org.shirakawatyu.yamibo.novel.util.forum.DiscuzFormClient
 import org.shirakawatyu.yamibo.novel.util.forum.confirmPublication
@@ -70,26 +71,28 @@ class SpaceAccountRepository(
     }
 
     suspend fun addFriend(befriendUrl: String, note: String = "") {
-        val (html, loadedUrl) = DiscuzFormClient.fetchDesktopHtml(befriendUrl)
-        val form = DiscuzFormClient.parseForm(html, loadedUrl, "form[action*='ac=friend']")
-            .with(
-                mapOf(
-                    "note" to note.trim(),
-                    "addsubmit" to "true",
-                    "gid" to "1"
-                )
-            )
-        val (resp, finalUrl) = DiscuzFormClient.submitDesktopForm(form.action, form.fields, loadedUrl)
-        DiscuzFormClient.requireActionSuccess(resp, form.action, finalUrl, isAjax = "inajax=1" in form.action)
+        val uid = FriendActionLinks.peer(befriendUrl, "add")
+            ?: throw IllegalArgumentException("好友链接无效")
+        submitFriendAction(uid, "add", mapOf("note" to note.trim(), "addsubmit" to "true", "gid" to "1"))
     }
 
     suspend fun removeFriend(uid: String) {
-        val url = "$ORIGIN/home.php?mod=spacecp&ac=friend&op=ignore&uid=$uid&confirm=1&mobile=no"
-        val (html, loadedUrl) = DiscuzFormClient.fetchDesktopHtml(url)
-        val form = DiscuzFormClient.parseForm(html, loadedUrl, "form[action*='ac=friend']")
-            .with(mapOf("friendsubmit" to "true"))
-        val (resp, finalUrl) = DiscuzFormClient.submitDesktopForm(form.action, form.fields, loadedUrl)
-        DiscuzFormClient.requireActionSuccess(resp, form.action, finalUrl, isAjax = "inajax=1" in form.action)
+        submitFriendAction(uid, "ignore", mapOf("friendsubmit" to "true"))
+    }
+
+    private suspend fun submitFriendAction(uid: String, operation: String, fields: Map<String, String>) {
+        val url = FriendActionLinks.formUrl(uid, operation)
+        val (html, loadedUrl) = fetchHtml(url, "$ORIGIN/")
+        requireLoggedInIfNeeded(html)
+        val original = DiscuzFormClient.parseForm(html, loadedUrl, "form[action*='ac=friend']")
+        // The forum issues the real action and formhash; never submit another user's form.
+        require(FriendActionLinks.peer(original.action, operation, uid) == uid &&
+            (original["uid"] == null || original["uid"] == uid) && !original["formhash"].isNullOrBlank()) {
+            "好友操作对象不一致或表单已失效，请刷新重试"
+        }
+        val form = original.with(fields)
+        val (response, finalUrl) = submitForm(form.action, form.fields, loadedUrl)
+        DiscuzFormClient.requireActionSuccess(response, form.action, finalUrl, isAjax = "inajax=1" in form.action)
     }
 
     suspend fun getCreditLog(url: String? = null, page: Int = 1): CreditLogPage {

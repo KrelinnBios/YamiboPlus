@@ -1,0 +1,74 @@
+package org.shirakawatyu.yamibo.novel.ui.page
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.shirakawatyu.yamibo.novel.bean.space.DoingComment
+import org.shirakawatyu.yamibo.novel.bean.space.SpaceListItem
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboTabRow
+import org.shirakawatyu.yamibo.novel.ui.theme._300文学Theme
+import java.io.File
+
+class DoingActionsUiTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun recordAndReplyActionsStayCompactAndIndependentlyClickable() {
+        val item = SpaceListItem.Doing(
+            doId = "1", uid = "1", name = "测试用户", avatarUrl = null,
+            time = "2026-12-22 15:30", content = "这是一条记录。",
+            comments = listOf(
+                DoingComment("1", "用户 A", "12-22 15:31", "这是回复。",
+                    replyUrl = "reply-1", deleteUrl = "delete-1", replyToName = "测试用户", repliesToRecord = true),
+                DoingComment("2", "测试用户", "12-22 15:32", "谢谢！",
+                    replyUrl = "reply-2", deleteUrl = "delete-2", replyToName = "用户 A")
+            ),
+            spaceUrl = "", replyUrl = "reply-record", deleteUrl = "delete-record"
+        )
+        val clicked = mutableListOf<String>()
+        compose.setContent {
+            _300文学Theme {
+                Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    AccountTopBar("记录", {})
+                    YamiboTabRow(listOf("我和好友的记录", "我的记录", "随便看看"), 1, {})
+                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                        DoingItemRow(item, { clicked += it.actionUrl }, { clicked += it.actionUrl }, {}, null)
+                    }
+                }
+            }
+        }
+        val replies = compose.onAllNodesWithText("回复").filter(hasClickAction())
+        val deletes = compose.onAllNodesWithText("删除").filter(hasClickAction())
+        replies.assertCountEquals(3)
+        deletes.assertCountEquals(3)
+        compose.waitForIdle()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val bitmap = instrumentation.uiAutomation.takeScreenshot()
+        File(instrumentation.targetContext.filesDir, "doing-compact-actions.png").outputStream().use {
+            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
+        repeat(3) { i ->
+            val first = replies[i].getUnclippedBoundsInRoot()
+            val second = deletes[i].getUnclippedBoundsInRoot()
+            assertTrue(first.right - first.left >= 47.dp)
+            assertTrue(second.right - second.left >= 47.dp)
+            assertTrue(second.left >= first.right)
+            assertTrue(second.left - first.left <= 50.dp)
+            replies[i].performClick()
+            deletes[i].performClick()
+        }
+        compose.runOnIdle {
+            assertEquals(listOf("reply-record","delete-record","reply-1","delete-1","reply-2","delete-2"), clicked)
+        }
+
+    }
+}

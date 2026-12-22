@@ -37,6 +37,7 @@ import org.shirakawatyu.yamibo.novel.network.SpaceApi
 import org.shirakawatyu.yamibo.novel.parser.SpaceDesktopParser
 import org.shirakawatyu.yamibo.novel.parser.SpaceMobileParser
 import org.shirakawatyu.yamibo.novel.util.YamiboSession
+import org.shirakawatyu.yamibo.novel.util.PrivateMessageLinks
 import org.shirakawatyu.yamibo.novel.util.AppErrorLog
 import org.shirakawatyu.yamibo.novel.util.blog.BlogReactionRemoteClient
 import org.shirakawatyu.yamibo.novel.util.blog.BlogReactionSnapshot
@@ -845,15 +846,58 @@ class SpaceRepository(
     )
 
     suspend fun getPrivateMessageConversation(url: String): PrivateMessageConversation {
-        val html = api.getPageByUrl(url, cacheControl = "no-cache, no-store").string()
-        if (SpaceMobileParser.isLoginRequired(html)) {
-            throw IllegalStateException("需要登录后才能查看私信")
+        val target = PrivateMessageLinks.normalize(url)
+            ?: throw IllegalStateException("私信链接无效")
+        val peer = requireNotNull(target.queryParameter("touid"))
+        suspend fun fetch(address: String): String {
+            val html = api.getPageByUrl(address, cacheControl = "no-cache, no-store").string()
+            if (SpaceMobileParser.isLoginRequired(html)) {
+                throw IllegalStateException("需要登录后才能查看私信")
+            }
+            return html
         }
-        return if (html.contains("id=\"pm_ul\"") || html.contains("id='pm_ul'")) {
-            SpaceDesktopParser.parsePrivateMessageConversation(html, url)
-        } else {
-            SpaceMobileParser.parsePrivateMessageConversation(html, url)
+        fun matchesPeerHeader(doc: org.jsoup.nodes.Document): Boolean =
+            doc.select(".tbmu .xw1 a[href]").any { link ->
+                val href = link.absUrl("href").toHttpUrlOrNull() ?: return@any false
+                ForumImageSessionPolicy.isTrustedForumOrigin(href) &&
+                    (href.encodedPath == "/space-uid-$peer.html" ||
+                        (href.encodedPath == "/home.php" && href.queryParameter("mod") == "space" &&
+                            href.queryParameter("uid") == peer))
+            }
+        fun parse(html: String, address: String): PrivateMessageConversation? {
+            val doc = Jsoup.parse(html, address)
+            val desktop = doc.selectFirst("#pm_ul") != null
+            val mobile = doc.selectFirst(".msgbox") != null ||
+                doc.selectFirst("#pmform input[name=touid]") != null
+            if (!desktop && !mobile) return null
+            val formPeer = doc.selectFirst("#pmform input[name=topmuid], #pmform input[name=touid]")
+                ?.attr("value")?.trim()
+            if (!formPeer.isNullOrBlank() && formPeer != peer) {
+                throw IllegalStateException("私信对象不一致，请返回重试")
+            }
+            if (formPeer != peer && !matchesPeerHeader(doc)) return null
+            val data = if (desktop) SpaceDesktopParser.parsePrivateMessageConversation(html, address)
+                else SpaceMobileParser.parsePrivateMessageConversation(html, address)
+            if (data.touid != peer) return null
+            if (data.messages.isEmpty() && (formPeer != peer || data.formHash.isBlank())) return null
+            return data.copy(
+                formHash = data.formHash.takeIf { formPeer == peer }.orEmpty(),
+                previousUrl = data.previousUrl?.let { PrivateMessageLinks.normalize(it, peer)?.toString() },
+                nextUrl = data.nextUrl?.let { PrivateMessageLinks.normalize(it, peer)?.toString() }
+            )
         }
+        val address = target.toString()
+        val html = fetch(address)
+        parse(html, address)?.let { return it }
+        // The desktop template may omit its reply form when the conversation is new.
+        // Only fall back if the server returned the requested peer's own conversation header.
+        val doc = Jsoup.parse(html, address)
+        val peerHeader = matchesPeerHeader(doc)
+        if (target.queryParameter("page") == null && peerHeader) {
+            val mobile = target.newBuilder().setQueryParameter("mobile", "2").build().toString()
+            parse(fetch(mobile), mobile)?.let { return it }
+        }
+        throw IllegalStateException("未取得有效的私信会话，请刷新重试")
     }
 
     suspend fun sendPrivateMessage(

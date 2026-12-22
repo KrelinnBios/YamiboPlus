@@ -65,6 +65,7 @@ import androidx.compose.material3.TextButton
 import org.shirakawatyu.yamibo.novel.ui.component.AccountListCard
 import org.shirakawatyu.yamibo.novel.ui.component.AccountListCardSpacing
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboTabRow
+import org.shirakawatyu.yamibo.novel.ui.component.UnreadMessageDot
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -87,7 +88,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.semantics.Role
 import org.shirakawatyu.yamibo.novel.global.GlobalData
 import org.shirakawatyu.yamibo.novel.util.forum.ForumBlockedItem
 import org.shirakawatyu.yamibo.novel.util.forum.ForumBlocklistManager
@@ -104,6 +104,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -291,6 +292,9 @@ fun NativeSpaceListPage(
             }
         }
     }
+    LaunchedEffect(currentRequest, state.isLoading, state.error) {
+        if (isMessageTab && !state.isLoading && state.error == null) bottomNavBarVM?.refreshMessageBadge()
+    }
     val refreshing = state.isLoading && state.items.isNotEmpty()
     val systemNavigationPadding = WindowInsets.navigationBars
         .asPaddingValues()
@@ -384,6 +388,16 @@ fun NativeSpaceListPage(
         if (!blogManageMode && tabs.size > 1) {
             YamiboTabRow(
                 labels = tabs.map { it.label },
+                unreadIndices = tabs.mapIndexedNotNull { index, tab ->
+                    val unread = when (tab.request.kind) {
+                        SpacePageKind.PRIVATE_MESSAGE -> GlobalData.hasNewPrivateMessage ||
+                            viewModel.stateFor(tab.request).items.any { it is SpaceListItem.PrivateMessage && it.isUnread }
+                        SpacePageKind.NOTICE -> GlobalData.hasNewNotice || viewModel.hasUnreadNotices ||
+                            viewModel.stateFor(tab.request).items.any { it is SpaceListItem.Notice && it.isUnread }
+                        else -> false
+                    }
+                    index.takeIf { unread }
+                }.toSet(),
                 selectedIndex = selectedTab,
                 onSelect = { index ->
                     if (selectedTab != index) {
@@ -613,6 +627,7 @@ fun NativeSpaceListPage(
                                                     selectedBlogIds + blog.blogId
                                                 }
                                             } else {
+                                                if (item is SpaceListItem.Notice) viewModel.readNotice(currentRequest, item)
                                                 onItemClick(item)
                                             }
                                         },
@@ -1002,7 +1017,7 @@ private fun SpaceListItemRow(
 }
 
 @Composable
-private fun PmItemRow(
+internal fun PmItemRow(
     item: SpaceListItem.PrivateMessage,
     onClick: () -> Unit,
     onOpenProfile: (String) -> Unit
@@ -1018,14 +1033,6 @@ private fun PmItemRow(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (item.isUnread) {
-                        Surface(
-                            modifier = Modifier.size(8.dp),
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.error
-                        ) {}
-                        Spacer(Modifier.width(6.dp))
-                    }
                     Text(
                         text = item.name,
                         fontSize = 15.sp,
@@ -1033,13 +1040,18 @@ private fun PmItemRow(
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false).nativeProfileClickable(item.touid, onOpenProfile)
+                        modifier = Modifier.weight(1f).nativeProfileClickable(item.touid, onOpenProfile)
                     )
                     Spacer(Modifier.width(8.dp))
+                    if (item.isUnread) {
+                        UnreadMessageDot()
+                        Spacer(Modifier.width(6.dp))
+                    }
                     Text(
                         text = item.time,
                         fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        maxLines = 1
                     )
                 }
                 Spacer(Modifier.height(4.dp))
@@ -1064,7 +1076,7 @@ private fun PmItemRow(
 }
 
 @Composable
-private fun NoticeItemRow(item: SpaceListItem.Notice, onClick: () -> Unit) {
+internal fun NoticeItemRow(item: SpaceListItem.Notice, onClick: () -> Unit) {
     AccountListCard(modifier = Modifier.clickable(onClick = onClick)) {
         Row(
             modifier = Modifier
@@ -1086,10 +1098,15 @@ private fun NoticeItemRow(item: SpaceListItem.Notice, onClick: () -> Unit) {
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(Modifier.width(8.dp))
+                    if (item.isUnread) {
+                        UnreadMessageDot()
+                        Spacer(Modifier.width(6.dp))
+                    }
                     Text(
                         text = item.time,
                         fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        maxLines = 1
                     )
                 }
                 if (item.summary.isNotBlank()) {
@@ -1177,7 +1194,7 @@ private fun FriendItemRow(item: SpaceListItem.Friend, onClick: () -> Unit) {
 
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
-private fun DoingItemRow(
+internal fun DoingItemRow(
     item: SpaceListItem.Doing,
     onReply: (DoingActionTarget) -> Unit,
     onDelete: (DoingActionTarget) -> Unit,
@@ -1347,14 +1364,20 @@ private fun DoingActionButton(
     danger: Boolean = false,
     onClick: () -> Unit
 ) {
-    TextButton(
-        onClick = onClick,
-        modifier = Modifier.height(32.dp),
-        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp)
+    Box(
+        modifier = Modifier
+            .widthIn(min = 48.dp)
+            .heightIn(min = 32.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
             fontSize = 13.sp,
+            maxLines = 1,
+            softWrap = false,
             color = if (danger) {
                 yamiboDangerColor().copy(alpha = 0.82f)
             } else {
@@ -1364,7 +1387,7 @@ private fun DoingActionButton(
     }
 }
 
-private data class DoingActionTarget(
+internal data class DoingActionTarget(
     val title: String,
     val label: String,
     val actionUrl: String

@@ -165,9 +165,8 @@ object YamiboPostLinkUtil {
             params.all { it in setOf("mod", "ac", "op", "mobile") }) return "NativeCreditLogPage"
         if (isSpace && action == "pm" && params.all { it in setOf("mod", "do", "page", "mobile") } &&
             parsed.queryParameter("page") in listOf(null, "1")) return "NativeMessageCenterPage"
-        if (isSpace && action == "pm" && parsed.queryParameter("touid").isPositiveId() &&
-            parsed.queryParameter("subop") == "view") {
-            return "NativePrivateMessagePage/" + ReaderReturnBridge.encodeRouteArg(parsed.newBuilder().scheme("https").build().toString())
+        PrivateMessageLinks.normalize(parsed.toString())?.let { conversation ->
+            return "NativePrivateMessagePage/" + ReaderReturnBridge.encodeRouteArg(conversation.toString())
         }
         fun id(name: String) = parsed.queryParameter(name)?.takeIf { it.matches(Regex("[1-9][0-9]*")) }
         if (Regex("""^/blog-\d+-\d+\.html$""").matches(path) ||

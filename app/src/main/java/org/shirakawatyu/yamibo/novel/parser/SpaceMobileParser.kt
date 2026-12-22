@@ -1,6 +1,7 @@
 package org.shirakawatyu.yamibo.novel.parser
 
 import org.jsoup.Jsoup
+import org.shirakawatyu.yamibo.novel.util.PrivateMessageLinks
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.shirakawatyu.yamibo.novel.bean.space.SpaceListItem
@@ -242,7 +243,8 @@ object SpaceMobileParser {
                 time = time,
                 summary = summary,
                 avatarUrl = avatarUrl(li.selectFirst("img"), touid),
-                url = link.attr("abs:href")
+                url = PrivateMessageLinks.normalize(link.attr("abs:href"), touid)?.toString() ?: return@mapNotNull null,
+                isUnread = li.hasClass("newpm") || li.selectFirst(".mtit .mnum") != null
             )
         }
 
@@ -251,14 +253,16 @@ object SpaceMobileParser {
         val mobileItems = doc.select(".imglist ul li").mapNotNull { li ->
             val link = li.selectFirst("a[href]") ?: return@mapNotNull null
             val title = li.selectFirst(".mtit")?.text().orEmpty().trim()
-            val summary = li.selectFirst(".mtxt")?.text().orEmpty().trim()
+            val summary = li.selectFirst(".mbody, .mtxt")?.text().orEmpty().trim()
             val time = li.selectFirst(".mtime")?.text().orEmpty().trim()
             SpaceListItem.Notice(
                 title = title.ifBlank { summary.take(24) },
                 time = time,
                 summary = summary,
                 avatarUrl = avatarUrl(li.selectFirst("img"), null),
-                url = link.attr("abs:href")
+                url = link.attr("abs:href"),
+                isUnread = li.selectFirst(".mbody, .mtxt")?.let(::noticeBodyIsUnread) == true,
+                noticeId = li.attr("notice")
             )
         }
         if (mobileItems.isNotEmpty()) return mobileItems
@@ -272,7 +276,9 @@ object SpaceMobileParser {
                 time = time,
                 summary = body,
                 avatarUrl = null,
-                url = link.attr("abs:href")
+                url = link.attr("abs:href"),
+                isUnread = dl.selectFirst(".ntc_body")?.let(::noticeBodyIsUnread) == true,
+                noticeId = dl.attr("notice").ifBlank { dl.id().removePrefix("notice_").takeIf { it.all(Char::isDigit) }.orEmpty() }
             )
         }
     }
@@ -287,14 +293,16 @@ object SpaceMobileParser {
             val name = userLink.selectFirst("span")?.text().orEmpty().trim()
                 .ifBlank { userLink.text().trim() }
             val status = li.selectFirst(".mtxt")?.text().orEmpty().trim()
-            val pmLink = li.select("a[href*='subop=view']").firstOrNull()
+            val pmUrl = li.select("a[href*='ac=pm'], a[href*='do=pm']").firstNotNullOfOrNull {
+                PrivateMessageLinks.normalize(it.absUrl("href"), uid)?.toString()
+            }
             SpaceListItem.Friend(
                 uid = uid,
                 name = name,
                 avatarUrl = avatarUrl(li.selectFirst(".mimg img, img"), uid),
                 statusText = status,
                 spaceUrl = userLink.attr("abs:href"),
-                pmUrl = pmLink?.attr("abs:href").orEmpty()
+                pmUrl = pmUrl.orEmpty()
             )
         }
 

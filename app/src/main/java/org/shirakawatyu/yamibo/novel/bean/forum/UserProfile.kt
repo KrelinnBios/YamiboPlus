@@ -13,5 +13,13 @@ data class UserProfile(
     val digestCount: Int = 0,
     val formhash: String = "",
     val hasNewMessage: Boolean = false,
-    val hasNewPrompt: Boolean = false
+    val hasNewPrompt: Boolean = false,
+    val unreadStatus: MessageUnreadStatus = MessageUnreadStatus()
 )
+
+/** Null means the server did not supply this channel's status. */
+data class MessageUnreadStatus(val privateMessage: Boolean? = null, val notice: Boolean? = null) {
+    val anyUnread: Boolean?
+        get() = if (privateMessage == true || notice == true) true
+        else if (privateMessage == false && notice == false) false else null
+}

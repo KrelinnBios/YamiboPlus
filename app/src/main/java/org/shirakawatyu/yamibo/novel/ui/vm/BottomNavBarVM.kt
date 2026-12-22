@@ -45,14 +45,14 @@ class BottomNavBarVM : ViewModel() {
     suspend fun refreshMessageBadge() {
         val uid = GlobalData.currentUid
         if (uid.isBlank() || !YamiboSession.hasAuthenticationCookie(GlobalData.currentCookie)) {
-            GlobalData.updateMessageBadge(uid, false)
+            GlobalData.updateMessageBadge(uid, org.shirakawatyu.yamibo.novel.bean.forum.MessageUnreadStatus(false, false))
             return
         }
         val generation = GlobalData.sessionGeneration
         val requestedAt = System.nanoTime()
         val unread = try {
             withContext(Dispatchers.IO) {
-                ProfileApiParser.parseMessageBadge(profileApi.getUserProfile("no-cache, no-store").string(), uid)
+                ProfileApiParser.parseMessageUnreadStatus(profileApi.getUserProfile("no-cache, no-store").string(), uid)
             }
         } catch (e: CancellationException) {
             throw e

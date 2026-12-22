@@ -173,11 +173,14 @@ internal class PrivateMessageVM(
         }
     }
 
-    class Factory(private val url: String) : ViewModelProvider.Factory {
+    class Factory(
+        private val url: String,
+        private val repositoryOverride: SpaceRepository? = null
+    ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(PrivateMessageVM::class.java)) {
-                return PrivateMessageVM(url) as T
+                return PrivateMessageVM(url, repositoryOverride ?: SpaceRepository()) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }

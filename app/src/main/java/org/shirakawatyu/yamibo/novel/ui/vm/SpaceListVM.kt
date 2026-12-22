@@ -43,6 +43,40 @@ class SpaceListVM(
         val replyCursor: ReplyCursor? = null
     )
 
+    // The forum marks notices read when their list is fetched. Preserve the actual
+    // unread rows returned by that first request while this message center is open.
+    private var unreadNoticeIds by mutableStateOf(emptySet<String>())
+    private var unreadNoticeAccount = ""
+    private fun noticeAccountKey() = org.shirakawatyu.yamibo.novel.global.GlobalData.currentUid + ":" +
+        org.shirakawatyu.yamibo.novel.global.GlobalData.sessionGeneration
+    val hasUnreadNotices: Boolean
+        get() = unreadNoticeAccount == noticeAccountKey() && unreadNoticeIds.isNotEmpty()
+
+    private fun preserveUnreadNotices(items: List<SpaceListItem>): List<SpaceListItem> {
+        if (unreadNoticeAccount != noticeAccountKey()) {
+            unreadNoticeAccount = noticeAccountKey()
+            unreadNoticeIds = emptySet()
+        }
+        unreadNoticeIds = unreadNoticeIds + items.filterIsInstance<SpaceListItem.Notice>()
+            .filter { it.isUnread }.map { it.noticeId }.filter(String::isNotBlank)
+        return items.map { item ->
+            if (item is SpaceListItem.Notice && item.noticeId in unreadNoticeIds) item.copy(isUnread = true)
+            else item
+        }
+    }
+
+    fun readNotice(request: SpaceListRequest, notice: SpaceListItem.Notice) {
+        if (!notice.isUnread) return
+        unreadNoticeIds = unreadNoticeIds - notice.noticeId
+        val key = requestWithUid(request)
+        val state = states[key] ?: return
+        states[key] = state.copy(items = state.items.map {
+            if (it == notice || (it is SpaceListItem.Notice && notice.noticeId.isNotBlank() && it.noticeId == notice.noticeId)) {
+                (it as SpaceListItem.Notice).copy(isUnread = false)
+            } else it
+        })
+    }
+
     val states = mutableStateMapOf<SpaceListRequest, TabState>()
     var actionBusy by mutableStateOf(false)
         private set
@@ -54,6 +88,7 @@ class SpaceListVM(
     fun stateFor(request: SpaceListRequest): TabState {
         val resolved = requestWithUid(request)
         states[resolved]?.let { return it }
+        if (resolved.kind == SpacePageKind.NOTICE || resolved.kind == SpacePageKind.PRIVATE_MESSAGE) return TabState(isLoading = true)
         val cached = repository.getCachedList(resolved, 1)
         if (cached != null) {
             return TabState(
@@ -127,7 +162,7 @@ class SpaceListVM(
                 }
                 val previous = states[baseRequest] ?: current
                 states[baseRequest] = previous.copy(
-                    items = result.items,
+                    items = if (baseRequest.kind == SpacePageKind.NOTICE) preserveUnreadNotices(result.items) else result.items,
                     page = 1,
                     isLoading = false,
                     hasMore = result.hasMore,
@@ -168,8 +203,9 @@ class SpaceListVM(
                     }
                 }
                 val now = states[baseRequest] ?: current
+                val nextItems = if (baseRequest.kind == SpacePageKind.NOTICE) preserveUnreadNotices(result.items) else result.items
                 states[baseRequest] = now.copy(
-                    items = if (append) now.items + result.items else result.items,
+                    items = if (append) now.items + nextItems else nextItems,
                     page = nextPage,
                     isLoadingMore = false,
                     hasMore = result.hasMore,

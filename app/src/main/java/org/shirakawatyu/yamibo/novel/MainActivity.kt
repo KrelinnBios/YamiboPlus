@@ -1297,11 +1297,8 @@ fun App(webChromeClient: WebChromeClient) {
                                                                 "NativeBlogDetailPage/" + Uri.encode(noticeUrl)
                                                             )
                                                         }
-                                                        noticeUrl.contains("do=pm", ignoreCase = true) ||
-                                                            noticeUrl.contains("touid=", ignoreCase = true) -> {
-                                                            navController.navigate(
-                                                                "NativePrivateMessagePage/" + Uri.encode(noticeUrl)
-                                                            )
+                                                        noticeUrl.contains("do=pm", ignoreCase = true) -> {
+                                                            navController.navigate("NativeMessageCenterPage")
                                                         }
                                                         openNativeForumPost(navController, noticeUrl) -> Unit
                                                         else -> {
@@ -1396,9 +1393,7 @@ fun App(webChromeClient: WebChromeClient) {
                                                 }
                                             },
                                             onOpenPm = { item ->
-                                                navController.navigate(
-                                                    "NativePrivateMessagePage/" + Uri.encode(item.pmUrl)
-                                                )
+                                                YamiboPostLinkUtil.nativeSpaceRoute(item.pmUrl)?.let { navController.navigate(it) }
                                             }
                                         )
                                         Box(
@@ -1634,9 +1629,7 @@ fun App(webChromeClient: WebChromeClient) {
                                             onOpenCreditLog = { navController.navigate("NativeCreditLogPage") },
                                             onOpenUserGroup = { navController.navigate("NativeUserGroupPage") },
                                             onOpenPm = { pmUrl ->
-                                                navController.navigate(
-                                                    "NativePrivateMessagePage/" + Uri.encode(pmUrl)
-                                                )
+                                                YamiboPostLinkUtil.nativeSpaceRoute(pmUrl)?.let { navController.navigate(it) }
                                             }
                                         )
                                         Box(

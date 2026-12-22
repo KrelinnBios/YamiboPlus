@@ -1,6 +1,7 @@
 package org.shirakawatyu.yamibo.novel.global
 
 import android.content.Context
+import org.shirakawatyu.yamibo.novel.bean.forum.MessageUnreadStatus
 import android.util.DisplayMetrics
 import android.webkit.WebChromeClient
 import androidx.compose.runtime.getValue
@@ -33,22 +34,42 @@ class GlobalData {
         var currentUid by mutableStateOf("")
         // 主页资料与论坛 JSON 共用一份未读状态，避免慢请求覆盖更新的已读结果。
         private var unreadAccount by mutableStateOf<Pair<String, Long>?>(null)
-        private var lastBadgeRequest = Long.MIN_VALUE
+        private var unreadStatus by mutableStateOf(MessageUnreadStatus())
+        private var lastPmRequest = Long.MIN_VALUE
+        private var lastNoticeRequest = Long.MIN_VALUE
+        private val badgeIsCurrent: Boolean
+            get() = unreadAccount == (currentUid to sessionGeneration) && currentUid.isNotBlank() && currentUid != "0"
+        internal val hasNewPrivateMessage: Boolean
+            get() = badgeIsCurrent && unreadStatus.privateMessage == true
+        internal val hasNewNotice: Boolean
+            get() = badgeIsCurrent && unreadStatus.notice == true
         internal val hasNewMessage: Boolean
-            get() = unreadAccount?.let { (uid, generation) ->
-                uid == currentUid && generation == sessionGeneration
-            } == true
+            get() = hasNewPrivateMessage || hasNewNotice
 
         @Synchronized
         internal fun updateMessageBadge(
             uid: String,
-            unread: Boolean,
+            unread: MessageUnreadStatus,
             generation: Long = sessionGeneration,
             requestedAt: Long = System.nanoTime()
         ) {
-            if (generation != sessionGeneration || uid != currentUid || requestedAt < lastBadgeRequest) return
-            lastBadgeRequest = requestedAt
-            unreadAccount = if (unread && uid.isNotBlank() && uid != "0") uid to generation else null
+            if (generation != sessionGeneration || uid != currentUid) return
+            if (unreadAccount != (uid to generation)) {
+                lastPmRequest = Long.MIN_VALUE
+                lastNoticeRequest = Long.MIN_VALUE
+                unreadStatus = MessageUnreadStatus()
+                unreadAccount = uid to generation
+            }
+            var next = unreadStatus
+            if (unread.privateMessage != null && requestedAt >= lastPmRequest) {
+                lastPmRequest = requestedAt
+                next = next.copy(privateMessage = unread.privateMessage)
+            }
+            if (unread.notice != null && requestedAt >= lastNoticeRequest) {
+                lastNoticeRequest = requestedAt
+                next = next.copy(notice = unread.notice)
+            }
+            unreadStatus = next
         }
 
         // 当前登录用户名和头像

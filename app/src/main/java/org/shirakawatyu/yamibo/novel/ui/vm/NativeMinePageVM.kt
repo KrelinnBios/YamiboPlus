@@ -75,7 +75,7 @@ class NativeMinePageVM(application: Application) : AndroidViewModel(application)
                 withContext(Dispatchers.IO) {
                     CurrentUserUtil.saveProfile(profile.uid, profile.username, profile.avatarUrl)
                 }
-                GlobalData.updateMessageBadge(profile.uid, profile.hasNewMessage, generation, requestedAt)
+                GlobalData.updateMessageBadge(profile.uid, profile.unreadStatus, generation, requestedAt)
                 _uiState.update { it.copy(profile = profile, isLoading = false) }
             } catch (e: CancellationException) {
                 throw e

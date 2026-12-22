@@ -5,6 +5,7 @@ import com.alibaba.fastjson2.JSONReader
 import com.alibaba.fastjson2.JSONObject
 import org.jsoup.Jsoup
 import org.shirakawatyu.yamibo.novel.bean.forum.UserProfile
+import org.shirakawatyu.yamibo.novel.bean.forum.MessageUnreadStatus
 import org.shirakawatyu.yamibo.novel.util.LanguageModeUtil
 
 object ProfileApiParser {
@@ -46,19 +47,26 @@ object ProfileApiParser {
             digestCount = digestCount,
             formhash = formhash,
             hasNewMessage = notice?.hasNewMessage() == true,
-            hasNewPrompt = notice?.hasNewPrompt() == true
+            hasNewPrompt = notice?.hasNewPrompt() == true,
+            unreadStatus = notice?.unreadStatus() ?: MessageUnreadStatus()
         )
     }
 
     /** 只读当前账号的未读标志，缺失数据不能当成已读。 */
-    internal fun parseMessageBadge(rawJson: String, uid: String): Boolean? {
+    internal fun parseMessageBadge(rawJson: String, uid: String): Boolean? =
+        parseMessageUnreadStatus(rawJson, uid)?.anyUnread
+
+    internal fun parseMessageUnreadStatus(rawJson: String, uid: String): MessageUnreadStatus? {
         val variables = variables(rawJson)
         if (uid.isBlank() || variables.stringValue("member_uid") != uid) return null
-        return variables.getJSONObject("notice")?.messageBadge()
+        return variables.getJSONObject("notice")?.unreadStatus()
     }
 
     /** 论坛接口的 Variables 前部包含账号和未读状态，读到这两项即可，不解析帖子正文。 */
-    internal fun parseForumMessageBadge(prefix: ByteArray, uid: String): Boolean? {
+    internal fun parseForumMessageBadge(prefix: ByteArray, uid: String): Boolean? =
+        parseForumMessageUnreadStatus(prefix, uid)?.anyUnread
+
+    internal fun parseForumMessageUnreadStatus(prefix: ByteArray, uid: String): MessageUnreadStatus? {
         if (uid.isBlank() || uid == "0") return null
         JSONReader.of(prefix).use { reader ->
             if (!reader.nextIfObjectStart()) return null
@@ -80,16 +88,16 @@ object ProfileApiParser {
                     else -> reader.skipValue()
                 }
                 if (memberUid != null && memberUid != uid) return null
-                if (memberUid == uid && notice != null) return notice.messageBadge()
+                if (memberUid == uid && notice != null) return notice.unreadStatus()
             }
         }
         return null
     }
 
-    private fun JSONObject.messageBadge(): Boolean? {
-        if (hasNewMessage()) return true
-        return if (intValue("newpm", -1) == 0 && intValue("newprompt", -1) == 0) false else null
-    }
+    private fun JSONObject.unreadStatus() = MessageUnreadStatus(
+        privateMessage = intValue("newpm", -1).takeIf { it >= 0 }?.let { it > 0 },
+        notice = intValue("newprompt", -1).takeIf { it >= 0 }?.let { it > 0 }
+    )
 
     private fun JSONObject.hasNewMessage() = intValue("newpm") > 0 || hasNewPrompt()
     private fun JSONObject.hasNewPrompt() = intValue("newprompt") > 0
@@ -181,7 +189,10 @@ object ProfileApiParser {
             partner = partner,
             formhash = formhash,
             hasNewMessage = hasNewMessage || hasNewPrompt,
-            hasNewPrompt = hasNewPrompt
+            hasNewPrompt = hasNewPrompt,
+            unreadStatus = MessageUnreadStatus(
+                hasNewMessage.takeIf { it }, hasNewPrompt.takeIf { it }
+            )
         )
     }
 
@@ -198,7 +209,11 @@ object ProfileApiParser {
         digestCount = preferred.digestCount.takeIf { it > 0 } ?: fallback.digestCount,
         formhash = preferred.formhash.ifBlank { fallback.formhash },
         hasNewMessage = preferred.hasNewMessage || fallback.hasNewMessage,
-        hasNewPrompt = preferred.hasNewPrompt || fallback.hasNewPrompt
+        hasNewPrompt = preferred.hasNewPrompt || fallback.hasNewPrompt,
+        unreadStatus = MessageUnreadStatus(
+            fallback.unreadStatus.privateMessage ?: preferred.unreadStatus.privateMessage,
+            fallback.unreadStatus.notice ?: preferred.unreadStatus.notice
+        )
     )
 
     private fun variables(rawJson: String): JSONObject {

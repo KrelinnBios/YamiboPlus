@@ -70,6 +70,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import org.shirakawatyu.yamibo.novel.bean.space.PrivateMessageBubble
+import org.shirakawatyu.yamibo.novel.repository.SpaceRepository
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboLoadError
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboComponentColors
 import org.shirakawatyu.yamibo.novel.ui.vm.PrivateMessageVM
@@ -78,11 +79,12 @@ import org.shirakawatyu.yamibo.novel.ui.vm.privateMessageRefreshDelay
 @Composable
 fun NativePrivateMessagePage(
     navController: NavController,
-    url: String
+    url: String,
+    repositoryOverride: SpaceRepository? = null
 ) {
     val vm: PrivateMessageVM = viewModel(
         key = "PrivateMessage-" + url,
-        factory = PrivateMessageVM.Factory(url)
+        factory = PrivateMessageVM.Factory(url, repositoryOverride)
     )
     val conversation by vm.conversation
     val isLoading by vm.isLoading
@@ -96,7 +98,8 @@ fun NativePrivateMessagePage(
     val openPeerProfile: (String) -> Unit = { uid -> navController.navigate("NativeUserProfilePage/$uid") }
     val peerAvatar = conversation?.messages
         ?.firstOrNull { !it.isSelf && !it.avatarUrl.isNullOrBlank() }
-        ?.avatarUrl
+        ?.avatarUrl ?: peerUid?.takeIf { it.matches(Regex("[1-9][0-9]*")) }
+        ?.let { "https://bbs.yamibo.com/uc_server/avatar.php?uid=$it&size=small" }
 
     var incomingCount by rememberSaveable(url) { mutableIntStateOf(0) }
     var lastMessageAt by remember(vm) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
@@ -347,8 +350,8 @@ fun NativePrivateMessagePage(
                                     input = it
                                     resumeIfPaused()
                                 },
-                                enabled = !isSending,
-                                placeholder = { Text("发送私信") },
+                                enabled = !isSending && current.formHash.isNotBlank(),
+                                placeholder = { Text(if (current.formHash.isBlank()) "暂无发送权限" else "发送私信") },
                                 minLines = 1,
                                 maxLines = 5,
                                 shape = RoundedCornerShape(22.dp),
@@ -358,7 +361,7 @@ fun NativePrivateMessagePage(
                                     .heightIn(min = 48.dp)
                             )
                             Spacer(Modifier.width(8.dp))
-                            val canSend = input.isNotBlank() && !isSending
+                            val canSend = input.isNotBlank() && !isSending && current.formHash.isNotBlank()
                             FilledIconButton(
                                 enabled = canSend || isSending,
                                 onClick = {

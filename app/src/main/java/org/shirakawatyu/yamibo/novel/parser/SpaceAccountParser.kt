@@ -19,6 +19,8 @@ import org.shirakawatyu.yamibo.novel.bean.space.UserGroupInfo
 import org.shirakawatyu.yamibo.novel.bean.space.ForumPermissionRow
 import org.shirakawatyu.yamibo.novel.bean.space.UserSpaceProfile
 import org.shirakawatyu.yamibo.novel.util.forum.BlogImagePublishing
+import org.shirakawatyu.yamibo.novel.util.PrivateMessageLinks
+import org.shirakawatyu.yamibo.novel.util.FriendActionLinks
 import org.shirakawatyu.yamibo.novel.util.forum.DiscuzFormClient
 
 object SpaceAccountParser {
@@ -78,13 +80,11 @@ object SpaceAccountParser {
                 }
             }
 
-            fun profileAction(selector: String, key: String): String? =
-                doc.select(selector).firstNotNullOfOrNull { link ->
-                    link.absUrl("href").takeIf { uid.isNotBlank() && queryParam(it, key) == uid }
-                }
-            val befriendUrl = profileAction("a[href*='ac=friend'][href*='op=add']", "uid")
-            val removeFriendUrl = profileAction("a[href*='ac=friend'][href*='op=ignore']", "uid")
-            val pmUrl = profileAction("a[href*='ac=pm'], a[href*='do=pm']", "touid")
+            val befriendUrl = profileFriendAction(doc, uid, "add")
+            val removeFriendUrl = profileFriendAction(doc, uid, "ignore")
+            val pmUrl = doc.select("a[href*='ac=pm'], a[href*='do=pm']").firstNotNullOfOrNull {
+                PrivateMessageLinks.normalize(it.absUrl("href"), uid)?.toString()
+            }
             if (rawName.isNotBlank() || uid.isNotBlank() || stats.isNotEmpty() || details.isNotEmpty()) {
                 return UserSpaceProfile(
                     uid = uid,
@@ -108,6 +108,7 @@ object SpaceAccountParser {
                 .map { it.ownText().trim() to it.selectFirst("span")?.text().orEmpty().trim() }
             fun value(key: String) = rows.firstOrNull { it.first == key }?.second.orEmpty()
             val uid = value("UID").ifBlank { fallbackUid }
+            require(fallbackUid.isBlank() || uid == fallbackUid) { "个人主页用户不一致，请刷新后重试" }
             return UserSpaceProfile(
                 uid = uid,
                 username = info.selectFirst(".name")?.text()?.trim().orEmpty(),
@@ -121,10 +122,11 @@ object SpaceAccountParser {
                         it.second.isNotBlank() && it.second != "-"
                 },
                 signature = value("最新记录"),
-                befriendUrl = info.selectFirst("a[href*='ac=friend'][href*='op=add']")
-                    ?.absUrl("href")?.takeIf(String::isNotBlank),
-                pmUrl = info.selectFirst("a[href*='ac=pm'], a[href*='do=pm']")
-                    ?.absUrl("href")?.takeIf(String::isNotBlank)
+                befriendUrl = profileFriendAction(info, uid, "add"),
+                removeFriendUrl = profileFriendAction(info, uid, "ignore"),
+                pmUrl = info.select("a[href*='ac=pm'], a[href*='do=pm']").firstNotNullOfOrNull {
+                    PrivateMessageLinks.normalize(it.absUrl("href"), uid)?.toString()
+                }
             )
         }
 
@@ -132,6 +134,12 @@ object SpaceAccountParser {
             ?.text()?.trim()?.takeIf(String::isNotBlank)
         throw IllegalStateException(error ?: "这个空间暂时无法查看")
     }
+
+    private fun profileFriendAction(root: Element, uid: String, operation: String): String? =
+        root.select("a[href*='ac=friend']").firstNotNullOfOrNull { link ->
+            FriendActionLinks.peer(link.absUrl("href"), operation, uid)
+                ?.let { FriendActionLinks.formUrl(it, operation) }
+        }
 
     fun parseCreditLogPage(html: String, currentUrl: String): CreditLogPage {
         val doc = Jsoup.parse(html, "$ORIGIN/")
