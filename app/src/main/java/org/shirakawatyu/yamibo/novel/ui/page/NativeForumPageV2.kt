@@ -12,8 +12,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.rememberTransformableState
-import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.horizontalScroll
@@ -105,21 +103,23 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
@@ -129,12 +129,16 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.Image
 import org.shirakawatyu.yamibo.novel.R
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
@@ -148,6 +152,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -156,6 +161,10 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -164,6 +173,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import coil.compose.AsyncImage
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
+import me.saket.telephoto.zoomable.rememberZoomableImageState
+import me.saket.telephoto.zoomable.coil.ZoomableAsyncImage
 import coil.size.Precision
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -3598,25 +3609,69 @@ internal fun ForumImagePreviewDialog(
     )
     val scope = rememberCoroutineScope()
     var showChrome by remember { mutableStateOf(true) }
+    var isMultiTouch by remember { mutableStateOf(false) }
+    var viewportWidth by remember { mutableIntStateOf(0) }
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        val dialogView = LocalView.current
+        val dialogWindow = (dialogView.parent as? DialogWindowProvider)?.window
+        LaunchedEffect(dialogWindow, showChrome) {
+            val window = dialogWindow ?: return@LaunchedEffect
+            // 仅设置图片预览自己的窗口，关闭时不改变论坛页面系统栏状态。
+            window.statusBarColor = android.graphics.Color.TRANSPARENT
+            window.navigationBarColor = android.graphics.Color.TRANSPARENT
+            val controller = WindowCompat.getInsetsController(window, dialogView)
+            controller.isAppearanceLightStatusBars = false
+            controller.isAppearanceLightNavigationBars = false
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (showChrome) controller.show(WindowInsetsCompat.Type.systemBars())
+            else controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black)
+                .onSizeChanged { viewportWidth = it.width }
+                .pointerInput(Unit) {
+                    // 同漫画阅读器：双指手势优先交给图片缩放，而非外层翻页器。
+                    try {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                isMultiTouch = event.changes.count { it.pressed } > 1
+                            }
+                        }
+                    } finally {
+                        isMultiTouch = false
+                    }
+                }
         ) {
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize()
-            ) { page ->
-                ZoomableForumImage(
-                    url = preview.urls[page],
-                    fallbackUrl = preview.fallbackUrls.getOrElse(page) { "" },
-                    cookie = cookie,
-                    onTap = { showChrome = !showChrome }
-                )
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxSize(),
+                    pageSpacing = 16.dp,
+                    userScrollEnabled = canSwipeForumImages(preview.urls.size, isMultiTouch)
+                ) { page ->
+                    ZoomableForumImage(
+                        url = preview.urls[page],
+                        fallbackUrl = preview.fallbackUrls.getOrElse(page) { "" },
+                        cookie = cookie,
+                        onTap = { offset, isZoomed ->
+                            when (forumImagePreviewTap(showChrome, isZoomed, preview.urls.size, offset.x, viewportWidth)) {
+                                ForumImageTapAction.ToggleChrome -> showChrome = !showChrome
+                                ForumImageTapAction.Previous -> scope.launch {
+                                    pagerState.animateScrollToPage((pagerState.targetPage - 1).coerceAtLeast(0))
+                                }
+                                ForumImageTapAction.Next -> scope.launch {
+                                    pagerState.animateScrollToPage((pagerState.targetPage + 1).coerceAtMost(preview.urls.lastIndex))
+                                }
+                            }
+                        }
+                    )
+                }
             }
             if (showChrome) {
                 Row(
@@ -3624,9 +3679,12 @@ internal fun ForumImagePreviewDialog(
                         .fillMaxWidth()
                         .background(Color.Black.copy(alpha = 0.5f))
                         .statusBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                        .padding(end = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "退出图片预览", tint = Color.White)
+                    }
                     Text(
                         text = preview.title,
                         color = Color.White,
@@ -3691,26 +3749,9 @@ private fun ZoomableForumImage(
     url: String,
     fallbackUrl: String = "",
     cookie: String,
-    onTap: () -> Unit
+    onTap: (Offset, Boolean) -> Unit
 ) {
     val context = LocalContext.current
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offsetX by remember { mutableFloatStateOf(0f) }
-    var offsetY by remember { mutableFloatStateOf(0f) }
-    var useFallback by remember(url, fallbackUrl) { mutableStateOf(false) }
-    var retryNonce by remember(url, fallbackUrl) { mutableIntStateOf(0) }
-    val activeUrl = if (useFallback && fallbackUrl.isNotBlank()) fallbackUrl else url
-    val transformState = rememberTransformableState { zoomChange, panChange, _ ->
-        val newScale = (scale * zoomChange).coerceIn(1f, 6f)
-        if (newScale > 1f) {
-            offsetX += panChange.x
-            offsetY += panChange.y
-        } else {
-            offsetX = 0f
-            offsetY = 0f
-        }
-        scale = newScale
-    }
     val accountScope = remember(GlobalData.sessionGeneration, GlobalData.currentUid, cookie) {
         ForumImageSessionPolicy.accountCacheScope(
             uid = GlobalData.currentUid,
@@ -3718,6 +3759,15 @@ private fun ZoomableForumImage(
             cookie = cookie
         )
     }
+    var useFallback by remember(url, fallbackUrl, accountScope) { mutableStateOf(false) }
+    var retryNonce by remember(url, fallbackUrl, accountScope) { mutableIntStateOf(0) }
+    val canUseFallback = fallbackUrl.isNotBlank() && fallbackUrl != url
+    val activeUrl = if (useFallback && canUseFallback) fallbackUrl else url
+    var isImageLoading by remember(activeUrl, accountScope, retryNonce) { mutableStateOf(true) }
+    var isImageError by remember(activeUrl, accountScope, retryNonce) { mutableStateOf(false) }
+
+    // As in the horizontal manga reader, keep Coil's loading/failed states outside Telephoto.
+    // Retain the same authenticated request policy, scoped cache, fallback and explicit retry.
     val request = remember(context, activeUrl, cookie, accountScope, retryNonce) {
         ForumImageSessionPolicy.applyImageRequestPolicy(
             builder = ImageRequest.Builder(context).data(activeUrl).crossfade(true)
@@ -3726,52 +3776,51 @@ private fun ZoomableForumImage(
             cookie = cookie,
             accountScope = accountScope,
             forceNetworkRefresh = retryNonce > 0
+        ).listener(
+            onStart = { isImageLoading = true; isImageError = false },
+            onSuccess = { _, _ -> isImageLoading = false; isImageError = false },
+            onError = { _, _ -> isImageLoading = false; isImageError = true },
+            onCancel = { isImageLoading = false }
         ).build()
     }
+
+    LaunchedEffect(isImageError, activeUrl, retryNonce) {
+        if (isImageError && !useFallback && canUseFallback) useFallback = true
+    }
+
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .clickable(onClick = onTap),
+        modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
     ) {
-        SubcomposeAsyncImage(
-            model = request,
-            contentDescription = "图片预览",
-            contentScale = ContentScale.Fit,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    translationX = offsetX
-                    translationY = offsetY
+        key(activeUrl, accountScope, retryNonce) {
+            val zoomState = rememberZoomableImageState()
+            // 同漫画阅读器的原生 Telephoto，按实际图片边界拖动，支持双指及双击缩放。
+            ZoomableAsyncImage(
+                model = request,
+                contentDescription = "图片预览",
+                modifier = Modifier.fillMaxSize(),
+                state = zoomState,
+                contentScale = ContentScale.Fit,
+                onClick = { offset ->
+                    onTap(offset, (zoomState.zoomableState.zoomFraction ?: 0f) > 0.001f)
                 }
-                .transformable(transformState, canPan = { scale > 1f }),
-            onError = {
-                if (!useFallback && fallbackUrl.isNotBlank() && fallbackUrl != url) {
-                    useFallback = true
-                }
-            },
-            loading = {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(30.dp), strokeWidth = 2.dp, color = Color.White)
-                }
-            },
-            error = {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.Image, null, tint = Color.White)
-                        Text("图片加载失败", color = Color.White, style = MaterialTheme.typography.bodySmall)
-                        TextButton(onClick = {
-                            useFallback = false
-                            retryNonce++
-                        }) {
-                            Text("点击重试", color = Color.White)
-                        }
-                    }
+            )
+        }
+
+        if (isImageLoading || (isImageError && !useFallback && canUseFallback)) {
+            CircularProgressIndicator(Modifier.size(30.dp), strokeWidth = 2.dp, color = Color.White)
+        } else if (isImageError) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.Image, null, tint = Color.White)
+                Text("图片加载失败", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = {
+                    useFallback = false
+                    retryNonce++
+                }) {
+                    Text("点击重试", color = Color.White)
                 }
             }
-        )
+        }
     }
 }
 
