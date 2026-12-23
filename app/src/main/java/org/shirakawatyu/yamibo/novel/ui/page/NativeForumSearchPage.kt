@@ -40,8 +40,9 @@ import org.shirakawatyu.yamibo.novel.util.forum.ForumBlockedItem
 import org.shirakawatyu.yamibo.novel.util.forum.ForumBlocklistManager
 import org.shirakawatyu.yamibo.novel.util.localizedUiText
 
-internal class ForumSearchVM : ViewModel() {
-    private val repository = ForumRepository()
+internal class ForumSearchVM(
+    private val searchRequest: suspend (String, String?) -> ForumSearchPage = ForumRepository()::searchThreads
+) : ViewModel() {
     var query by mutableStateOf("")
     var result by mutableStateOf<ForumSearchPage?>(null)
         private set
@@ -64,11 +65,16 @@ internal class ForumSearchVM : ViewModel() {
         error = null
         viewModelScope.launch {
             try {
-                result = withContext(Dispatchers.IO) { repository.searchThreads(keyword, url) }
+                result = withContext(Dispatchers.IO) { searchRequest(keyword, url) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = if (e is IllegalStateException) e.message ?: "搜索失败" else "搜索请求失败"
+                error = when {
+                    org.shirakawatyu.yamibo.novel.ui.vm.isForumAccessDenied(e) ->
+                        org.shirakawatyu.yamibo.novel.ui.vm.FORUM_ACCESS_DENIED_MESSAGE
+                    e is IllegalStateException -> e.message ?: "搜索失败"
+                    else -> "搜索请求失败"
+                }
             } finally {
                 loading = false
             }
@@ -105,11 +111,11 @@ internal fun NativeForumSearchPage(nav: NavController, vm: ForumSearchVM = viewM
         .distinctBy { it.id }
     val showHint = !vm.loading && visibleError == null && result == null
     val list = key(result?.page) { rememberLazyListState() }
-    val canSearch = !vm.loading && vm.query.isNotBlank()
     fun submit() {
-        if (!canSearch) return
-        focus.clearFocus()
+        if (vm.loading || vm.query.isBlank()) return
         vm.search()
+        keyboard?.hide()
+        focus.clearFocus()
     }
 
     Column(Modifier.fillMaxSize().background(scheme.background).navigationBarsPadding().imePadding()) {

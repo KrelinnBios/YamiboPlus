@@ -58,6 +58,8 @@ internal fun YamiboSearchField(
     trailingActions: @Composable RowScope.() -> Unit = {}
 ) {
     var focused by remember { mutableStateOf(false) }
+    // IME callbacks may outlive the composition which created the input connection.
+    val latestSubmit by rememberUpdatedState(onSubmit)
     val colors = MaterialTheme.colorScheme
     val focusColor = yamiboFocusBorderColor()
     val focusLuminance = focusColor.luminance()
@@ -81,7 +83,7 @@ internal fun YamiboSearchField(
         ) {
             if (submitFromIcon) {
                 IconButton(
-                    onClick = onSubmit,
+                    onClick = { latestSubmit() },
                     enabled = enabled && value.isNotBlank(),
                     modifier = Modifier.size(width = 40.dp, height = 44.dp)
                 ) {
@@ -110,9 +112,9 @@ internal fun YamiboSearchField(
                 cursorBrush = SolidColor(focusColor),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(
-                    onSearch = { onSubmit() },
-                    onDone = { onSubmit() },
-                    onGo = { onSubmit() }
+                    onSearch = { latestSubmit() },
+                    onDone = { latestSubmit() },
+                    onGo = { latestSubmit() }
                 ),
                 modifier = Modifier.weight(1f)
                     .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
