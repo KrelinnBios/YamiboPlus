@@ -133,7 +133,9 @@ fun NativeMinePage(
     var showSupportDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(syncedTodaySignStatus) {
-        syncedTodaySignStatus?.let { todaySignStatus = it }
+        syncedTodaySignStatus?.takeIf {
+            it.account == AutoSignManager.getCurrentAccountHash() && it.date == AutoSignManager.getServerTodayPublic()
+        }?.let { todaySignStatus = it.status }
     }
     LaunchedEffect(loginSucceeded) {
         if (loginSucceeded) {
@@ -148,7 +150,7 @@ fun NativeMinePage(
             navController.currentBackStackEntry
                 ?.savedStateHandle
                 ?.set(NATIVE_MINE_SIGN_RESULT_KEY, false)
-            todaySignStatus = AutoSignManager.getTodaySignStatus(forceRefresh = true)
+            todaySignStatus = AutoSignManager.getTodaySignStatus()
         }
     }
     LaunchedEffect(messagePageReturned) {
@@ -161,12 +163,18 @@ fun NativeMinePage(
     }
 
     LaunchedEffect(state.profile?.uid) {
-        val uid = state.profile?.uid ?: return@LaunchedEffect
+        val uid = state.profile?.uid ?: run {
+            todaySignStatus = null
+            lastSignStatusRefreshUid.value = null
+            lastSignStatusRefreshDate.value = ""
+            return@LaunchedEffect
+        }
         val today = AutoSignManager.getServerTodayPublic()
         // 同一天、同一个 UID 只读本地缓存，不再请求插件页，避免每次打开/切主题闪变。
         if (lastSignStatusRefreshUid.value == uid && lastSignStatusRefreshDate.value == today) {
             return@LaunchedEffect
         }
+        todaySignStatus = null
         lastSignStatusRefreshUid.value = uid
         lastSignStatusRefreshDate.value = today
         todaySignStatus = AutoSignManager.getTodaySignStatus()
@@ -177,6 +185,13 @@ fun NativeMinePage(
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             // 首次加载和下拉刷新已有资料请求。只有恢复旧主页时才单独核对红点。
             val current = viewModel.uiState.value
+            val today = AutoSignManager.getServerTodayPublic()
+            if (current.profile != null && lastSignStatusRefreshDate.value != today) {
+                todaySignStatus = null
+                lastSignStatusRefreshUid.value = current.profile.uid
+                lastSignStatusRefreshDate.value = today
+                todaySignStatus = AutoSignManager.getTodaySignStatus()
+            }
             if (current.profile != null && current.profile === previousProfile && !current.isLoading) {
                 bottomNavBarVM.refreshMessageBadge()
             }

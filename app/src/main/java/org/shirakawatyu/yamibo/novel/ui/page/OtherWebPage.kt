@@ -640,8 +640,12 @@ fun OtherWebPage(
                     isManualSignPluginUrl(finishedUrl) && finishedUrl == view.url
                 ) {
                     val generation = navigationGeneration
+                    val account = AutoSignManager.getCurrentAccountHash()
+                    val date = AutoSignManager.getServerTodayPublic()
                     fun stillCurrent() = !manualSignCompleted && navigationGeneration == generation &&
-                        finishedUrl == view.url && navController.currentBackStackEntry == webEntry
+                        finishedUrl == view.url && navController.currentBackStackEntry == webEntry &&
+                        account != null && account == AutoSignManager.getCurrentAccountHash() &&
+                        date == AutoSignManager.getServerTodayPublic()
                     view.evaluateJavascript(
                         "(function(){return [location.href, document.documentElement.outerHTML];})();"
                     ) result@{ raw ->
@@ -654,8 +658,6 @@ fun OtherWebPage(
                         scope.launch {
                             if (terminal == ManualSignTerminal.CHECK_CREDITS) {
                                 // 仅显示“成功”时，读取最新一页流水确认，不重复提交打卡。
-                                val account = AutoSignManager.getCurrentAccountHash() ?: return@launch
-                                val date = AutoSignManager.getServerTodayPublic()
                                 val today = date.replace("-", "").toInt()
                                 val dates = runCatching {
                                     SignRepository().signedDates(today / 10000, today / 100 % 100).first()
@@ -664,6 +666,9 @@ fun OtherWebPage(
                                     date != AutoSignManager.getServerTodayPublic()
                                 ) return@launch
                             }
+                            if (!stillCurrent()) return@launch
+                            AutoSignManager.saveTodaySignStatus(account ?: return@launch, date,
+                                org.shirakawatyu.yamibo.novel.util.TodaySignStatus.SIGNED)
                             if (!stillCurrent()) return@launch
                             manualSignCompleted = true
                             YamiboToast.show(message = if (terminal == ManualSignTerminal.ALREADY_SIGNED) {

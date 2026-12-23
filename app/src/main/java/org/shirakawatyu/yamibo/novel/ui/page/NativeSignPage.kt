@@ -88,7 +88,7 @@ fun NativeSignPage(
     }
     LaunchedEffect(bottomNavBarVM) {
         bottomNavBarVM?.refreshEvent?.collect { index ->
-            if (index == 3) viewModel.load()
+            if (index == 3) viewModel.load(forceRefresh = true)
         }
     }
 
@@ -126,7 +126,7 @@ fun NativeSignPage(
 
         PullToRefreshBox(
             isRefreshing = state.loading,
-            onRefresh = { viewModel.load() },
+            onRefresh = { viewModel.load(forceRefresh = true) },
             modifier = Modifier.fillMaxSize()
         ) {
             LazyColumn(

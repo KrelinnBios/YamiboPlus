@@ -20,6 +20,7 @@ import org.shirakawatyu.yamibo.novel.parser.SignPageParser
 import org.shirakawatyu.yamibo.novel.repository.SignRepository
 import retrofit2.http.GET
 import retrofit2.http.Url
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -114,8 +115,9 @@ internal fun looksLikeChallengePage(body: String): Boolean {
  */
 object AutoSignManager {
     private const val BASE_URL = "https://bbs.yamibo.com/"
-    private val _todaySignStatus = MutableStateFlow<TodaySignStatus?>(null)
-    val todaySignStatus = _todaySignStatus.asStateFlow()
+    internal data class ScopedSignStatus(val account: String, val date: String, val status: TodaySignStatus)
+    private val _todaySignStatus = MutableStateFlow<ScopedSignStatus?>(null)
+    internal val todaySignStatus = _todaySignStatus.asStateFlow()
 
     private val captureScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -127,29 +129,30 @@ object AutoSignManager {
         return sdf.format(Date())
     }
 
-    internal fun getCurrentAccountHash(): Int? {
-        val cookie = GlobalData.currentCookie
-        val authMatch = Regex("EeqY_2132_auth=([^;]+)").find(cookie)
-        return authMatch?.groupValues?.get(1)?.hashCode()
+    internal fun getCurrentAccountHash(): String? {
+        val token = YamiboSession.authenticationCookieValue(GlobalData.currentCookie) ?: return null
+        return MessageDigest.getInstance("SHA-256").digest(token.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 
-    private fun getSignStatusKey(hash: Int) = stringPreferencesKey("sign_status_v1_$hash")
+    private fun getSignStatusKey(hash: String) = stringPreferencesKey("sign_status_v2_$hash")
 
-    internal suspend fun getCachedTodaySignStatus(hash: Int, today: String): TodaySignStatus? {
+    internal suspend fun getCachedTodaySignStatus(hash: String, today: String): TodaySignStatus? {
         val rawStatus = GlobalData.dataStore?.data?.first()?.get(getSignStatusKey(hash))
         return rawStatus?.let { TodaySignStatusCache.decode(it, today) }
     }
 
-    internal suspend fun saveTodaySignStatus(hash: Int, date: String, status: TodaySignStatus) {
+    internal suspend fun saveTodaySignStatus(hash: String, date: String, status: TodaySignStatus) {
         if (status == TodaySignStatus.UNKNOWN || hash != getCurrentAccountHash() || date != getServerToday()) return
         val key = getSignStatusKey(hash)
         // 积分流水和网页可先后返回，迟到的未签到页面不能覆盖当天已确认的打卡。
         GlobalData.dataStore?.edit {
+            if (hash != getCurrentAccountHash() || date != getServerToday()) return@edit
             val confirmed = TodaySignStatusCache.merge(it[key].orEmpty(), date, status)
             it[key] = TodaySignStatusCache.encode(date, confirmed)
         }
         if (hash == getCurrentAccountHash() && date == getServerToday()) {
-            _todaySignStatus.value = getCachedTodaySignStatus(hash, date) ?: status
+            _todaySignStatus.value = ScopedSignStatus(hash, date, getCachedTodaySignStatus(hash, date) ?: status)
         }
     }
 
@@ -167,28 +170,32 @@ object AutoSignManager {
             return
         }
         val accountHash = getCurrentAccountHash() ?: return
+        val date = getServerToday()
         val snapshot = html
         captureScope.launch {
             val captured = parseCapturedSignPage(snapshot)
             val details = runCatching { SignPageParser.parse(snapshot) }.getOrNull()
-            if (accountHash != getCurrentAccountHash()) return@launch
-            val today = getServerToday()
+            if (accountHash != getCurrentAccountHash() || date != getServerToday()) return@launch
             if (captured.status != TodaySignStatus.UNKNOWN) {
-                saveTodaySignStatus(accountHash, today, captured.status)
+                saveTodaySignStatus(accountHash, date, captured.status)
             }
             if (details != null) {
-                SignRepository.rememberCapturedDetails(accountHash, details)
+                SignRepository.rememberCapturedDetails(accountHash, details, date)
             }
         }
     }
 
     suspend fun getTodaySignStatus(forceRefresh: Boolean = false): TodaySignStatus = withContext(Dispatchers.IO) {
-        val accountHash = getCurrentAccountHash() ?: return@withContext TodaySignStatus.UNKNOWN
+        val accountHash = getCurrentAccountHash() ?: run {
+            _todaySignStatus.value = null
+            return@withContext TodaySignStatus.UNKNOWN
+        }
         val today = getServerToday()
         val cached = getCachedTodaySignStatus(accountHash, today)
-        if (!forceRefresh || cached == TodaySignStatus.SIGNED) {
+        if (!forceRefresh) {
             cached?.let {
-                _todaySignStatus.value = it
+                if (accountHash != getCurrentAccountHash() || today != getServerToday()) return@withContext TodaySignStatus.UNKNOWN
+                _todaySignStatus.value = ScopedSignStatus(accountHash, today, it)
                 return@withContext it
             }
         }
@@ -202,8 +209,8 @@ object AutoSignManager {
                 TodaySignStatus.UNKNOWN
             } else {
                 runCatching { SignPageParser.parse(html) }.getOrNull()?.let { details ->
-                    if (accountHash == getCurrentAccountHash()) {
-                        SignRepository.rememberCapturedDetails(accountHash, details)
+                    if (accountHash == getCurrentAccountHash() && today == getServerToday()) {
+                        SignRepository.rememberCapturedDetails(accountHash, details, today)
                     }
                 }
                 parseCapturedSignPage(html).status
@@ -212,6 +219,6 @@ object AutoSignManager {
 
         saveTodaySignStatus(accountHash, today, status)
         if (accountHash != getCurrentAccountHash() || today != getServerToday()) return@withContext TodaySignStatus.UNKNOWN
-        (getCachedTodaySignStatus(accountHash, today) ?: status).also { _todaySignStatus.value = it }
+        (getCachedTodaySignStatus(accountHash, today) ?: status).also { _todaySignStatus.value = ScopedSignStatus(accountHash, today, it) }
     }
 }

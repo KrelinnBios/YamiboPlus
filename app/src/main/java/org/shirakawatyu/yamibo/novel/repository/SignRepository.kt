@@ -1,6 +1,10 @@
 package org.shirakawatyu.yamibo.novel.repository
 
 import java.util.concurrent.ConcurrentHashMap
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.flow.first
+import org.shirakawatyu.yamibo.novel.global.GlobalData
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
@@ -28,18 +32,37 @@ class SignRepository internal constructor(
         private const val SIGN_URL = "https://bbs.yamibo.com/plugin.php?id=zqlj_sign"
         const val MANUAL_SIGN_URL = "$SIGN_URL&mobile=2"
         private const val CREDIT_LOG = "https://bbs.yamibo.com/home.php?mod=spacecp&ac=credit&op=log&mobile=2"
-        private val capturedDetailsByAccount = ConcurrentHashMap<Int, SignPageData>()
+        private data class CapturedDetails(val date: String, val data: SignPageData)
+        private val capturedDetailsByAccount = ConcurrentHashMap<String, CapturedDetails>()
 
-        internal fun rememberCapturedDetails(accountHash: Int?, data: SignPageData) {
+        internal fun rememberCapturedDetails(accountHash: String?, data: SignPageData, date: String) {
             if (accountHash == null) return
-            capturedDetailsByAccount[accountHash] = data
+            capturedDetailsByAccount[accountHash] = CapturedDetails(date, data)
         }
 
-        internal fun getCapturedDetails(accountHash: Int?): SignPageData? =
-            accountHash?.let { capturedDetailsByAccount[it] }
+        internal fun getCapturedDetails(accountHash: String?, date: String): SignPageData? =
+            accountHash?.let { capturedDetailsByAccount[it] }?.takeIf { it.date == date }?.data
 
         internal fun clearCapturedDetails() {
             capturedDetailsByAccount.clear()
+        }
+    }
+
+    private fun snapshotKey(account: String) = stringPreferencesKey("sign_calendar_v1_$account")
+
+    internal suspend fun getCachedSnapshot(account: String, date: Int): SignCalendarSnapshot? =
+        GlobalData.dataStore?.data?.first()?.get(snapshotKey(account))
+            ?.let { SignCalendarSnapshot.decode(it, date) }
+
+    internal suspend fun storeSnapshot(account: String, snapshot: SignCalendarSnapshot) {
+        if (account != AutoSignManager.getCurrentAccountHash() ||
+            snapshot.today != AutoSignManager.getServerTodayPublic().replace("-", "").toInt()) return
+        GlobalData.dataStore?.edit { preferences ->
+            if (account != AutoSignManager.getCurrentAccountHash() ||
+                snapshot.today != AutoSignManager.getServerTodayPublic().replace("-", "").toInt()) return@edit
+            val key = snapshotKey(account)
+            val previous = preferences[key]?.let { SignCalendarSnapshot.decode(it, snapshot.today) }
+            preferences[key] = (previous?.merge(snapshot) ?: snapshot).encode()
         }
     }
 
@@ -61,13 +84,14 @@ class SignRepository internal constructor(
 
     suspend fun getDetails(year: Int, month: Int): SignPageData = withContext(Dispatchers.IO) {
         val account = AutoSignManager.getCurrentAccountHash()
-        val current = AutoSignManager.getServerTodayPublic().take(7).replace("-", "").toInt()
+        val date = AutoSignManager.getServerTodayPublic()
+        val current = date.take(7).replace("-", "").toInt()
         val url = if (year * 100 + month == current) SIGN_URL else "$SIGN_URL&y=$year&m=$month"
         val html = api.fetch(url).string()
         val details = SignPageParser.parse(html)
-        if (account != null && account == AutoSignManager.getCurrentAccountHash()) {
-            rememberCapturedDetails(account, details)
-            AutoSignManager.captureSignPageHtml(html)
+        if (account != null && account == AutoSignManager.getCurrentAccountHash() && date == AutoSignManager.getServerTodayPublic()) {
+            rememberCapturedDetails(account, details, date)
+            if (year * 100 + month == current) AutoSignManager.captureSignPageHtml(html)
         }
         details
     }

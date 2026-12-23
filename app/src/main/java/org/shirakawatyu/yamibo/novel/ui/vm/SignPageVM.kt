@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.shirakawatyu.yamibo.novel.bean.SignCalendarDay
 import org.shirakawatyu.yamibo.novel.bean.SignPageData
+import org.shirakawatyu.yamibo.novel.repository.SignCalendarSnapshot
 import org.shirakawatyu.yamibo.novel.repository.SignRepository
 import org.shirakawatyu.yamibo.novel.util.AutoSignManager
 import org.shirakawatyu.yamibo.novel.util.TodaySignStatus
@@ -54,7 +55,7 @@ data class SignPageState(
     val error: String? = null
 ) {
     val canGoToNextMonth: Boolean get() = year.toLong() * 100 + month < today / 100
-    val signedToday get() = today in signedDates || details?.signedToday == true
+    val signedToday get() = today in signedDates || details?.let { it.year * 100 + it.month == today / 100 && it.signedToday } == true
     val streakDays: Int
         get() = computeSignStreak(
             signedDates = if (signedToday) signedDates + today else signedDates,
@@ -91,75 +92,88 @@ class SignPageVM(
     private val _state = MutableStateFlow(SignPageState())
     val state = _state.asStateFlow()
     private var request: Job? = null
-    private var account: Int? = null
+    private var account: String? = null
 
-    fun load(year: Int = state.value.year, month: Int = state.value.month) {
+    fun load(year: Int = state.value.year, month: Int = state.value.month, forceRefresh: Boolean = false) {
         request?.cancel()
         val hash = AutoSignManager.getCurrentAccountHash()
         val date = AutoSignManager.getServerTodayPublic()
         val today = date.replace("-", "").toInt()
-        val (safeYear, safeMonth) = boundedSignMonth(year, month, today)
-        val capturedDetails = SignRepository.getCapturedDetails(hash)
         val previous = state.value
-        _state.value = if (account != hash || previous.today != today) {
-            SignPageState(today = today, details = capturedDetails, loading = true)
-        } else {
-            previous.copy(
-                year = safeYear,
-                month = safeMonth,
-                details = previous.details ?: capturedDetails,
-                loading = true,
-                error = null
-            )
-        }
+        val changed = account != hash || previous.today != today
+        val (safeYear, safeMonth) = boundedSignMonth(
+            if (changed) today / 10000 else year,
+            if (changed) today / 100 % 100 else month,
+            today
+        )
         account = hash
-        val target = state.value
+        if (hash == null) {
+            _state.value = SignPageState(today = today, error = "请先登录。")
+            return
+        }
+        val captured = SignRepository.getCapturedDetails(hash, date)
+        _state.value = if (changed) {
+            SignPageState(today = today, details = captured, loading = true)
+        } else {
+            previous.copy(year = safeYear, month = safeMonth, details = captured ?: previous.details, loading = true, error = null)
+        }
+        fun ensureCurrent() {
+            if (hash != AutoSignManager.getCurrentAccountHash() || date != AutoSignManager.getServerTodayPublic()) {
+                _state.value = SignPageState(error = "账号或日期已变化，请下拉刷新。")
+                throw CancellationException()
+            }
+        }
         request = viewModelScope.launch {
-            // 公告、全站记录与打卡动态仅作补充，验证或超时不影响月历与直接打卡入口。
-            launch {
+            val cache = try {
+                repository.getCachedSnapshot(hash, today)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            ensureCurrent()
+            val signedToday = AutoSignManager.getCachedTodaySignStatus(hash, date) == TodaySignStatus.SIGNED
+            ensureCurrent()
+            _state.value = state.value.copy(signedDates = state.value.signedDates + cache?.signedDates.orEmpty() +
+                if (signedToday) setOf(today) else emptySet())
+            if (!forceRefresh && cache?.covers(safeYear, safeMonth) == true) {
+                _state.value = state.value.copy(loading = false)
+                return@launch
+            }
+            val detailsJob = launch {
                 try {
-                    val details = repository.getDetails(target.year, target.month)
-                    if (hash == AutoSignManager.getCurrentAccountHash()) {
-                        _state.value = state.value.copy(details = details)
-                    }
+                    val details = repository.getDetails(safeYear, safeMonth)
+                    ensureCurrent()
+                    val pluginDates = details.calendar.filterNotNull().filter { it.signed }
+                        .map { details.year * 10000 + details.month * 100 + it.day }.filter { it <= today }
+                    _state.value = state.value.copy(details = details, signedDates = state.value.signedDates + pluginDates)
+                    if (state.value.signedToday) AutoSignManager.saveTodaySignStatus(hash, date, TodaySignStatus.SIGNED)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    // 保留当前账号已捕获的可见网页快照，不清空已有全站记录。
-                    if (hash == AutoSignManager.getCurrentAccountHash()) {
-                        val fallback = state.value.details ?: SignRepository.getCapturedDetails(hash)
-                        _state.value = state.value.copy(details = fallback)
-                    }
+                    ensureCurrent()
                 }
             }
             try {
-                if (hash != null && AutoSignManager.getCachedTodaySignStatus(hash, date) == TodaySignStatus.SIGNED &&
-                    hash == AutoSignManager.getCurrentAccountHash()) {
-                    _state.value = state.value.copy(signedDates = state.value.signedDates + today)
+                val confirmedDates = mutableSetOf<Int>()
+                repository.signedDates(safeYear, safeMonth).collect { dates ->
+                    ensureCurrent()
+                    confirmedDates.addAll(dates.filter { it <= today })
+                    _state.value = state.value.copy(signedDates = state.value.signedDates + confirmedDates)
+                    if (today in dates) AutoSignManager.saveTodaySignStatus(hash, date, TodaySignStatus.SIGNED)
                 }
-                repository.signedDates(target.year, target.month).collect { dates ->
-                    if (hash != AutoSignManager.getCurrentAccountHash() ||
-                        date != AutoSignManager.getServerTodayPublic()) {
-                        _state.value = SignPageState(error = "账号或日期已变化，请下拉刷新。")
-                        throw CancellationException()
-                    }
-                    _state.value = state.value.copy(signedDates = state.value.signedDates + dates)
-                    if (hash != null && today in dates) {
-                        AutoSignManager.saveTodaySignStatus(hash, date, TodaySignStatus.SIGNED)
-                    }
-                }
+                detailsJob.join()
+                ensureCurrent()
+                runCatching {
+                    repository.storeSnapshot(hash, SignCalendarSnapshot(today, safeYear * 100 + safeMonth, state.value.signedDates))
+                }.onFailure { if (it is CancellationException) throw it }
+                if (state.value.signedToday) AutoSignManager.saveTodaySignStatus(hash, date, TodaySignStatus.SIGNED)
                 _state.value = state.value.copy(loading = false)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                _state.value = if (hash != AutoSignManager.getCurrentAccountHash()) {
-                    SignPageState(error = "账号已变化，请下拉刷新。")
-                } else {
-                    state.value.copy(
-                        loading = false,
-                        error = "积分流水未能完整加载，打卡记录可能不全。可下拉刷新。"
-                    )
-                }
+                ensureCurrent()
+                _state.value = state.value.copy(loading = false, error = "积分流水未完整加载，打卡记录可能不全，请下拉刷新。")
             }
         }
     }

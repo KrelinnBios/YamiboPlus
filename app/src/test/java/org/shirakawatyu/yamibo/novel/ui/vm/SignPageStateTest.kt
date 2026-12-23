@@ -60,9 +60,10 @@ class SignPageStateTest {
             <table id="tablebody"><tr><td><div class="day">18</div></td></tr></table>
             <div id="tblist"><div class="hui-media-content"><a href="home.php?mod=space&uid=9">坛友A</a></div></div>
         """)
-        SignRepository.rememberCapturedDetails(1001, dataA)
-        assertEquals("坛友A", SignRepository.getCapturedDetails(1001)?.records?.single()?.username)
-        assertNull(SignRepository.getCapturedDetails(1002))
+        SignRepository.rememberCapturedDetails("1001", dataA, "2026-12-24")
+        assertEquals("坛友A", SignRepository.getCapturedDetails("1001", "2026-12-24")?.records?.single()?.username)
+        assertNull(SignRepository.getCapturedDetails("1002", "2026-12-24"))
+        assertNull(SignRepository.getCapturedDetails("1001", "2026-12-25"))
         SignRepository.clearCapturedDetails()
     }
 }
