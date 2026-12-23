@@ -9,10 +9,12 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.shirakawatyu.yamibo.novel.bean.space.ReplyCursor
 import org.shirakawatyu.yamibo.novel.bean.space.SpaceListItem
 import org.shirakawatyu.yamibo.novel.bean.space.SpaceListRequest
@@ -31,6 +33,7 @@ class SpaceListVM(
         val items: List<SpaceListItem> = emptyList(),
         val page: Int = 1,
         val isLoading: Boolean = false,
+        val hasLoaded: Boolean = false,
         val isLoadingMore: Boolean = false,
         val error: String? = null,
         val needsRefresh: Boolean = false,
@@ -95,6 +98,7 @@ class SpaceListVM(
                 items = cached.items,
                 page = 1,
                 isLoading = false,
+                hasLoaded = true,
                 hasMore = cached.hasMore,
                 replyCursor = cached.replyCursor,
                 previousUrl = cached.previousUrl,
@@ -118,18 +122,58 @@ class SpaceListVM(
         load(request, refresh = true)
     }
 
+    fun activateSpaceContentTab(request: SpaceListRequest) {
+        val selected = requestWithUid(request)
+        // Hidden content tabs must not hold foreground network slots (including category
+        // enrichment); keep their successfully loaded rows for instant navigation back.
+        val otherTabs = (jobs.keys + loadMoreJobs.keys + blogCategoryJobs.keys)
+            .filter { it.kind == selected.kind && it != selected }
+            .distinct()
+        otherTabs.forEach { key ->
+            val loading = jobs.remove(key)
+            val appending = loadMoreJobs.remove(key)
+            blogCategoryJobs.remove(key)?.cancel()
+            val wasLoading = loading?.isActive == true
+            loading?.cancel()
+            appending?.cancel()
+            states[key]?.let { state ->
+                states[key] = state.copy(
+                    isLoading = false,
+                    isLoadingMore = false,
+                    needsRefresh = state.needsRefresh || wasLoading
+                )
+            }
+        }
+        load(selected)
+        states[selected]?.takeIf {
+            !it.isLoading && !it.needsRefresh && blogCategoryJobs[selected]?.isActive != true
+        }?.let { enrichFriendBlogCategories(selected, it.items) }
+    }
+
+    private suspend fun <T : Any> fetchList(request: SpaceListRequest, block: suspend () -> T): T =
+        if (request.kind in setOf(SpacePageKind.BLOG, SpacePageKind.DOING)) {
+            withTimeoutOrNull(25_000L) { withContext(Dispatchers.IO) { block() } }
+                ?: throw IllegalStateException("列表加载超时，请重试")
+        } else withContext(Dispatchers.IO) { block() }
+
     fun load(request: SpaceListRequest, refresh: Boolean = false) {
         val baseRequest = requestWithUid(request)
         val current = states[baseRequest] ?: TabState()
-        if (!refresh && !current.needsRefresh && (current.isLoading || current.items.isNotEmpty())) return
-        if (!refresh) {
+        if (!refresh && !current.needsRefresh &&
+            (jobs[baseRequest]?.isActive == true ||
+                (baseRequest.kind !in setOf(SpacePageKind.BLOG, SpacePageKind.DOING) && current.items.isNotEmpty()) ||
+                (baseRequest.kind in setOf(SpacePageKind.BLOG, SpacePageKind.DOING) && current.hasLoaded && current.error == null))
+        ) return
+        val forceRefresh = refresh || current.needsRefresh
+        if (!forceRefresh) {
             repository.getCachedList(baseRequest, 1)?.let { cached ->
-                jobs[baseRequest]?.cancel()
+                jobs.remove(baseRequest)?.cancel()
                 loadMoreJobs.remove(baseRequest)?.cancel()
                 states[baseRequest] = current.copy(
                     items = cached.items,
                     page = 1,
                     isLoading = false,
+                    hasLoaded = true,
                     isLoadingMore = false,
                     needsRefresh = false,
                     appendFailed = false,
@@ -146,9 +190,10 @@ class SpaceListVM(
                 return
             }
         }
-        jobs[baseRequest]?.cancel()
+        jobs.remove(baseRequest)?.cancel()
         loadMoreJobs.remove(baseRequest)?.cancel()
-        jobs[baseRequest] = viewModelScope.launch {
+        blogCategoryJobs.remove(baseRequest)?.cancel()
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             states[baseRequest] = current.copy(
                 isLoading = true,
                 isLoadingMore = false,
@@ -157,14 +202,15 @@ class SpaceListVM(
                 error = null
             )
             try {
-                val result = withContext(Dispatchers.IO) {
-                    repository.getList(baseRequest, 1, forceRefresh = refresh)
+                val result = fetchList(baseRequest) {
+                    repository.getList(baseRequest, 1, forceRefresh = forceRefresh)
                 }
                 val previous = states[baseRequest] ?: current
                 states[baseRequest] = previous.copy(
                     items = if (baseRequest.kind == SpacePageKind.NOTICE) preserveUnreadNotices(result.items) else result.items,
                     page = 1,
                     isLoading = false,
+                    hasLoaded = true,
                     hasMore = result.hasMore,
                     replyCursor = result.replyCursor,
                     previousUrl = result.previousUrl,
@@ -175,6 +221,12 @@ class SpaceListVM(
                 enrichFriendBlogCategories(baseRequest, result.items)
                 enrichUserThreadTimes(baseRequest, result.items)
             } catch (e: CancellationException) {
+                // Do not leave a still-selected tab permanently showing a spinner.
+                if (jobs[baseRequest] === coroutineContext[Job]) {
+                    val previous = states[baseRequest] ?: current
+                    states[baseRequest] = previous.copy(isLoading = false, needsRefresh = true,
+                        error = "加载已取消，请重试")
+                }
                 throw e
             } catch (e: Exception) {
                 val previous = states[baseRequest] ?: current
@@ -182,20 +234,24 @@ class SpaceListVM(
                     isLoading = false,
                     error = e.message ?: "加载失败"
                 )
+            } finally {
+                if (jobs[baseRequest] === coroutineContext[Job]) jobs.remove(baseRequest)
             }
         }
+        jobs[baseRequest] = job
+        job.start()
     }
 
     fun loadMore(request: SpaceListRequest, append: Boolean = false) {
         val baseRequest = requestWithUid(request)
         val current = states[baseRequest] ?: return
         if (current.isLoading || current.isLoadingMore || !current.hasMore) return
-        loadMoreJobs[baseRequest]?.cancel()
-        loadMoreJobs[baseRequest] = viewModelScope.launch {
+        loadMoreJobs.remove(baseRequest)?.cancel()
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             val nextPage = current.page + 1
             states[baseRequest] = current.copy(isLoadingMore = true, appendFailed = false, error = null)
             try {
-                val result = withContext(Dispatchers.IO) {
+                val result = fetchList(baseRequest) {
                     if (current.replyCursor != null) {
                         repository.getRepliesWithPostComments(baseRequest, current.replyCursor)
                     } else {
@@ -218,6 +274,10 @@ class SpaceListVM(
                 enrichFriendBlogCategories(baseRequest, result.items)
                 enrichUserThreadTimes(baseRequest, result.items)
             } catch (e: CancellationException) {
+                if (loadMoreJobs[baseRequest] === coroutineContext[Job]) {
+                    val now = states[baseRequest] ?: current
+                    states[baseRequest] = now.copy(isLoadingMore = false, error = "加载已取消，请重试")
+                }
                 throw e
             } catch (e: Exception) {
                 val now = states[baseRequest] ?: current
@@ -226,21 +286,25 @@ class SpaceListVM(
                     appendFailed = append,
                     error = e.message ?: "加载失败"
                 )
+            } finally {
+                if (loadMoreJobs[baseRequest] === coroutineContext[Job]) loadMoreJobs.remove(baseRequest)
             }
         }
+        loadMoreJobs[baseRequest] = job
+        job.start()
     }
 
     fun loadPrevious(request: SpaceListRequest) {
         val baseRequest = requestWithUid(request)
         val current = states[baseRequest] ?: return
         if (current.isLoading || current.isLoadingMore || current.previousUrl == null) return
-        loadMoreJobs[baseRequest]?.cancel()
-        loadMoreJobs[baseRequest] = viewModelScope.launch {
+        loadMoreJobs.remove(baseRequest)?.cancel()
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             val previousUrl = current.previousUrl ?: return@launch
             val previousPage = (current.page - 1).coerceAtLeast(1)
             states[baseRequest] = current.copy(isLoadingMore = true, error = null)
             try {
-                val result = withContext(Dispatchers.IO) {
+                val result = fetchList(baseRequest) {
                     repository.getListByUrl(baseRequest, previousUrl)
                 }
                 val now = states[baseRequest] ?: current
@@ -257,6 +321,10 @@ class SpaceListVM(
                 enrichFriendBlogCategories(baseRequest, result.items)
                 enrichUserThreadTimes(baseRequest, result.items)
             } catch (e: CancellationException) {
+                if (loadMoreJobs[baseRequest] === coroutineContext[Job]) {
+                    val now = states[baseRequest] ?: current
+                    states[baseRequest] = now.copy(isLoadingMore = false, error = "加载已取消，请重试")
+                }
                 throw e
             } catch (e: Exception) {
                 val now = states[baseRequest] ?: current
@@ -264,8 +332,12 @@ class SpaceListVM(
                     isLoadingMore = false,
                     error = e.message ?: "加载失败"
                 )
+            } finally {
+                if (loadMoreJobs[baseRequest] === coroutineContext[Job]) loadMoreJobs.remove(baseRequest)
             }
         }
+        loadMoreJobs[baseRequest] = job
+        job.start()
     }
 
     fun createDoing(

@@ -98,6 +98,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
@@ -110,9 +111,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.shirakawatyu.yamibo.novel.util.network.ForumImageSessionPolicy
 import androidx.activity.ComponentActivity
 import androidx.navigation.NavController
+import androidx.navigation.NavBackStackEntry
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
@@ -146,13 +150,34 @@ fun SpaceAvatar(
     url: String?,
     size: Int,
     modifier: Modifier = Modifier,
-    border: BorderStroke? = null
+    border: BorderStroke? = null,
+    avatarRetryGeneration: Int? = 0
 ) {
     val context = LocalContext.current
     val sizePx = with(LocalDensity.current) { size.dp.roundToPx() }
-    var loadFailed by remember(url) { mutableStateOf(false) }
-    val request = remember(context, url, sizePx) {
-        url?.takeIf(String::isNotBlank)?.let { target ->
+    val canRetryAvatar = avatarRetryGeneration != null && ForumImageSessionPolicy.isForumAvatarUrl(url)
+    val candidates = remember(url, canRetryAvatar) {
+        if (canRetryAvatar) spaceAvatarCandidates(url)
+        else listOfNotNull(url?.takeIf(String::isNotBlank))
+    }
+    var state by remember(url, sizePx) { mutableStateOf(AvatarLoadState()) }
+    var appliedGeneration by remember(url, sizePx) { mutableStateOf(avatarRetryGeneration) }
+    LaunchedEffect(avatarRetryGeneration) {
+        if (appliedGeneration != avatarRetryGeneration) {
+            appliedGeneration = avatarRetryGeneration
+            state = state.onRefresh(candidates.size)
+        }
+    }
+    LaunchedEffect(state, candidates) {
+        if (canRetryAvatar && state.shouldRetry(candidates.size)) {
+            delay(1500)
+            state = state.onRetry(candidates.size)
+        }
+    }
+    val activeState = state
+    val target = if (activeState.blocked) null else candidates.getOrNull(activeState.attempt)
+    val request = remember(context, target, sizePx, activeState.retried) {
+        target?.let { target ->
             ImageRequest.Builder(context)
                 .data(target)
                 .size(sizePx, sizePx)
@@ -167,13 +192,23 @@ fun SpaceAvatar(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = border
     ) {
-        if (request != null && !loadFailed) {
+        if (request != null) {
             AsyncImage(
                 model = request,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                onError = { loadFailed = true },
-                onSuccess = { loadFailed = false },
+                onError = { error ->
+                    if (state == activeState) {
+                        val failure = error.result.throwable
+                        ForumImageSessionPolicy.recordAvatarFailure(url, failure)
+                        state = state.onFailure(
+                            retryable = canRetryAvatar &&
+                                ForumImageSessionPolicy.isRetryableAvatarFailure(failure),
+                            stop = ForumImageSessionPolicy.shouldStopImageFallback(failure)
+                        )
+                    }
+                },
+                onSuccess = { if (state == activeState) state = state.copy(loaded = true) },
                 modifier = Modifier.fillMaxSize()
             )
         } else {
@@ -258,20 +293,24 @@ fun NativeSpaceListPage(
         }
     }
 
-    val entry = remember(navController) { navController.currentBackStackEntry }
+    // The destination owns this composition, even when another entry is current during navigation.
+    val entry = LocalLifecycleOwner.current as? NavBackStackEntry
     val isMessageTab = currentRequest.kind == SpacePageKind.PRIVATE_MESSAGE ||
         currentRequest.kind == SpacePageKind.NOTICE
-    LaunchedEffect(currentRequest) {
+    LaunchedEffect(currentRequest, entry) {
         if (isMessageTab && entry != null) {
             entry.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 viewModel.load(currentRequest, refresh = true)
             }
-        } else if (currentRequest.kind == SpacePageKind.BLOG && entry != null) {
-            entry.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                if (entry.savedStateHandle.remove<Boolean>(BLOG_REFRESH_ON_RETURN) == true) {
-                    viewModel.refreshAfterBlogEditor(currentRequest)
-                } else {
-                    viewModel.load(currentRequest)
+        } else if (currentRequest.kind in setOf(SpacePageKind.BLOG, SpacePageKind.DOING)) {
+            // Changing tabs is not a navigation lifecycle event. Start the selected tab
+            // immediately; only the editor-return signal waits for the destination to resume.
+            viewModel.activateSpaceContentTab(currentRequest)
+            if (entry != null && currentRequest.kind == SpacePageKind.BLOG) {
+                entry.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    if (entry.savedStateHandle.remove<Boolean>(BLOG_REFRESH_ON_RETURN) == true) {
+                        viewModel.refreshAfterBlogEditor(currentRequest)
+                    }
                 }
             }
         } else {
@@ -282,6 +321,7 @@ fun NativeSpaceListPage(
     val pullState = rememberPullToRefreshState()
     val refreshScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    var avatarRetryGeneration by remember(currentRequest) { mutableIntStateOf(0) }
     val bottomNavBarVM: BottomNavBarVM? = if (showBottomNavBar) {
         viewModel(viewModelStoreOwner = LocalContext.current as ComponentActivity)
     } else {
@@ -291,7 +331,10 @@ fun NativeSpaceListPage(
         ObserveBottomBarLazyListScroll(listState, navVM)
         LaunchedEffect(navVM, currentRequest) {
             navVM.refreshEvent.collect { index ->
-                if (index == 3) viewModel.load(currentRequest, refresh = true)
+                if (index == 3) {
+                    avatarRetryGeneration++
+                    viewModel.load(currentRequest, refresh = true)
+                }
             }
         }
     }
@@ -517,7 +560,10 @@ fun NativeSpaceListPage(
                 Text(failure, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
                 TextButton(onClick = {
                     if (state.appendFailed) viewModel.loadMore(currentRequest, append = true)
-                    else viewModel.load(currentRequest, refresh = true)
+                    else {
+                        avatarRetryGeneration++
+                        viewModel.load(currentRequest, refresh = true)
+                    }
                 }) { Text("重试") }
             }
         }
@@ -536,7 +582,10 @@ fun NativeSpaceListPage(
                     message = failure,
                     onRetry = {
                         if (state.appendFailed) viewModel.loadMore(currentRequest, append = true)
-                        else viewModel.load(currentRequest, refresh = true)
+                        else {
+                            avatarRetryGeneration++
+                            viewModel.load(currentRequest, refresh = true)
+                        }
                     }
                 )
             }
@@ -550,11 +599,12 @@ fun NativeSpaceListPage(
                             fontSize = 14.sp
                         )
                         // 空的私信和提醒列表也要能下拉检查新消息。
-                        if (!isMessageTab) return@content
+                        if (!isMessageTab && currentRequest.kind !in setOf(SpacePageKind.BLOG, SpacePageKind.DOING)) return@content
                     }
                     PullToRefreshBox(
                         isRefreshing = refreshing,
                         onRefresh = {
+                            avatarRetryGeneration++
                             viewModel.load(currentRequest, refresh = true)
                             if (isMessageTab) refreshScope.launch { bottomNavBarVM?.refreshMessageBadge() }
                         },
@@ -638,6 +688,7 @@ fun NativeSpaceListPage(
                                         onDoingDelete = { doingDeleteTarget = it },
                                         onOpenProfile = { navController.navigate("NativeUserProfilePage/$it") },
                                         showBlogAuthor = baseRequest.view != "me",
+                                        avatarRetryGeneration = avatarRetryGeneration,
                                         blogManageMode = blogManageMode && blog != null,
                                         blogSelected = isSelected,
                                         onDoingLongClick = blockTarget?.let { target -> { spaceBlockTarget = target } },
@@ -990,6 +1041,7 @@ private fun SpaceListItemRow(
     onDoingDelete: (DoingActionTarget) -> Unit,
     onOpenProfile: (String) -> Unit,
     showBlogAuthor: Boolean,
+    avatarRetryGeneration: Int,
     blogManageMode: Boolean,
     blogSelected: Boolean,
     onDoingLongClick: (() -> Unit)?,
@@ -999,10 +1051,11 @@ private fun SpaceListItemRow(
         is SpaceListItem.PrivateMessage -> PmItemRow(item, onClick, onOpenProfile)
         is SpaceListItem.Notice -> NoticeItemRow(item, onClick)
         is SpaceListItem.Friend -> FriendItemRow(item, onClick)
-        is SpaceListItem.Doing -> DoingItemRow(item, onDoingReply, onDoingDelete, onOpenProfile, onDoingLongClick)
+        is SpaceListItem.Doing -> DoingItemRow(item, onDoingReply, onDoingDelete, onOpenProfile, onDoingLongClick, avatarRetryGeneration)
         is SpaceListItem.Blog -> BlogItemRow(
             item = item,
             showAuthor = showBlogAuthor,
+            avatarRetryGeneration = avatarRetryGeneration,
             onClick = onClick,
             onOpenProfile = onOpenProfile,
             onLongClick = onBlogLongClick,
@@ -1196,7 +1249,8 @@ internal fun DoingItemRow(
     onReply: (DoingActionTarget) -> Unit,
     onDelete: (DoingActionTarget) -> Unit,
     onProfile: (String) -> Unit,
-    onLongClick: (() -> Unit)?
+    onLongClick: (() -> Unit)?,
+    avatarRetryGeneration: Int = 0
 ) {
     AccountListCard(
         modifier = if (onLongClick != null) Modifier.combinedClickable(onClick = {}, onLongClick = onLongClick)
@@ -1211,6 +1265,7 @@ internal fun DoingItemRow(
                 avatarUrl = item.avatarUrl,
                 authorName = item.name,
                 time = item.time,
+                avatarRetryGeneration = avatarRetryGeneration,
                 onOpenProfile = item.uid.takeIf { it.all { char -> char in '0'..'9' } && (it.toLongOrNull() ?: 0L) > 0L }
                     ?.let { uid -> { onProfile(uid) } }
             ) {
@@ -1340,12 +1395,14 @@ internal fun SpaceCompactAuthorHeader(
     authorName: String,
     time: String,
     onOpenProfile: (() -> Unit)?,
+    avatarRetryGeneration: Int? = 0,
     actions: @Composable () -> Unit = {}
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         val profileClick = if (onOpenProfile != null) Modifier.clickable(onClickLabel = "查看个人主页", onClick = onOpenProfile)
             else Modifier
-        SpaceAvatar(avatarUrl, 36, Modifier.clip(CircleShape).then(profileClick))
+        SpaceAvatar(avatarUrl, 36, Modifier.clip(CircleShape).then(profileClick),
+            avatarRetryGeneration = avatarRetryGeneration)
         Spacer(Modifier.width(9.dp))
         Column(Modifier.weight(1f).padding(end = 4.dp)) {
             Text(
@@ -1511,6 +1568,7 @@ private fun DoingReplyDialog(
 private fun BlogItemRow(
     item: SpaceListItem.Blog,
     showAuthor: Boolean,
+    avatarRetryGeneration: Int,
     onClick: () -> Unit,
     onOpenProfile: (String) -> Unit,
     onLongClick: (() -> Unit)?,
@@ -1565,6 +1623,7 @@ private fun BlogItemRow(
                     SpaceAvatar(
                         url = item.authorAvatarUrl,
                         size = 36,
+                        avatarRetryGeneration = avatarRetryGeneration,
                         modifier = Modifier.clip(CircleShape).nativeProfileClickable(item.authorUid, onOpenProfile)
                     )
                     Spacer(Modifier.width(9.dp))

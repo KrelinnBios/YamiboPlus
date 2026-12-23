@@ -44,6 +44,16 @@ object ForumImageSessionPolicy {
         return cleaned.toHttpUrlOrNull()?.let(::isTrustedForumOrigin) == true
     }
 
+    internal fun isForumAvatarUrl(url: HttpUrl): Boolean =
+        isTrustedForumOrigin(url) && url.encodedPath.let { path ->
+            path.equals("/uc_server/avatar.php", ignoreCase = true) ||
+                path.startsWith("/uc_server/data/avatar/", ignoreCase = true) ||
+                path.startsWith("/uc_server/images/noavatar", ignoreCase = true)
+        }
+
+    internal fun isForumAvatarUrl(url: String?): Boolean =
+        url?.toHttpUrlOrNull()?.let(::isForumAvatarUrl) == true
+
     internal fun isPublicForumStaticImage(url: HttpUrl): Boolean {
         if (!isTrustedForumOrigin(url)) return false
         val path = url.encodedPath
@@ -88,9 +98,34 @@ object ForumImageSessionPolicy {
 
     /** A missing avatar is a genuine placeholder; retry only transient network failures. */
     internal fun isRetryableAvatarFailure(error: Throwable): Boolean = when (error) {
-        is coil.network.HttpException -> error.response.code.let { it == 408 || it == 429 || it in 500..599 }
+        is coil.network.HttpException -> error.response.code.let { it == 408 || it in 500..599 }
         is java.io.IOException -> true
         else -> false
+    }
+
+    /** A refusal/rate limit is not a missing avatar. Do not try another URL automatically. */
+    internal fun shouldStopImageFallback(error: Throwable): Boolean =
+        (error as? coil.network.HttpException)?.response?.code?.let {
+            it in 400..499 && it !in setOf(404, 408, 410)
+        } ?: false
+
+    private val avatarFailureLogTimes = mutableMapOf<String, Long>()
+
+    /** Keep diagnostics local and bounded; never log a user id, cookie, or image link. */
+    @Synchronized
+    internal fun recordAvatarFailure(url: String?, error: Throwable) {
+        if (!isForumAvatarUrl(url)) return
+        val code = (error as? coil.network.HttpException)?.response?.code
+        if (code == 404 || code == 410) return
+        val reason = when {
+            code != null -> "HTTP $code"
+            error is java.io.IOException -> "网络异常"
+            else -> "图片加载异常"
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (avatarFailureLogTimes[reason]?.let { now - it < 60_000L } == true) return
+        avatarFailureLogTimes[reason] = now
+        org.shirakawatyu.yamibo.novel.util.AppErrorLog.record("论坛头像获取失败：$reason")
     }
 
     internal fun shouldAttachForumSession(url: HttpUrl): Boolean =

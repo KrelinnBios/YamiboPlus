@@ -111,6 +111,7 @@ import androidx.compose.runtime.getValue
 
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
@@ -174,6 +175,8 @@ import coil.compose.AsyncImage
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import me.saket.telephoto.zoomable.rememberZoomableImageState
+import me.saket.telephoto.zoomable.rememberZoomableState
+import me.saket.telephoto.zoomable.ZoomSpec
 import me.saket.telephoto.zoomable.coil.ZoomableAsyncImage
 import coil.size.Precision
 import kotlinx.coroutines.Dispatchers
@@ -2841,20 +2844,22 @@ private fun AuthorAvatarV2(
     var loaded by remember(avatarUrl, sizePx) { mutableStateOf(false) }
     var sawTransientFailure by remember(avatarUrl) { mutableStateOf(false) }
     var retriedTransientFailure by remember(avatarUrl) { mutableStateOf(false) }
+    var blocked by remember(avatarUrl) { mutableStateOf(false) }
     var appliedRetryGeneration by remember(avatarUrl) { mutableIntStateOf(retryGeneration) }
     LaunchedEffect(retryGeneration) {
         if (appliedRetryGeneration != retryGeneration) {
             appliedRetryGeneration = retryGeneration
             // Retry an exhausted chain, not an already visible/cached avatar.
-            if (candidates.isNotEmpty() && attempt >= candidates.size && !loaded) {
+            if (candidates.isNotEmpty() && (blocked || attempt >= candidates.size) && !loaded) {
+                blocked = false
                 sawTransientFailure = false
                 retriedTransientFailure = false
                 attempt = 0
             }
         }
     }
-    LaunchedEffect(attempt, sawTransientFailure, retriedTransientFailure) {
-        if (candidates.isNotEmpty() && attempt >= candidates.size &&
+    LaunchedEffect(attempt, sawTransientFailure, retriedTransientFailure, blocked) {
+        if (!blocked && candidates.isNotEmpty() && attempt >= candidates.size &&
             sawTransientFailure && !retriedTransientFailure
         ) {
             delay(1500)
@@ -2864,7 +2869,7 @@ private fun AuthorAvatarV2(
         }
     }
     val activeAttempt = attempt
-    val target = candidates.getOrNull(activeAttempt)
+    val target = if (blocked) null else candidates.getOrNull(activeAttempt)
     val request = remember(context, target, sizePx) {
         target?.let { url ->
             ImageRequest.Builder(context)
@@ -2888,8 +2893,11 @@ private fun AuthorAvatarV2(
                     onError = { error ->
                         if (attempt == activeAttempt) {
                             loaded = false
+                            val failure = error.result.throwable
+                            ForumImageSessionPolicy.recordAvatarFailure(avatarUrl, failure)
+                            blocked = ForumImageSessionPolicy.shouldStopImageFallback(failure)
                             sawTransientFailure = sawTransientFailure ||
-                                ForumImageSessionPolicy.isRetryableAvatarFailure(error.result.throwable)
+                                ForumImageSessionPolicy.isRetryableAvatarFailure(failure)
                             attempt = activeAttempt + 1
                         }
                     },
@@ -3610,6 +3618,7 @@ internal fun ForumImagePreviewDialog(
     val scope = rememberCoroutineScope()
     var showChrome by remember { mutableStateOf(true) }
     var isMultiTouch by remember { mutableStateOf(false) }
+    val zoomedPages = remember(preview.urls) { mutableStateMapOf<Int, Boolean>() }
     var viewportWidth by remember { mutableIntStateOf(0) }
     Dialog(
         onDismissRequest = onDismiss,
@@ -3648,29 +3657,37 @@ internal fun ForumImagePreviewDialog(
                     }
                 }
         ) {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                HorizontalPager(
-                    state = pagerState,
-                    modifier = Modifier.fillMaxSize(),
-                    pageSpacing = 16.dp,
-                    userScrollEnabled = canSwipeForumImages(preview.urls.size, isMultiTouch)
-                ) { page ->
-                    ZoomableForumImage(
-                        url = preview.urls[page],
-                        fallbackUrl = preview.fallbackUrls.getOrElse(page) { "" },
-                        cookie = cookie,
-                        onTap = { offset, isZoomed ->
-                            when (forumImagePreviewTap(showChrome, isZoomed, preview.urls.size, offset.x, viewportWidth)) {
-                                ForumImageTapAction.ToggleChrome -> showChrome = !showChrome
-                                ForumImageTapAction.Previous -> scope.launch {
-                                    pagerState.animateScrollToPage((pagerState.targetPage - 1).coerceAtLeast(0))
-                                }
-                                ForumImageTapAction.Next -> scope.launch {
-                                    pagerState.animateScrollToPage((pagerState.targetPage + 1).coerceAtMost(preview.urls.lastIndex))
-                                }
+            val imagePage: @Composable (Int) -> Unit = { page ->
+                ZoomableForumImage(
+                    url = preview.urls[page],
+                    fallbackUrl = preview.fallbackUrls.getOrElse(page) { "" },
+                    cookie = cookie,
+                    onZoomChanged = { zoomedPages[page] = it },
+                    onTap = { offset, isZoomed ->
+                        when (forumImagePreviewTap(showChrome, isZoomed, preview.urls.size, offset.x, viewportWidth)) {
+                            ForumImageTapAction.ToggleChrome -> showChrome = !showChrome
+                            ForumImageTapAction.Previous -> scope.launch {
+                                pagerState.animateScrollToPage((pagerState.targetPage - 1).coerceAtLeast(0))
+                            }
+                            ForumImageTapAction.Next -> scope.launch {
+                                pagerState.animateScrollToPage((pagerState.targetPage + 1).coerceAtMost(preview.urls.lastIndex))
                             }
                         }
-                    )
+                    }
+                )
+            }
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                if (preview.urls.size == 1) {
+                    imagePage(0)
+                } else if (preview.urls.isNotEmpty()) {
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize(),
+                        pageSpacing = 16.dp,
+                        userScrollEnabled = canSwipeForumImages(
+                            preview.urls.size, isMultiTouch, zoomedPages[pagerState.currentPage] == true
+                        )
+                    ) { page -> imagePage(page) }
                 }
             }
             if (showChrome) {
@@ -3749,6 +3766,7 @@ private fun ZoomableForumImage(
     url: String,
     fallbackUrl: String = "",
     cookie: String,
+    onZoomChanged: (Boolean) -> Unit,
     onTap: (Offset, Boolean) -> Unit
 ) {
     val context = LocalContext.current
@@ -3763,8 +3781,24 @@ private fun ZoomableForumImage(
     var retryNonce by remember(url, fallbackUrl, accountScope) { mutableIntStateOf(0) }
     val canUseFallback = fallbackUrl.isNotBlank() && fallbackUrl != url
     val activeUrl = if (useFallback && canUseFallback) fallbackUrl else url
-    var isImageLoading by remember(activeUrl, accountScope, retryNonce) { mutableStateOf(true) }
     var isImageError by remember(activeUrl, accountScope, retryNonce) { mutableStateOf(false) }
+    var timedOut by remember(activeUrl, accountScope, retryNonce) { mutableStateOf(false) }
+    var canAttemptFallback by remember(activeUrl, accountScope, retryNonce) { mutableStateOf(true) }
+    val zoomState = key(activeUrl, accountScope, retryNonce) {
+        rememberZoomableImageState(
+            rememberZoomableState(zoomSpec = ZoomSpec(maxZoomFactor = 6f))
+        )
+    }
+    LaunchedEffect(zoomState) {
+        snapshotFlow { (zoomState.zoomableState.zoomFraction ?: 0f) > 0.001f }
+            .collect { onZoomChanged(it) }
+    }
+    LaunchedEffect(zoomState, zoomState.isImageDisplayed) {
+        if (!zoomState.isImageDisplayed) {
+            delay(30_000)
+            if (!zoomState.isImageDisplayed) timedOut = true
+        }
+    }
 
     // As in the horizontal manga reader, keep Coil's loading/failed states outside Telephoto.
     // Retain the same authenticated request policy, scoped cache, fallback and explicit retry.
@@ -3777,15 +3811,17 @@ private fun ZoomableForumImage(
             accountScope = accountScope,
             forceNetworkRefresh = retryNonce > 0
         ).listener(
-            onStart = { isImageLoading = true; isImageError = false },
-            onSuccess = { _, _ -> isImageLoading = false; isImageError = false },
-            onError = { _, _ -> isImageLoading = false; isImageError = true },
-            onCancel = { isImageLoading = false }
+            onStart = { isImageError = false },
+            onSuccess = { _, _ -> isImageError = false },
+            onError = { _, result ->
+                canAttemptFallback = !ForumImageSessionPolicy.shouldStopImageFallback(result.throwable)
+                isImageError = true
+            }
         ).build()
     }
 
     LaunchedEffect(isImageError, activeUrl, retryNonce) {
-        if (isImageError && !useFallback && canUseFallback) useFallback = true
+        if (isImageError && !useFallback && canUseFallback && canAttemptFallback) useFallback = true
     }
 
     Box(
@@ -3793,7 +3829,6 @@ private fun ZoomableForumImage(
         contentAlignment = Alignment.Center
     ) {
         key(activeUrl, accountScope, retryNonce) {
-            val zoomState = rememberZoomableImageState()
             // 同漫画阅读器的原生 Telephoto，按实际图片边界拖动，支持双指及双击缩放。
             ZoomableAsyncImage(
                 model = request,
@@ -3807,12 +3842,15 @@ private fun ZoomableForumImage(
             )
         }
 
-        if (isImageLoading || (isImageError && !useFallback && canUseFallback)) {
+        val waitingForFallback = isImageError && !useFallback && canUseFallback && canAttemptFallback
+        val displayState = forumImageDisplayState(zoomState.isImageDisplayed, isImageError, timedOut, waitingForFallback)
+        if (displayState == ForumImageDisplayState.LOADING) {
             CircularProgressIndicator(Modifier.size(30.dp), strokeWidth = 2.dp, color = Color.White)
-        } else if (isImageError) {
+        } else if (displayState == ForumImageDisplayState.ERROR) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.Image, null, tint = Color.White)
-                Text("图片加载失败", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                Text(if (timedOut && !isImageError) "图片加载超时" else "图片加载失败",
+                    color = Color.White, style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = {
                     useFallback = false
                     retryNonce++

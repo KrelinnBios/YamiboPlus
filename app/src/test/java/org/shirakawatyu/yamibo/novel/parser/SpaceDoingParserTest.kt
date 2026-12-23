@@ -7,6 +7,23 @@ import org.shirakawatyu.yamibo.novel.bean.space.SpaceListItem
 import org.shirakawatyu.yamibo.novel.bean.space.SpacePageKind
 
 class SpaceDoingParserTest {
+    @Test fun desktopDoingFallsBackToAuthorUidWhenAvatarIsOmitted() {
+        val items = SpaceDesktopParser.parseListPage(SpacePageKind.DOING, """
+            <div class="xld xlda"><dl><dd class="ptm xs2"><a href="space-uid-10.html">作者</a><span>记录</span></dd></dl></div>
+        """).items
+        assertEquals("https://bbs.yamibo.com/uc_server/avatar.php?uid=10&size=small",
+            (items.single() as SpaceListItem.Doing).avatarUrl)
+    }
+
+    @Test fun desktopDoingPrefersDeferredAvatarSource() {
+        val items = SpaceDesktopParser.parseListPage(SpacePageKind.DOING, """
+            <div class="xld xlda"><dl><dd class="m avt"><img src="placeholder.gif" zsrc="uc_server/avatar.php?uid=10&amp;size=small"></dd>
+            <dd class="ptm xs2"><a href="space-uid-10.html">作者</a><span>记录</span></dd></dl></div>
+        """).items
+        assertEquals("https://bbs.yamibo.com/uc_server/avatar.php?uid=10&size=small",
+            (items.single() as SpaceListItem.Doing).avatarUrl)
+    }
+
     private fun row(uid: Int, name: String, em: Int, body: String = "内容") =
         """<li class="ptn pbn" style="padding-left: ${em}em;"><a class="lit" href="space-uid-$uid.html">$name</a>: $body</li>"""
 

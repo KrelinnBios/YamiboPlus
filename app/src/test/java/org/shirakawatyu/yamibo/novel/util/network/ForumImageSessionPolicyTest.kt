@@ -19,6 +19,15 @@ import org.junit.Test
 import org.shirakawatyu.yamibo.novel.global.YamiboRetrofit
 
 class ForumImageSessionPolicyTest {
+    @Test fun onlyTrustedPublicAvatarsUseTheLimitedRequestQueue() {
+        fun check(url: String) = ForumImageSessionPolicy.isForumAvatarUrl(Request.Builder().url(url).build().url)
+        assertTrue(check("https://bbs.yamibo.com/uc_server/avatar.php?uid=10&size=small"))
+        assertTrue(check("https://bbs.yamibo.com/uc_server/data/avatar/000/00/00/10_avatar_small.jpg"))
+        assertFalse(check("https://bbs.yamibo.com/attachment/forum/test.jpg"))
+        assertFalse(check("https://example.com/uc_server/avatar.php"))
+        assertFalse(check("https://bbs.yamibo.com:8443/uc_server/avatar.php"))
+    }
+
     @Test
     fun avatarRetryDistinguishesTemporaryErrorsFromMissingOrForbiddenImages() {
         fun http(code: Int): Throwable = coil.network.HttpException(
@@ -28,9 +37,11 @@ class ForumImageSessionPolicyTest {
         )
         assertTrue(ForumImageSessionPolicy.isRetryableAvatarFailure(java.net.SocketTimeoutException()))
         assertTrue(ForumImageSessionPolicy.isRetryableAvatarFailure(java.net.UnknownHostException()))
-        listOf(408, 429, 500, 503).forEach { assertTrue(ForumImageSessionPolicy.isRetryableAvatarFailure(http(it))) }
-        listOf(400, 401, 403, 404, 410).forEach { assertFalse(ForumImageSessionPolicy.isRetryableAvatarFailure(http(it))) }
+        listOf(408, 500, 503).forEach { assertTrue(ForumImageSessionPolicy.isRetryableAvatarFailure(http(it))) }
+        listOf(400, 401, 403, 404, 405, 410, 429).forEach { assertFalse(ForumImageSessionPolicy.isRetryableAvatarFailure(http(it))) }
         assertFalse(ForumImageSessionPolicy.isRetryableAvatarFailure(IllegalArgumentException("bad image")))
+        listOf(401, 403, 405, 429).forEach { assertTrue(ForumImageSessionPolicy.shouldStopImageFallback(http(it))) }
+        listOf(404, 408, 410, 500).forEach { assertFalse(ForumImageSessionPolicy.shouldStopImageFallback(http(it))) }
     }
     private val fakeAuthA = "${org.shirakawatyu.yamibo.novel.util.YamiboSession.AUTHENTICATION_COOKIE_NAME}=mockA; abymg_id=waf1"
     private val fakeAuthB = "${org.shirakawatyu.yamibo.novel.util.YamiboSession.AUTHENTICATION_COOKIE_NAME}=mockB; abymg_id=waf1"

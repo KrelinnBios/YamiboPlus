@@ -17,6 +17,7 @@ class ForumImagePreviewGesturePolicyTest {
     fun multipleImagesKeepSwipeButNeverWhilePinching() {
         assertTrue(canSwipeForumImages(3, false))
         assertFalse(canSwipeForumImages(3, true))
+        assertFalse(canSwipeForumImages(3, false, isZoomed = true))
     }
 
     @Test
@@ -37,5 +38,13 @@ class ForumImagePreviewGesturePolicyTest {
     fun unmeasuredViewportCannotTriggerPageTurn() {
         assertEquals(ForumImageTapAction.ToggleChrome, forumImagePreviewTap(false, false, 3, 1f, 0))
         assertEquals(ForumImageTapAction.ToggleChrome, forumImagePreviewTap(false, false, 3, Float.NaN, 1000))
+    }
+    @Test fun blackImageAreaNeverLosesItsLoadingOrRetryState() {
+        assertEquals(ForumImageDisplayState.LOADING, forumImageDisplayState(false, false, false, false))
+        assertEquals(ForumImageDisplayState.LOADING, forumImageDisplayState(false, true, false, true))
+        assertEquals(ForumImageDisplayState.ERROR, forumImageDisplayState(false, true, false, false))
+        assertEquals(ForumImageDisplayState.ERROR, forumImageDisplayState(false, false, true, false))
+        assertEquals(ForumImageDisplayState.DISPLAYED, forumImageDisplayState(true, false, false, false))
+        assertEquals(ForumImageDisplayState.DISPLAYED, forumImageDisplayState(true, true, true, false))
     }
 }

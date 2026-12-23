@@ -17,6 +17,7 @@ import org.shirakawatyu.yamibo.novel.constant.RequestConfig
 import org.shirakawatyu.yamibo.novel.global.GlobalData
 import org.shirakawatyu.yamibo.novel.global.YamiboRetrofit
 import org.shirakawatyu.yamibo.novel.ui.vm.ReplyDraftStore
+import org.shirakawatyu.yamibo.novel.util.network.ForumImageSessionPolicy
 import org.shirakawatyu.yamibo.novel.util.network.ForumAvatarStaticUrlMapper
 import org.shirakawatyu.yamibo.novel.util.network.ForumProtectedImageCacheScopeInterceptor
 import org.shirakawatyu.yamibo.novel.util.network.NetworkPreWarmer
@@ -117,6 +118,16 @@ class YamiboApplication : Application(), ImageLoaderFactory {
             )
         }
 
+        // Keep small public-avatar requests from queueing behind large reader images,
+        // while limiting the burst against the forum's avatar endpoint.
+        val coilAvatarClient by lazy {
+            YamiboRetrofit.configureCoilClient(
+                base = YamiboRetrofit.okHttpClient,
+                maxRequestsPerHost = 6,
+                extraInterceptors = listOf(BrotliInterceptor)
+            )
+        }
+
         val coilThreadClient by lazy {
             YamiboRetrofit.configureCoilClient(
                 base = YamiboRetrofit.threadOkHttpClient,
@@ -144,10 +155,10 @@ class YamiboApplication : Application(), ImageLoaderFactory {
             .diskCachePolicy(coil.request.CachePolicy.ENABLED)
             .callFactory { request ->
                 val url = request.url.toString()
-                if (url.contains("attachment/forum", ignoreCase = true)) {
-                    coilThreadClient.newCall(request)
-                } else {
-                    coilDefaultClient.newCall(request)
+                when {
+                    ForumImageSessionPolicy.isForumAvatarUrl(request.url) -> coilAvatarClient.newCall(request)
+                    url.contains("attachment/forum", ignoreCase = true) -> coilThreadClient.newCall(request)
+                    else -> coilDefaultClient.newCall(request)
                 }
             }
             .crossfade(false)

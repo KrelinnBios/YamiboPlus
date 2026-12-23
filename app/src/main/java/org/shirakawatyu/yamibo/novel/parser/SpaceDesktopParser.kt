@@ -124,8 +124,8 @@ object SpaceDesktopParser {
                 authorAvatarUrl = item.selectFirst(
                     "a[href*='space-uid-'] img, " +
                         "a[href*='mod=space'][href*='uid=']:not([href*='do=blog']) img, " +
-                        "img[src*='avatar'], img[zsrc*='avatar']"
-                )?.let(::avatarUrl)
+                        "img[src*='avatar'], img[zsrc*='avatar'], img[data-src*='avatar']"
+                )?.let(::listAvatarUrl)
                     ?: authorUid.takeIf(String::isNotBlank)
                         ?.let { "$ORIGIN/uc_server/avatar.php?uid=$it&size=small" },
                 visibilityText = extractBlogVisibilityText(metadataTexts),
@@ -171,7 +171,8 @@ object SpaceDesktopParser {
                 uid = uid,
                 name = user.text().trim(),
                 avatarUrl = item.selectFirst("dd.m.avt img, .avatar img, .mimg img")
-                    ?.let(::avatarUrl),
+                    ?.let(::listAvatarUrl)
+                    ?: "$ORIGIN/uc_server/avatar.php?uid=$uid&size=small",
                 // 评论也使用 .xg1；只取条目底部的发布时间，避免误取第一条评论时间。
                 time = item.selectFirst("dd.ptn.xg1 > span.y, .mtime > span, .mtime")
                     ?.text()
@@ -549,6 +550,13 @@ object SpaceDesktopParser {
     private fun extractUid(href: String): String? =
         Regex("space-uid-(\\d+)").find(href)?.groupValues?.get(1)
             ?: Regex("[?&]uid=(\\d+)").find(href)?.groupValues?.get(1)
+
+    private fun listAvatarUrl(image: Element): String? =
+        sequenceOf("data-src", "zsrc")
+            .map(image::absUrl)
+            .firstOrNull { it.isNotBlank() }
+            ?.replaceFirst(Regex("^http://(?=[^/]*yamibo\\.com)", RegexOption.IGNORE_CASE), "https://")
+            ?: avatarUrl(image)
 
     private fun avatarUrl(image: Element): String? =
         (image.absUrl("src").takeIf(String::isNotBlank)

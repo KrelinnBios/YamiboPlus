@@ -1,8 +1,8 @@
 package org.shirakawatyu.yamibo.novel.ui.page
 
 /** A single-image pager and an active pinch should never take horizontal scroll away from zooming. */
-internal fun canSwipeForumImages(imageCount: Int, isMultiTouch: Boolean): Boolean =
-    imageCount > 1 && !isMultiTouch
+internal fun canSwipeForumImages(imageCount: Int, isMultiTouch: Boolean, isZoomed: Boolean = false): Boolean =
+    imageCount > 1 && !isMultiTouch && !isZoomed
 
 internal enum class ForumImageTapAction { ToggleChrome, Previous, Next }
 
@@ -22,4 +22,19 @@ internal fun forumImagePreviewTap(
         x > viewportWidth * 0.85f -> ForumImageTapAction.Next
         else -> ForumImageTapAction.ToggleChrome
     }
+}
+
+internal enum class ForumImageDisplayState { DISPLAYED, LOADING, ERROR }
+
+/** A completed transport does not mean Telephoto has actually drawn an image. */
+internal fun forumImageDisplayState(
+    displayed: Boolean,
+    loadFailed: Boolean,
+    timedOut: Boolean,
+    waitingForFallback: Boolean
+): ForumImageDisplayState = when {
+    displayed -> ForumImageDisplayState.DISPLAYED
+    waitingForFallback -> ForumImageDisplayState.LOADING
+    loadFailed || timedOut -> ForumImageDisplayState.ERROR
+    else -> ForumImageDisplayState.LOADING
 }

@@ -73,4 +73,17 @@ class ForumImagePreviewGestureUiTest {
         assertTrue(centerColor()!!.blue > 0.7f)
         compose.onNodeWithText("1 / 1").assertIsDisplayed()
     }
+    @Test fun missingImageShowsRetryInsteadOfBlackScreen() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val missing = File(context.cacheDir, "forum-preview-missing-fixture.png").apply { delete() }
+        compose.setContent {
+            MaterialTheme {
+                ForumImagePreviewDialog(ForumImagePreview(listOf(missing.toURI().toString()), 0, "图片"), "") {}
+            }
+        }
+        compose.waitUntil(10_000) {
+            runCatching { compose.onNodeWithText("点击重试").assertIsDisplayed() }.isSuccess
+        }
+        compose.onNodeWithText("图片加载失败").assertIsDisplayed()
+    }
 }
