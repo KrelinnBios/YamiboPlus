@@ -3,7 +3,15 @@ package org.shirakawatyu.yamibo.novel.ui.component
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import org.shirakawatyu.yamibo.novel.ui.theme._300文学Theme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.test.platform.app.InstrumentationRegistry
+import android.graphics.Bitmap
+import java.io.File
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -26,12 +34,16 @@ class YamiboTextEditorDialogTest {
 
     @Test
     fun counterStaysInsideEditorAndDoesNotChangeMinimum() {
+        var normal = Color.Unspecified
+        var error = Color.Unspecified
         compose.setContent {
-            MaterialTheme {
+            _300文学Theme {
+                normal = MaterialTheme.colorScheme.onSurfaceVariant
+                error = MaterialTheme.colorScheme.error
                 YamiboTextEditorDialog(
-                    title = "Reply",
-                    placeholder = "Your reply",
-                    confirmLabel = "Send reply",
+                    title = "回复主题",
+                    placeholder = "请输入回复内容",
+                    confirmLabel = "发表回复",
                     onDismiss = {},
                     onConfirm = {},
                     initialText = "123456",
@@ -44,10 +56,13 @@ class YamiboTextEditorDialogTest {
             }
         }
         val editor = compose.onNode(hasSetTextAction())
-        val send = compose.onNodeWithText("Send reply")
-        fun assertCounterInside(text: String) {
-            val counter = compose.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
-                .fetchSemanticsNode().boundsInRoot
+        val send = compose.onNodeWithText("发表回复")
+        fun assertCounterInside(text: String, expectedColor: Color) {
+            val node = compose.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
+            val layouts = mutableListOf<TextLayoutResult>()
+            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertEquals(expectedColor, layouts.single().layoutInput.style.color)
+            val counter = node.fetchSemanticsNode().boundsInRoot
             val input = editor.fetchSemanticsNode().boundsInRoot
             val button = send.fetchSemanticsNode().boundsInRoot
             assertTrue(counter.left >= input.center.x)
@@ -55,25 +70,37 @@ class YamiboTextEditorDialogTest {
             assertTrue(counter.top > input.center.y)
             assertTrue(counter.bottom < input.bottom && counter.bottom < button.top)
         }
-
-        assertCounterInside("6 / \u81f3\u5c11 21 \u5b57")
+        fun screenshot(name: String) {
+            compose.waitForIdle()
+            Thread.sleep(600)
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            File(instrumentation.targetContext.filesDir, name).outputStream().use {
+                assertTrue(instrumentation.uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+        }
+        assertCounterInside("6 字", error)
         send.assertIsNotEnabled()
-        editor.performTextReplacement("x".repeat(20))
-        assertCounterInside("20 / \u81f3\u5c11 21 \u5b57")
+        editor.performTextReplacement("")
+        assertCounterInside("0 字", error)
+        editor.performTextReplacement("这是一条用于测试字数统计的回复内容。谢谢")
+        // Keep a deterministic boundary independently of the input language.
+        editor.performTextReplacement("一".repeat(20))
+        assertCounterInside("20 字", error)
         send.assertIsNotEnabled()
+        screenshot("reply-count-below-min.png")
         val inputHeightBefore = editor.fetchSemanticsNode().boundsInRoot.height
-        editor.performTextReplacement("x".repeat(21))
+        editor.performTextReplacement("一".repeat(21))
         send.assertIsEnabled()
-        compose.onNodeWithText("21 / \u81f3\u5c11 21 \u5b57", useUnmergedTree = true).assertDoesNotExist()
+        assertCounterInside("21 字", normal)
+        screenshot("reply-count-reached-min.png")
         assertTrue(editor.fetchSemanticsNode().boundsInRoot.height == inputHeightBefore)
         val longReply = "A line in the reply\n".repeat(24).trim()
         editor.performTextReplacement(longReply)
-        compose.onNodeWithText("${longReply.length} / \u81f3\u5c11 21 \u5b57", useUnmergedTree = true).assertDoesNotExist()
-        editor.performTextReplacement("x".repeat(20))
-        assertCounterInside("20 / \u81f3\u5c11 21 \u5b57")
+        compose.onNodeWithText("${longReply.length} 字", useUnmergedTree = true).assertIsDisplayed()
+        editor.performTextReplacement("一".repeat(20))
+        assertCounterInside("20 字", error)
         send.assertIsNotEnabled()
     }
-
     @Test
     fun smileyToolbarAlignsWithEditorAndOpensGrid() {
         compose.setContent {

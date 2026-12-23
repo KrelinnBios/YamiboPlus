@@ -4,6 +4,7 @@ import org.shirakawatyu.yamibo.novel.ui.component.ForumSmileyGrid
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboDialogTextButton
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboLabeledFormField
+import org.shirakawatyu.yamibo.novel.ui.component.YamiboCharacterCountRow
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboInputContainerColor
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -471,16 +472,19 @@ internal fun NativeEditorBodyField(
             if (edited != latestText) publish(edited)
         }
     }
-    TextField(
-        state = field,
-        scrollState = scrollState,
-        modifier = modifier,
-        enabled = enabled,
-        lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 9, maxHeightInLines = 16),
-        textStyle = textStyle,
-        placeholder = placeholder,
-        colors = colors
-    )
+    Column {
+        TextField(
+            state = field,
+            scrollState = scrollState,
+            modifier = modifier,
+            enabled = enabled,
+            lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 9, maxHeightInLines = 16),
+            textStyle = textStyle,
+            placeholder = placeholder,
+            colors = colors
+        )
+        YamiboCharacterCountRow(field.text.toString(), Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+    }
 }
 
 @Composable

@@ -3374,7 +3374,7 @@ private fun ForumRatingsDialog(
 }
 
 @Composable
-private fun ForumCommentDialog(
+internal fun ForumCommentDialog(
     post: ForumPost,
     onDismiss: () -> Unit,
     onSubmit: (String) -> Unit
@@ -3410,7 +3410,7 @@ internal data class ForumImagePreview(
 )
 
 @Composable
-private fun ForumRateDialog(
+internal fun ForumRateDialog(
     post: ForumPost,
     loadPopout: ((Result<ForumRatePopout>) -> Unit) -> Unit,
     onDismiss: () -> Unit,

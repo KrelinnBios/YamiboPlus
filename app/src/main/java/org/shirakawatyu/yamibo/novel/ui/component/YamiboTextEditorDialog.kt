@@ -100,20 +100,6 @@ fun YamiboTextEditorDialog(
     val trimmedLength = value.text.trim().length
     val withinMaximum = maximumLength == null || value.text.length <= maximumLength
     val canConfirm = inputVisible && confirmEnabled && !busy && trimmedLength >= minimumLength && withinMaximum
-    val countText = when {
-        maximumLength != null -> trimmedLength.toString() + " / " + maximumLength
-        minimumLength > 1 && trimmedLength >= minimumLength -> ""
-        minimumLength > 1 -> trimmedLength.toString() + " / 至少 " + minimumLength + " 字"
-        else -> trimmedLength.toString() + " 字"
-    }
-    val countColor = if (
-        value.text.isNotBlank() && (trimmedLength < minimumLength || !withinMaximum)
-    ) {
-        MaterialTheme.colorScheme.error
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
-
     Dialog(
         onDismissRequest = { if (!busy) onDismiss() },
         properties = DialogProperties(
@@ -182,13 +168,16 @@ fun YamiboTextEditorDialog(
                                 OutlinedTextFieldDefaults.DecorationBox(
                                     value = value.text,
                                     innerTextField = {
-                                        Column(Modifier.fillMaxWidth()) {
+                                        Column(
+                                            Modifier.fillMaxWidth().heightIn(min = 82.dp),
+                                            verticalArrangement = Arrangement.SpaceBetween
+                                        ) {
                                             Box(Modifier.weight(1f, fill = false)) { innerTextField() }
-                                            Text(
-                                                text = countText,
+                                            YamiboCharacterCount(
+                                                text = value.text,
                                                 modifier = Modifier.align(Alignment.End).padding(top = 4.dp),
-                                                color = countColor,
-                                                style = MaterialTheme.typography.labelSmall
+                                                minimumLength = minimumLength,
+                                                maximumLength = maximumLength
                                             )
                                         }
                                     },
