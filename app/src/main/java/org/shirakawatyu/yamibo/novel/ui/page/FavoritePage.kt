@@ -88,6 +88,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -149,7 +150,7 @@ fun FavoritePage(
     val categoryCounts = uiState.categoryCounts
     val isRefreshing = uiState.isRefreshing
     val isInManageMode = uiState.isInManageMode
-    val selectedItems = uiState.selectedItems
+    val selectedItemUrls = uiState.selectedItems
     val updateCheckNovels = uiState.updateCheckNovels
     val updateCheckMangas = uiState.updateCheckMangas
     val updateCheckOthers = uiState.updateCheckOthers
@@ -502,6 +503,17 @@ fun FavoritePage(
         }
     }
 
+    // Use the currently displayed rows, including each row's latest hidden state.
+    // A search/category change must never leave unseen or removed items selected for batch actions.
+    val selectedFavorites = selectedFavoriteItems(searchedFavoriteList, selectedItemUrls)
+    val selectedItems = selectedFavorites.map { it.url }.toSet()
+    val hiddenSelectedCount = selectedFavorites.count { it.isHidden }
+    LaunchedEffect(isInManageMode, selectedItemUrls, selectedItems) {
+        if (isInManageMode && selectedItemUrls != selectedItems) {
+            favoriteVM.setSelectedItems(selectedItems)
+        }
+    }
+
     var shouldShowEmptyState by remember { mutableStateOf(false) }
 
     LaunchedEffect(
@@ -645,34 +657,6 @@ fun FavoritePage(
                 contentDescription = localizedUiText("退出管理"),
                 modifier = Modifier.size(24.dp),
                 tint = topBarContentColor
-            )
-        }
-    }
-
-    // 底部悬浮管理栏里的单个操作：图标在左、文字在右，紧凑排布，文字不换行。
-    @Composable
-    fun ManageActionButton(
-        label: String,
-        tint: Color,
-        onClick: () -> Unit,
-        icon: @Composable () -> Unit
-    ) {
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .clickable(onClick = onClick)
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            icon()
-            Spacer(Modifier.width(4.dp))
-            Text(
-                text = label,
-                modifier = Modifier.yamiboCapsuleLabelAlignment(),
-                color = tint,
-                fontSize = 13.sp,
-                maxLines = 1,
-                softWrap = false
             )
         }
     }
@@ -1049,74 +1033,33 @@ fun FavoritePage(
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 32.dp)
             ) {
-                YamiboManagementCapsule {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val neutral = MaterialTheme.colorScheme.onSurfaceVariant
-                        val allSelected = searchedFavoriteList.isNotEmpty() &&
-                                selectedItems.size >= searchedFavoriteList.size &&
-                                searchedFavoriteList.all { selectedItems.contains(it.url) }
-                        ManageActionButton(
-                            label = if (allSelected) "取消" else "全选",
-                            tint = neutral,
-                            onClick = {
-                                favoriteVM.setSelectedItems(
-                                    if (allSelected) emptySet()
-                                    else searchedFavoriteList.map { it.url }.toSet()
-                                )
-                            }
-                        ) {
-                            Icon(
-                                Icons.Default.SelectAll,
-                                "全选",
-                                modifier = Modifier.size(20.dp),
-                                tint = neutral
-                            )
-                        }
-                        ManageActionButton(
-                            label = "隐藏",
-                            tint = neutral,
-                            onClick = { favoriteVM.hideSelectedItems() }
-                        ) {
-                            Icon(
-                                painterResource(R.drawable.ic_visibility_off),
-                                "隐藏",
-                                modifier = Modifier.size(20.dp),
-                                tint = neutral
-                            )
-                        }
-                        ManageActionButton(
-                            label = "显示",
-                            tint = neutral,
-                            onClick = { favoriteVM.unhideSelectedItems() }
-                        ) {
-                            Icon(
-                                painterResource(R.drawable.ic_visibility),
-                                "显示",
-                                modifier = Modifier.size(20.dp),
-                                tint = neutral
-                            )
-                        }
-                        val deleteTint = yamiboDangerColor()
-                        ManageActionButton(
-                            label = "删除",
-                            tint = deleteTint,
-                            onClick = {
-                                if (selectedItems.isNotEmpty()) showDeleteConfirmDialog = true
-                            }
-                        ) {
-                            Icon(
-                                Icons.Default.Delete,
-                                "删除",
-                                modifier = Modifier.size(20.dp),
-                                tint = deleteTint
-                            )
-                        }
+                val allSelected = searchedFavoriteList.isNotEmpty() &&
+                    selectedItems.size >= searchedFavoriteList.size &&
+                    searchedFavoriteList.all { selectedItems.contains(it.url) }
+                FavoriteManagementCapsule(
+                    selectedCount = selectedItems.size,
+                    supportsSelectAll = searchedFavoriteList.isNotEmpty(),
+                    allSelected = allSelected,
+                    hiddenSelectedCount = hiddenSelectedCount,
+                    onToggleAll = {
+                        favoriteVM.setSelectedItems(
+                            if (allSelected) emptySet()
+                            else searchedFavoriteList.map { it.url }.toSet()
+                        )
+                    },
+                    onHide = {
+                        favoriteVM.setSelectedItems(selectedItems)
+                        favoriteVM.hideSelectedItems()
+                    },
+                    onShow = {
+                        favoriteVM.setSelectedItems(selectedItems)
+                        favoriteVM.unhideSelectedItems()
+                    },
+                    onDelete = {
+                        favoriteVM.setSelectedItems(selectedItems)
+                        showDeleteConfirmDialog = true
                     }
-                }
+                )
             }
 
         }
@@ -1416,8 +1359,10 @@ fun FavoritePage(
                 },
                 confirmButton = {
                     YamiboDialogTextButton(
+                        enabled = selectedItems.isNotEmpty(),
                         onClick = {
                             showDeleteConfirmDialog = false
+                            favoriteVM.setSelectedItems(selectedItems)
                             favoriteVM.deleteSelectedFavorites { msg ->
                                 YamiboToast.show(context = context, message = msg)
                             }
@@ -1578,5 +1523,74 @@ fun FavoritePage(
                 }
             )
         }
+    }
+}
+
+internal fun selectedFavoriteItems(displayedFavorites: List<Favorite>, selectedUrls: Set<String>): List<Favorite> =
+    displayedFavorites.filter { it.url in selectedUrls }.distinctBy { it.url }
+
+@Composable
+internal fun FavoriteManagementCapsule(
+    selectedCount: Int,
+    supportsSelectAll: Boolean,
+    allSelected: Boolean,
+    hiddenSelectedCount: Int,
+    onToggleAll: () -> Unit,
+    onHide: () -> Unit,
+    onShow: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val selected = selectedCount > 0
+    val neutral = MaterialTheme.colorScheme.onSurfaceVariant
+    YamiboManagementCapsule {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FavoriteManageAction(
+                label = if (allSelected) "取消" else "全选",
+                tint = neutral, enabled = supportsSelectAll, onClick = onToggleAll
+            ) { color ->
+                Icon(Icons.Default.SelectAll, null, modifier = Modifier.size(20.dp), tint = color)
+            }
+            FavoriteManageAction("隐藏", neutral, selected && hiddenSelectedCount < selectedCount, onHide) { color ->
+                Icon(painterResource(R.drawable.ic_visibility_off), null, modifier = Modifier.size(20.dp), tint = color)
+            }
+            FavoriteManageAction("显示", neutral, selected && hiddenSelectedCount > 0, onShow) { color ->
+                Icon(painterResource(R.drawable.ic_visibility), null, modifier = Modifier.size(20.dp), tint = color)
+            }
+            FavoriteManageAction("删除", yamiboDangerColor(), selected, onDelete) { color ->
+                Icon(Icons.Default.Delete, null, modifier = Modifier.size(20.dp), tint = color)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FavoriteManageAction(
+    label: String,
+    tint: Color,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    icon: @Composable (Color) -> Unit
+) {
+    val contentColor = tint.copy(alpha = if (enabled) 1f else 0.38f)
+    Row(
+        modifier = Modifier.clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        icon(contentColor)
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = localizedUiText(label),
+            modifier = Modifier.yamiboCapsuleLabelAlignment(),
+            color = contentColor,
+            fontSize = 13.sp,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
