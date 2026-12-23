@@ -125,7 +125,12 @@ class SignPageVM(
         }
         request = viewModelScope.launch {
             val cache = try {
-                repository.getCachedSnapshot(hash, today)
+                val existing = repository.getCachedSnapshot(hash, today)
+                if (!forceRefresh && existing?.covers(safeYear, safeMonth) != true &&
+                    safeYear * 100 + safeMonth == today / 100 &&
+                    AutoSignManager.getCachedTodaySignStatus(hash, date) != null) {
+                    repository.warmTodayCalendar(hash) ?: existing
+                } else existing
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

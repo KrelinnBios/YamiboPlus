@@ -4,6 +4,10 @@ import java.util.concurrent.ConcurrentHashMap
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.flow.collect
+import org.shirakawatyu.yamibo.novel.util.TodaySignStatus
 import org.shirakawatyu.yamibo.novel.global.GlobalData
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flow
@@ -33,6 +37,7 @@ class SignRepository internal constructor(
         const val MANUAL_SIGN_URL = "$SIGN_URL&mobile=2"
         private const val CREDIT_LOG = "https://bbs.yamibo.com/home.php?mod=spacecp&ac=credit&op=log&mobile=2"
         private data class CapturedDetails(val date: String, val data: SignPageData)
+        private val calendarWarmMutex = Mutex()
         private val capturedDetailsByAccount = ConcurrentHashMap<String, CapturedDetails>()
 
         internal fun rememberCapturedDetails(accountHash: String?, data: SignPageData, date: String) {
@@ -46,6 +51,25 @@ class SignRepository internal constructor(
         internal fun clearCapturedDetails() {
             capturedDetailsByAccount.clear()
         }
+    }
+
+    internal suspend fun warmTodayCalendar(account: String): SignCalendarSnapshot? = calendarWarmMutex.withLock {
+        val date = AutoSignManager.getServerTodayPublic()
+        val today = date.replace("-", "").toInt()
+        val year = today / 10000
+        val month = today / 100 % 100
+        if (account != AutoSignManager.getCurrentAccountHash()) return@withLock null
+        getCachedSnapshot(account, today)?.takeIf { it.covers(year, month) }?.let { return@withLock it }
+        val dates = mutableSetOf<Int>()
+        getCapturedDetails(account, date)?.takeIf { it.year == year && it.month == month }
+            ?.calendar?.filterNotNull()?.filter { it.signed }?.forEach { dates.add(year * 10000 + month * 100 + it.day) }
+        signedDates(year, month).collect { dates.addAll(it.filter { day -> day <= today }) }
+        if (account != AutoSignManager.getCurrentAccountHash() || date != AutoSignManager.getServerTodayPublic()) return@withLock null
+        if (today in dates) AutoSignManager.saveTodaySignStatus(account, date, TodaySignStatus.SIGNED)
+        if (AutoSignManager.getCachedTodaySignStatus(account, date) == TodaySignStatus.SIGNED) dates.add(today)
+        val snapshot = SignCalendarSnapshot(today, year * 100 + month, dates.filter { it <= today }.toSet())
+        storeSnapshot(account, snapshot)
+        snapshot
     }
 
     private fun snapshotKey(account: String) = stringPreferencesKey("sign_calendar_v1_$account")

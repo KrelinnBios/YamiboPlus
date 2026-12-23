@@ -20,38 +20,50 @@ object AccountSyncManager {
 
         val currentHash = YamiboSession.authenticationCookieValue(currentCookie)?.hashCode()
 
-        if (isFirstCheck) {
+        val firstCheck = isFirstCheck
+        val changedAccount = currentHash != previousAuthHash
+        if (firstCheck) {
             isFirstCheck = false
             previousAuthHash = currentHash
             if (currentHash != null) {
                 GlobalData.currentCookie = currentCookie
                 authStateFlow.value = currentHash
-                ForumBlocklistManager.syncRemote(force = true)
             } else {
                 authStateFlow.value = null
-                ForumBlocklistManager.clearSyncedUsers()
             }
-            return
-        }
-
-        if (currentHash != previousAuthHash) {
+        } else if (changedAccount) {
             previousAuthHash = currentHash
             if (currentHash != null) {
                 GlobalData.currentCookie = currentCookie
                 authStateFlow.value = currentHash
                 CookieUtil.saveCookie(currentCookie)
-                ForumBlocklistManager.syncRemote(force = true)
             } else {
                 GlobalData.currentCookie = ""
                 authStateFlow.value = null
                 CookieUtil.saveCookie("")
-                ForumBlocklistManager.clearSyncedUsers()
             }
-            return
+        }
+
+        // APP_INIT and APP_RESUME both reach this hook after the account has been restored.
+        // The status manager reuses today's confirmed local result; only a new day/account
+        // or an unsuccessful prior lookup needs a network request. This never performs a sign-in.
+        try {
+            val status = AutoSignManager.getTodaySignStatus()
+            if (status != TodaySignStatus.UNKNOWN) {
+                AutoSignManager.getCurrentAccountHash()?.let { account ->
+                    org.shirakawatyu.yamibo.novel.repository.SignRepository().warmTodayCalendar(account)
+                }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Failure must not block account or blocklist synchronization.
         }
 
         if (currentHash != null) {
-            ForumBlocklistManager.syncRemote()
+            ForumBlocklistManager.syncRemote(force = firstCheck || changedAccount)
+        } else if (firstCheck || changedAccount) {
+            ForumBlocklistManager.clearSyncedUsers()
         }
     }
 }

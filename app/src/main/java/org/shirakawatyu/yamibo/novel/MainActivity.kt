@@ -153,6 +153,8 @@ import org.shirakawatyu.yamibo.novel.ui.vm.ViewModelFactory
 import org.shirakawatyu.yamibo.novel.ui.widget.BottomNavBar
 import org.shirakawatyu.yamibo.novel.ui.widget.YamiboToastHost
 import org.shirakawatyu.yamibo.novel.util.AccountSyncManager
+import org.shirakawatyu.yamibo.novel.util.AutoSignManager
+import org.shirakawatyu.yamibo.novel.ui.component.DailySignReminderDialog
 import org.shirakawatyu.yamibo.novel.util.AppUpdateInfo
 import org.shirakawatyu.yamibo.novel.util.AppUpdateCheckResult
 import org.shirakawatyu.yamibo.novel.util.AppUpdateManager
@@ -737,6 +739,40 @@ fun App(webChromeClient: WebChromeClient) {
                                 onOpenGuide = {
                                     dismissWelcome()
                                     navController.navigate("NativeUsageGuidePage") { launchSingleTop = true }
+                                }
+                            )
+                        }
+
+                        val signStatus by AutoSignManager.todaySignStatus.collectAsState()
+                        val authState by AccountSyncManager.authStateFlow.collectAsState()
+                        var signReminder by remember { mutableStateOf<AutoSignManager.ScopedSignStatus?>(null) }
+                        LaunchedEffect(signStatus, authState, currentRoute, welcomePending, appUpdateInfo, showClipboardHint) {
+                            val status = signStatus
+                            if (!AutoSignManager.isCurrentUnsigned(status)) {
+                                signReminder = null
+                                return@LaunchedEffect
+                            }
+                            if (status == null || currentRoute == null || currentRoute == "NativeSignPage" ||
+                                currentRoute.startsWith("ManualSign") || welcomePending || appUpdateInfo != null ||
+                                showClipboardHint || signReminder != null) return@LaunchedEffect
+                            lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+                                val claimed = try {
+                                    AutoSignManager.claimReminder(status)
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    false
+                                }
+                                if (claimed && AutoSignManager.isCurrentUnsigned(status)) signReminder = status
+                            }
+                        }
+                        if (AutoSignManager.isCurrentUnsigned(signReminder) && !welcomePending &&
+                            appUpdateInfo == null && !showClipboardHint && currentRoute != "NativeSignPage") {
+                            DailySignReminderDialog(
+                                onLater = { signReminder = null },
+                                onGoSign = {
+                                    signReminder = null
+                                    navController.navigate("NativeSignPage") { launchSingleTop = true }
                                 }
                             )
                         }

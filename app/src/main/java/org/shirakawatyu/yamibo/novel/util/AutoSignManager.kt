@@ -5,6 +5,8 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,6 +38,9 @@ enum class TodaySignStatus {
     NOT_SIGNED,
     UNKNOWN
 }
+
+internal fun shouldRemindSign(status: TodaySignStatus?, today: String, lastReminder: String?): Boolean =
+    status == TodaySignStatus.NOT_SIGNED && lastReminder != today
 
 internal object TodaySignStatusCache {
     fun encode(date: String, status: TodaySignStatus): String = "$date:${status.name}"
@@ -185,7 +190,32 @@ object AutoSignManager {
         }
     }
 
-    suspend fun getTodaySignStatus(forceRefresh: Boolean = false): TodaySignStatus = withContext(Dispatchers.IO) {
+    internal fun isCurrentUnsigned(status: ScopedSignStatus?): Boolean =
+        status != null && status.status == TodaySignStatus.NOT_SIGNED &&
+            status.account == getCurrentAccountHash() && status.date == getServerToday()
+
+    internal suspend fun claimReminder(status: ScopedSignStatus): Boolean {
+        if (!isCurrentUnsigned(status)) return false
+        val key = stringPreferencesKey("sign_reminder_v1_${status.account}")
+        var claimed = false
+        GlobalData.dataStore?.edit { preferences ->
+            val cached = TodaySignStatusCache.decode(
+                preferences[getSignStatusKey(status.account)].orEmpty(), status.date
+            )
+            if (isCurrentUnsigned(status) && shouldRemindSign(cached, status.date, preferences[key])) {
+                preferences[key] = status.date
+                claimed = true
+            }
+        }
+        return claimed
+    }
+
+    private val todayStatusMutex = Mutex()
+
+    suspend fun getTodaySignStatus(forceRefresh: Boolean = false): TodaySignStatus =
+        todayStatusMutex.withLock { loadTodaySignStatus(forceRefresh) }
+
+    private suspend fun loadTodaySignStatus(forceRefresh: Boolean): TodaySignStatus = withContext(Dispatchers.IO) {
         val accountHash = getCurrentAccountHash() ?: run {
             _todaySignStatus.value = null
             return@withContext TodaySignStatus.UNKNOWN
