@@ -125,18 +125,16 @@ fun NativeMinePage(
     val headerColor = componentColors.topBarContainer
     val headerContent = componentColors.topBarContent
     val syncedTodaySignStatus by AutoSignManager.todaySignStatus.collectAsState()
-    var todaySignStatus by rememberSaveable { mutableStateOf<TodaySignStatus?>(null) }
+    // 头像与启动提醒共用同一账号、同一天的状态流，不另存容易被加载顺序清空的副本。
+    val todaySignStatus = syncedTodaySignStatus?.statusFor(
+        AutoSignManager.getCurrentAccountHash(), AutoSignManager.getServerTodayPublic()
+    )
     val scrollState = rememberScrollState()
     ObserveBottomBarScrollState(scrollState, bottomNavBarVM)
     val lastSignStatusRefreshUid = rememberSaveable { mutableStateOf<String?>(null) }
     val lastSignStatusRefreshDate = rememberSaveable { mutableStateOf("") }
     var showSupportDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(syncedTodaySignStatus) {
-        syncedTodaySignStatus?.takeIf {
-            it.account == AutoSignManager.getCurrentAccountHash() && it.date == AutoSignManager.getServerTodayPublic()
-        }?.let { todaySignStatus = it.status }
-    }
     LaunchedEffect(loginSucceeded) {
         if (loginSucceeded) {
             navController.currentBackStackEntry
@@ -150,7 +148,7 @@ fun NativeMinePage(
             navController.currentBackStackEntry
                 ?.savedStateHandle
                 ?.set(NATIVE_MINE_SIGN_RESULT_KEY, false)
-            todaySignStatus = AutoSignManager.getTodaySignStatus()
+            AutoSignManager.getTodaySignStatus()
         }
     }
     LaunchedEffect(messagePageReturned) {
@@ -164,7 +162,6 @@ fun NativeMinePage(
 
     LaunchedEffect(state.profile?.uid) {
         val uid = state.profile?.uid ?: run {
-            todaySignStatus = null
             lastSignStatusRefreshUid.value = null
             lastSignStatusRefreshDate.value = ""
             return@LaunchedEffect
@@ -174,10 +171,9 @@ fun NativeMinePage(
         if (lastSignStatusRefreshUid.value == uid && lastSignStatusRefreshDate.value == today) {
             return@LaunchedEffect
         }
-        todaySignStatus = null
         lastSignStatusRefreshUid.value = uid
         lastSignStatusRefreshDate.value = today
-        todaySignStatus = AutoSignManager.getTodaySignStatus()
+        AutoSignManager.getTodaySignStatus()
     }
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(owner, viewModel, bottomNavBarVM) {
@@ -187,10 +183,9 @@ fun NativeMinePage(
             val current = viewModel.uiState.value
             val today = AutoSignManager.getServerTodayPublic()
             if (current.profile != null && lastSignStatusRefreshDate.value != today) {
-                todaySignStatus = null
                 lastSignStatusRefreshUid.value = current.profile.uid
                 lastSignStatusRefreshDate.value = today
-                todaySignStatus = AutoSignManager.getTodaySignStatus()
+                AutoSignManager.getTodaySignStatus()
             }
             if (current.profile != null && current.profile === previousProfile && !current.isLoading) {
                 bottomNavBarVM.refreshMessageBadge()
@@ -212,7 +207,7 @@ fun NativeMinePage(
         bottomNavBarVM.refreshEvent.collect { index ->
             if (index == 3) {
                 viewModel.refreshProfile()
-                todaySignStatus = AutoSignManager.getTodaySignStatus(forceRefresh = true)
+                AutoSignManager.getTodaySignStatus(forceRefresh = true)
             }
         }
     }

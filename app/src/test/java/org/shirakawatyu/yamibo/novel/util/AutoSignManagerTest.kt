@@ -1,6 +1,10 @@
 package org.shirakawatyu.yamibo.novel.util
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -69,5 +73,40 @@ class AutoSignManagerTest {
 
         assertEquals(TodaySignStatus.UNKNOWN, captured.status)
         assertNull(captured.actionUrl)
+    }
+    @Test
+    fun ordinaryForumNavigationDoesNotConfirmUnsigned() {
+        val captured = parseCapturedSignPage("""<a href="plugin.php?id=zqlj_sign">签到</a>""")
+        assertEquals(TodaySignStatus.UNKNOWN, captured.status)
+    }
+
+    @Test
+    fun unknownPluginFallsBackToCurrentAccountCreditHistory() = runBlocking {
+        assertEquals(TodaySignStatus.SIGNED,
+            resolveTodaySignStatus(TodaySignStatus.UNKNOWN) { TodaySignStatus.SIGNED })
+        assertEquals(TodaySignStatus.NOT_SIGNED,
+            resolveTodaySignStatus(TodaySignStatus.UNKNOWN) { TodaySignStatus.NOT_SIGNED })
+        assertEquals(TodaySignStatus.UNKNOWN,
+            resolveTodaySignStatus(TodaySignStatus.UNKNOWN) { error("verification page") })
+        var called = false
+        assertEquals(TodaySignStatus.SIGNED,
+            resolveTodaySignStatus(TodaySignStatus.SIGNED) { called = true; TodaySignStatus.NOT_SIGNED })
+        assertFalse(called)
+    }
+
+    @Test
+    fun creditLookupCancellationIsNotConvertedToUnsigned() = runBlocking {
+        val cancelled = runCatching {
+            resolveTodaySignStatus(TodaySignStatus.UNKNOWN) { throw CancellationException() }
+        }
+        assertTrue(cancelled.exceptionOrNull() is CancellationException)
+    }
+
+    @Test
+    fun profileAndReminderUseSameAccountAndDate() {
+        val status = AutoSignManager.ScopedSignStatus("accountA", "2026-12-24", TodaySignStatus.SIGNED)
+        assertEquals(TodaySignStatus.SIGNED, status.statusFor("accountA", "2026-12-24"))
+        assertNull(status.statusFor("accountB", "2026-12-24"))
+        assertNull(status.statusFor("accountA", "2026-12-25"))
     }
 }

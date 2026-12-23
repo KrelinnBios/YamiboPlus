@@ -8,6 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.shirakawatyu.yamibo.novel.parser.SignPageParser
+import org.shirakawatyu.yamibo.novel.util.TodaySignStatus
 
 class SignRepositoryTest {
     // 按 Kuri AccountFixtures.credits 的论坛流水结构构造，说明字段可能包含其他操作名。
@@ -75,5 +76,52 @@ class SignRepositoryTest {
     fun singlePageHasNoMoreRequests() = runBlocking {
         val api = Pages("<ul>${row("天天打卡", "2024-2-29")}</ul>")
         assertEquals(listOf(setOf(20240229)), SignRepository(api).signedDates(2024, 2).toList())
+    }
+    @Test
+    fun todayCreditLookupStopsAsSoonAsSignedTodayIsFound() = runBlocking {
+        val api = Pages(page(1, row("天天打卡", "2026-12-24"), row("附件下载", "2026-12-23")))
+        assertEquals(TodaySignStatus.SIGNED, SignRepository(api).getTodayStatusFromCredits(20261224))
+        assertEquals(1, api.urls.size)
+    }
+
+    @Test
+    fun todayCreditLookupChecksAllOfTodayBeforeConfirmingUnsigned() = runBlocking {
+        val first = page(1, row("回复", "2026-12-24"))
+        val older = page(2, row("天天打卡", "2026-12-23"))
+        val api = Pages(first, older)
+        assertEquals(TodaySignStatus.NOT_SIGNED, SignRepository(api).getTodayStatusFromCredits(20261224))
+        assertEquals(2, api.urls.size)
+        val signed = Pages(first, page(2, row("天天打卡", "2026-12-24")))
+        assertEquals(TodaySignStatus.SIGNED, SignRepository(signed).getTodayStatusFromCredits(20261224))
+        assertEquals(2, signed.urls.size)
+    }
+
+    @Test
+    fun verificationMidwayCannotBeMistakenForAnUnsignedDay() = runBlocking {
+        val api = Pages(page(1, row("回复", "2026-12-24")), "<html>请完成验证</html>")
+        val status = org.shirakawatyu.yamibo.novel.util.resolveTodaySignStatus(TodaySignStatus.UNKNOWN) {
+            SignRepository(api).getTodayStatusFromCredits(20261224)
+        }
+        assertEquals(TodaySignStatus.UNKNOWN, status)
+    }
+
+    @Test
+    fun accountChangeDuringCreditLookupDoesNotPublishAnotherAccountStatus() = runBlocking {
+        val api = Pages(page(1, row("天天打卡", "2026-12-24")))
+        var checks = 0
+        val status = SignRepository(api).getTodayStatusFromCredits(20261224) { ++checks == 1 }
+        assertEquals(TodaySignStatus.UNKNOWN, status)
+        assertEquals(1, api.urls.size)
+    }
+
+    @Test
+    fun futureOnlyCreditRecordsDoNotProveUnsignedToday() = runBlocking {
+        val api = Pages("<ul>${row("附件下载", "2026-12-25")}</ul>")
+        assertEquals(TodaySignStatus.UNKNOWN, SignRepository(api).getTodayStatusFromCredits(20261224))
+    }
+    @Test
+    fun emptyCreditNavigationDoesNotProveUnsigned() = runBlocking {
+        val api = Pages("""<a href="home.php?mod=spacecp&ac=credit&op=log">积分流水</a>""")
+        assertEquals(TodaySignStatus.UNKNOWN, SignRepository(api).getTodayStatusFromCredits(20261224))
     }
 }

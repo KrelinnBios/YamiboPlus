@@ -90,6 +90,33 @@ class SignRepository internal constructor(
         }
     }
 
+    /**
+     * 签到插件不可读取时，通过当前账号的正常积分流水只读核对当天状态。
+     * 只有确认当天的打卡记录，或成功读完整个当天区间，才返回已/未打卡。
+     * 请求/解析失败、分页不完整或超出上限，由调用方保留 UNKNOWN。
+     */
+    internal suspend fun getTodayStatusFromCredits(
+        today: Int,
+        isCurrent: () -> Boolean = { true }
+    ): TodaySignStatus {
+        for (page in 1..8) {
+            if (!isCurrent()) return TodaySignStatus.UNKNOWN
+            val credits = withContext(Dispatchers.IO) {
+                SignPageParser.parseCredits(api.fetch("$CREDIT_LOG&page=$page").string(), page)
+            }
+            if (!isCurrent()) return TodaySignStatus.UNKNOWN
+            if (today in credits.signedDates) return TodaySignStatus.SIGNED
+            val oldest = credits.oldestDate
+            if (oldest != null && oldest < today) return TodaySignStatus.NOT_SIGNED
+            // 空流水可能是登录过期或页面缺失；没有实际记录时不推断未打卡。
+            if (oldest == null) return TodaySignStatus.UNKNOWN
+            if (!credits.hasMore) {
+                return if (oldest == today) TodaySignStatus.NOT_SIGNED else TodaySignStatus.UNKNOWN
+            }
+        }
+        return TodaySignStatus.UNKNOWN
+    }
+
     // 积分流水按时间倒序。逐页交付，后续页失败时仍能显示已经确认的日期。
     fun signedDates(year: Int, month: Int) = flow {
         val firstDay = year * 10000 + month * 100 + 1

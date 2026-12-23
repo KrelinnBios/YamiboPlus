@@ -3,6 +3,7 @@ package org.shirakawatyu.yamibo.novel.util
 import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -21,6 +22,7 @@ import org.shirakawatyu.yamibo.novel.global.YamiboRetrofit
 import org.shirakawatyu.yamibo.novel.parser.SignPageParser
 import org.shirakawatyu.yamibo.novel.repository.SignRepository
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.Url
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
@@ -30,7 +32,7 @@ import java.util.TimeZone
 
 private interface SignApi {
     @GET
-    suspend fun fetchHtml(@Url url: String): ResponseBody
+    suspend fun fetchHtml(@Url url: String, @Header("Cache-Control") cacheControl: String = "no-cache"): ResponseBody
 }
 
 enum class TodaySignStatus {
@@ -41,6 +43,21 @@ enum class TodaySignStatus {
 
 internal fun shouldRemindSign(status: TodaySignStatus?, today: String, lastReminder: String?): Boolean =
     status == TodaySignStatus.NOT_SIGNED && lastReminder != today
+
+/** 页面获取失败时，才查询当前账号的积分流水；未知结果不会持久化成未签到。 */
+internal suspend fun resolveTodaySignStatus(
+    pluginStatus: TodaySignStatus,
+    credits: suspend () -> TodaySignStatus
+): TodaySignStatus {
+    if (pluginStatus != TodaySignStatus.UNKNOWN) return pluginStatus
+    return try {
+        credits()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        TodaySignStatus.UNKNOWN
+    }
+}
 
 internal object TodaySignStatusCache {
     fun encode(date: String, status: TodaySignStatus): String = "$date:${status.name}"
@@ -74,22 +91,23 @@ internal fun parseCapturedSignPage(html: String): CapturedSignPage {
             element.text().ifBlank { element.attr("value") }.trim()
         }
         .orEmpty()
-    val status = when {
-        // 签到页的主按钮是当日状态的权威来源。页面下方的历史记录也可能出现
-        // “今日已打卡”，不能让这些旧记录把“点击打卡”误判成已签到。
-        signControlText.isNotBlank() && SIGNED_MARKERS.any(signControlText::contains) ->
-            TodaySignStatus.SIGNED
-        signControlText.isNotBlank() -> TodaySignStatus.NOT_SIGNED
-        SIGNED_MARKERS.any(pageText::contains) -> TodaySignStatus.SIGNED
-        document.select(".signbtn, a[href*=zqlj_sign], input[value*=签到]").isNotEmpty() ||
-                NOT_SIGNED_MARKERS.any(pageText::contains) -> TodaySignStatus.NOT_SIGNED
-        else -> TodaySignStatus.UNKNOWN
-    }
     val actionUrl = document.select("a[href*=zqlj_sign], form[action*=zqlj_sign]")
         .asSequence()
         .map { it.attr("href").ifBlank { it.attr("action") } }
         .map(String::trim)
         .firstOrNull { raw -> raw.isNotBlank() && (raw.contains("sign=") || raw.contains("formhash=")) }
+    val status = when {
+        // 签到页的主按钮是当日状态的权威来源。页面下方的历史记录也可能出现
+        // “今日已打卡”，不能让这些旧记录把“点击打卡”误判成已签到。
+        signControlText.isNotBlank() && SIGNED_MARKERS.any(signControlText::contains) ->
+            TodaySignStatus.SIGNED
+        signControlText.isNotBlank() && ("签到" in signControlText || "簽到" in signControlText || "打卡" in signControlText) ->
+            TodaySignStatus.NOT_SIGNED
+        SIGNED_MARKERS.any(pageText::contains) -> TodaySignStatus.SIGNED
+        // 普通论坛导航上的签到插件链接没有个人当天的状态，不得当成未签到。
+        actionUrl != null && NOT_SIGNED_MARKERS.any(pageText::contains) -> TodaySignStatus.NOT_SIGNED
+        else -> TodaySignStatus.UNKNOWN
+    }
     return CapturedSignPage(status, actionUrl)
 }
 
@@ -120,7 +138,10 @@ internal fun looksLikeChallengePage(body: String): Boolean {
  */
 object AutoSignManager {
     private const val BASE_URL = "https://bbs.yamibo.com/"
-    internal data class ScopedSignStatus(val account: String, val date: String, val status: TodaySignStatus)
+    internal data class ScopedSignStatus(val account: String, val date: String, val status: TodaySignStatus) {
+        fun statusFor(accountHash: String?, today: String): TodaySignStatus? =
+            status.takeIf { accountHash == account && today == date }
+    }
     private val _todaySignStatus = MutableStateFlow<ScopedSignStatus?>(null)
     internal val todaySignStatus = _todaySignStatus.asStateFlow()
 
@@ -140,7 +161,8 @@ object AutoSignManager {
             .joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 
-    private fun getSignStatusKey(hash: String) = stringPreferencesKey("sign_status_v2_$hash")
+    // 旧版可能把普通导航页误认为未签到。升级后首次启动用新证据重新核对一次。
+    private fun getSignStatusKey(hash: String) = stringPreferencesKey("sign_status_v3_$hash")
 
     internal suspend fun getCachedTodaySignStatus(hash: String, today: String): TodaySignStatus? {
         val rawStatus = GlobalData.dataStore?.data?.first()?.get(getSignStatusKey(hash))
@@ -191,8 +213,7 @@ object AutoSignManager {
     }
 
     internal fun isCurrentUnsigned(status: ScopedSignStatus?): Boolean =
-        status != null && status.status == TodaySignStatus.NOT_SIGNED &&
-            status.account == getCurrentAccountHash() && status.date == getServerToday()
+        status?.statusFor(getCurrentAccountHash(), getServerToday()) == TodaySignStatus.NOT_SIGNED
 
     internal suspend fun claimReminder(status: ScopedSignStatus): Boolean {
         if (!isCurrentUnsigned(status)) return false
@@ -230,7 +251,7 @@ object AutoSignManager {
             }
         }
 
-        val status = runCatching {
+        val pluginStatus = try {
             val html = YamiboRetrofit.getInstance()
                 .create(SignApi::class.java)
                 .fetchHtml("${BASE_URL}plugin.php?id=zqlj_sign")
@@ -245,8 +266,19 @@ object AutoSignManager {
                 }
                 parseCapturedSignPage(html).status
             }
-        }.getOrDefault(TodaySignStatus.UNKNOWN)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            TodaySignStatus.UNKNOWN
+        }
 
+        if (accountHash != getCurrentAccountHash() || today != getServerToday()) return@withContext TodaySignStatus.UNKNOWN
+        val status = resolveTodaySignStatus(pluginStatus) {
+            SignRepository().getTodayStatusFromCredits(today.replace("-", "").toInt()) {
+                accountHash == getCurrentAccountHash() && today == getServerToday()
+            }
+        }
+        if (accountHash != getCurrentAccountHash() || today != getServerToday()) return@withContext TodaySignStatus.UNKNOWN
         saveTodaySignStatus(accountHash, today, status)
         if (accountHash != getCurrentAccountHash() || today != getServerToday()) return@withContext TodaySignStatus.UNKNOWN
         (getCachedTodaySignStatus(accountHash, today) ?: status).also { _todaySignStatus.value = ScopedSignStatus(accountHash, today, it) }
