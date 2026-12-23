@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,6 +25,40 @@ import java.io.File
 
 class FavoriteManagementCapsuleTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun managementEntryWorksWithNoVisibleFavoritesAndWithFailedUpdates() {
+        val managing = mutableStateOf(false)
+        val failedUpdates = mutableStateOf(0)
+        val hidden = Favorite("隐藏的收藏", "hidden", type = 3, isHidden = true)
+        var retryCount = 0
+        compose.setContent {
+            _300文学Theme {
+                Column(Modifier.fillMaxSize()) {
+                    TopBar("") {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (managing.value) "管理收藏 (0)" else "全部 (0)", Modifier.weight(1f))
+                            FavoriteManagementMenuButton(
+                                failedUpdateCount = failedUpdates.value,
+                                topBarContentColor = MaterialTheme.colorScheme.onSurface,
+                                onManage = { managing.value = true },
+                                onRetry = { retryCount++ }
+                            )
+                        }
+                    }
+                    if (managing.value) Text(hidden.title)
+                }
+            }
+        }
+        compose.onNodeWithText("全部 (0)").assertIsDisplayed()
+        compose.onNodeWithContentDescription("管理收藏").assertIsEnabled().performClick()
+        compose.onNodeWithText("管理收藏 (0)").assertIsDisplayed()
+        compose.onNodeWithText(hidden.title).assertIsDisplayed()
+        compose.runOnIdle { managing.value = false; failedUpdates.value = 2 }
+        compose.onNodeWithContentDescription("收藏操作").assertIsEnabled().performClick()
+        compose.onNodeWithText("管理收藏").assertIsEnabled().performClick()
+        compose.onNodeWithText(hidden.title).assertIsDisplayed()
+        assertEquals(0, retryCount)
+    }
 
     @Test fun visibilityActionsMatchCurrentSelectionAndCaptureAllStates() {
         val hidden = Favorite("\u9690\u85cf\u7684\u6536\u85cf", "hidden", type = 2, isHidden = true)

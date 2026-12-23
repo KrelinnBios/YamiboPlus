@@ -583,67 +583,13 @@ fun FavoritePage(
     }
     @Composable
     fun MoreOptionsButton() {
-        val enabled = favoriteList.isNotEmpty()
-        val hasFailedUpdates = failedUpdateUrls.isNotEmpty()
-        var menuExpanded by remember { mutableStateOf(false) }
-        Box {
-            IconButton(
-                onClick = {
-                    if (hasFailedUpdates) menuExpanded = true
-                    else if (enabled) favoriteVM.toggleManageMode()
-                },
-                enabled = enabled || hasFailedUpdates,
-                modifier = Modifier
-                    .size(44.dp)
-                    .padding(end = 4.dp)
-            ) {
-                Icon(
-                    imageVector = if (hasFailedUpdates) Icons.Default.Menu else Icons.Default.Checklist,
-                    contentDescription = if (hasFailedUpdates) "收藏操作" else "管理收藏",
-                    modifier = Modifier.size(if (hasFailedUpdates) 24.dp else 23.dp),
-                    tint = if (enabled || hasFailedUpdates) topBarContentColor
-                    else topBarContentColor.copy(alpha = 0.38f)
-                )
-            }
-            YamiboDropdownMenu(
-                expanded = menuExpanded,
-                onDismissRequest = { menuExpanded = false }
-            ) {
-                YamiboDropdownItem(
-                    text = { Text("管理收藏") },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Checklist,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    },
-                    enabled = enabled,
-                    onClick = {
-                        menuExpanded = false
-                        favoriteVM.toggleManageMode()
-                    }
-                )
-                if (hasFailedUpdates) {
-                    YamiboDropdownItem(
-                        text = { Text("重试失败项 (${failedUpdateUrls.size})") },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            favoriteVM.retryFailedUpdateChecks()
-                        }
-                    )
-                }
-            }
-        }
+        FavoriteManagementMenuButton(
+            failedUpdateCount = failedUpdateUrls.size,
+            topBarContentColor = topBarContentColor,
+            onManage = { favoriteVM.toggleManageMode() },
+            onRetry = { favoriteVM.retryFailedUpdateChecks() }
+        )
     }
-    // 管理模式「完成」用 ✔ 图标，与旁边的放大镜图标风格统一。
     @Composable
     fun ManageCloseButton() {
         IconButton(
@@ -1592,5 +1538,69 @@ private fun FavoriteManageAction(
             maxLines = 1,
             softWrap = false
         )
+    }
+}
+
+@Composable
+internal fun FavoriteManagementMenuButton(
+    failedUpdateCount: Int,
+    topBarContentColor: Color,
+    onManage: () -> Unit,
+    onRetry: () -> Unit
+) {
+    val hasFailedUpdates = failedUpdateCount > 0
+    var menuExpanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(
+            onClick = {
+                if (hasFailedUpdates) menuExpanded = true
+                else onManage()
+            },
+            modifier = Modifier
+                .size(44.dp)
+                .padding(end = 4.dp)
+        ) {
+            Icon(
+                imageVector = if (hasFailedUpdates) Icons.Default.Menu else Icons.Default.Checklist,
+                contentDescription = if (hasFailedUpdates) "收藏操作" else "管理收藏",
+                modifier = Modifier.size(if (hasFailedUpdates) 24.dp else 23.dp),
+                tint = topBarContentColor
+            )
+        }
+        YamiboDropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false }
+        ) {
+            YamiboDropdownItem(
+                text = { Text("管理收藏") },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Checklist,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                },
+                onClick = {
+                    menuExpanded = false
+                    onManage()
+                }
+            )
+            if (hasFailedUpdates) {
+                YamiboDropdownItem(
+                    text = { Text("重试失败项 (${failedUpdateCount})") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onRetry()
+                    }
+                )
+            }
+        }
     }
 }

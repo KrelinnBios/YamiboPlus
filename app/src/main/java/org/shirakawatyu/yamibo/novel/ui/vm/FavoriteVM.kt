@@ -31,6 +31,7 @@ import org.shirakawatyu.yamibo.novel.ui.widget.YamiboToast
 import org.shirakawatyu.yamibo.novel.util.CacheMaintenance
 import org.shirakawatyu.yamibo.novel.util.CookieUtil
 import org.shirakawatyu.yamibo.novel.util.CurrentUserUtil
+import org.shirakawatyu.yamibo.novel.util.YamiboSession
 import org.shirakawatyu.yamibo.novel.util.favorite.FavoriteAddUtil
 import org.shirakawatyu.yamibo.novel.util.favorite.FavoriteDeleteUtil
 import org.shirakawatyu.yamibo.novel.util.favorite.FavoriteUtil
@@ -801,11 +802,7 @@ class FavoriteVM(private val applicationContext: Context) : ViewModel() {
     }
 
     fun toggleManageMode() {
-        val realCookie =
-            android.webkit.CookieManager.getInstance().getCookie("https://bbs.yamibo.com") ?: ""
-        val isLoggedIn = realCookie.contains("EeqY_2132_auth=")
-
-        if (!isLoggedIn) return
+        // Management and visibility are local; only server writes require a session.
         val newMode = !_uiState.value.isInManageMode
         _uiState.update { it.copy(
             isInManageMode = newMode,
@@ -855,6 +852,10 @@ class FavoriteVM(private val applicationContext: Context) : ViewModel() {
 
 
     fun deleteSelectedFavorites(onToast: (String) -> Unit) {
+        if (!hasFavoriteWriteSession()) {
+            onToast("请先登录后再删除收藏")
+            return
+        }
         val itemsToDeleteUrls = _uiState.value.selectedItems.toSet()
         if (itemsToDeleteUrls.isEmpty()) return
 
@@ -1100,7 +1101,14 @@ class FavoriteVM(private val applicationContext: Context) : ViewModel() {
         }
     }
 
+    private fun hasFavoriteWriteSession(): Boolean =
+        YamiboSession.hasAuthenticationCookie(YamiboSession.cookieFor("https://bbs.yamibo.com/"))
+
     fun deleteFavorite(favorite: Favorite, onToast: (String) -> Unit) {
+        if (!hasFavoriteWriteSession()) {
+            onToast("请先登录后再删除收藏")
+            return
+        }
         val favId = favorite.favId
         if (favId.isNullOrBlank()) {
             onToast("收藏数据缺失，请刷新后重试")
