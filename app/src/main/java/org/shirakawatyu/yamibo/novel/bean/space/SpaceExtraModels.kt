@@ -71,7 +71,9 @@ data class SpaceWallComment(
     val content: String,
     val replyUrl: String = "",
     val deleteUrl: String = "",
-    val quoteText: String = ""
+    val quoteText: String = "",
+    val contentImages: List<ForumInlineImage> = emptyList(),
+    val quoteImages: List<ForumInlineImage> = emptyList()
 )
 
 data class SpaceWallPage(

@@ -876,16 +876,10 @@ fun NativeSpaceListPage(
         )
     }
     if (showCreateDoingDialog) {
-        YamiboTextEditorDialog(
-            title = "发布记录",
-            subtitle = "写下此刻的想法",
-            placeholder = "输入记录内容",
-            confirmLabel = "发布",
+        DoingCreateDialog(
             busy = viewModel.actionBusy,
-            minLines = 3,
-            maxLines = 6,
             onDismiss = { if (!viewModel.actionBusy) showCreateDoingDialog = false },
-            onConfirm = { text ->
+            onSubmit = { text ->
                 viewModel.createDoing(currentRequest, text) { message, success ->
                     YamiboToast.show(message = message)
                     if (success) showCreateDoingDialog = false
@@ -1452,6 +1446,26 @@ internal fun ForumInlineText(
         lineHeight = lineHeight,
         color = color,
         modifier = modifier
+    )
+}
+
+@Composable
+internal fun DoingCreateDialog(
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onSubmit: (String) -> Unit
+) {
+    YamiboTextEditorDialog(
+        title = "发布记录",
+        subtitle = "写下此刻的想法",
+        placeholder = "输入记录内容",
+        confirmLabel = "发布",
+        busy = busy,
+        minLines = 3,
+        maxLines = 6,
+        showForumSmilies = true,
+        onDismiss = onDismiss,
+        onConfirm = onSubmit
     )
 }
 

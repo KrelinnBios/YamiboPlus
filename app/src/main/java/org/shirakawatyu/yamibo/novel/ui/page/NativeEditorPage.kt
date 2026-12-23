@@ -1,5 +1,6 @@
 package org.shirakawatyu.yamibo.novel.ui.page
 
+import org.shirakawatyu.yamibo.novel.ui.component.ForumSmileyGrid
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboAlertDialog
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboDialogTextButton
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboLabeledFormField
@@ -25,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.outlined.SentimentSatisfied
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -49,6 +51,7 @@ import org.shirakawatyu.yamibo.novel.ui.vm.NativeEditorVM
 import org.shirakawatyu.yamibo.novel.ui.widget.YamiboToast
 import org.shirakawatyu.yamibo.novel.util.forum.BlogImagePublishing
 import org.shirakawatyu.yamibo.novel.util.forum.EditorTarget
+import org.shirakawatyu.yamibo.novel.util.forum.forumSmileyHtml
 import org.shirakawatyu.yamibo.novel.util.localizedUiText
 
 internal const val EDITOR_SAVED = "forum_editor_saved"
@@ -177,6 +180,8 @@ internal fun NativeEditorPage(url: String, nav: NavController, vm: NativeEditorV
             var titleFocused by remember { mutableStateOf(false) }
             var bodyFocused by remember { mutableStateOf(false) }
             val editorFocused = titleFocused || bodyFocused
+            val bodyField = remember(target) { TextFieldState(initialText = data.body) }
+            var showSmilies by remember(target) { mutableStateOf(false) }
             val titleTextStyle = MaterialTheme.typography.titleLarge.copy(
                 fontWeight = FontWeight.SemiBold,
                 lineHeight = 22.sp,
@@ -227,6 +232,7 @@ internal fun NativeEditorPage(url: String, nav: NavController, vm: NativeEditorV
                     }
                     NativeEditorBodyField(
                         text = data.body,
+                        field = bodyField,
                         onTextChange = { vm.change(data.copy(body = it)) },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -249,7 +255,7 @@ internal fun NativeEditorPage(url: String, nav: NavController, vm: NativeEditorV
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                         )
                     }
-                    if (vm.canAttachImages || vm.attachments.isNotEmpty()) {
+                    Column {
                         HorizontalDivider(
                             Modifier.padding(horizontal = 16.dp),
                             color = MaterialTheme.colorScheme.outlineVariant
@@ -261,6 +267,15 @@ internal fun NativeEditorPage(url: String, nav: NavController, vm: NativeEditorV
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             TextButton(
+                                enabled = enabled,
+                                onClick = { showSmilies = !showSmilies },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Icon(Icons.Outlined.SentimentSatisfied, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(localizedUiText("表情"))
+                            }
+                            if (vm.canAttachImages || vm.attachments.isNotEmpty()) TextButton(
                                 enabled = enabled && !vm.uploadingImage && vm.canAttachImages,
                                 onClick = { imagePicker.launch("image/*") },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
@@ -290,6 +305,15 @@ internal fun NativeEditorPage(url: String, nav: NavController, vm: NativeEditorV
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(end = 6.dp)
                                 )
+                            }
+                        }
+                        if (showSmilies) {
+                            Box(Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp)) {
+                                ForumSmileyGrid(enabled = enabled) { token ->
+                                    val insertion = if (data.source && target.blog) forumSmileyHtml(token) ?: return@ForumSmileyGrid else token
+                                    bodyField.insertAtSelection(insertion)
+                                    vm.change(data.copy(body = bodyField.text.toString()))
+                                }
                             }
                         }
                         if (vm.attachments.isNotEmpty()) {
@@ -405,6 +429,15 @@ internal fun NativeEditorPage(url: String, nav: NavController, vm: NativeEditorV
     }
 }
 
+internal fun TextFieldState.insertAtSelection(value: String) {
+    edit {
+        val start = selection.min
+        val end = selection.max
+        replace(start, end, value)
+        selection = TextRange(start + value.length)
+    }
+}
+
 /** Keep the text field bounded so IME insets bring its caret, not an entire long post, into view. */
 @Composable
 internal fun NativeEditorBodyField(
@@ -415,10 +448,10 @@ internal fun NativeEditorBodyField(
     textStyle: TextStyle,
     placeholder: @Composable () -> Unit,
     colors: TextFieldColors,
-    scrollState: ScrollState = rememberScrollState()
+    scrollState: ScrollState = rememberScrollState(),
+    field: TextFieldState = remember { TextFieldState(initialText = text) }
 ) {
     // The state-based field owns selection and viewport throughout the input session.
-    val field = remember { TextFieldState(initialText = text) }
     val latestText by rememberUpdatedState(text)
     val publish by rememberUpdatedState(onTextChange)
     LaunchedEffect(field, text) {

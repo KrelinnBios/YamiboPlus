@@ -13,6 +13,7 @@ import org.shirakawatyu.yamibo.novel.bean.space.SpaceAlbum
 import org.shirakawatyu.yamibo.novel.bean.space.SpaceAlbumPage
 import org.shirakawatyu.yamibo.novel.bean.space.SpaceAlbumPicture
 import org.shirakawatyu.yamibo.novel.bean.space.SpaceTabLink
+import org.shirakawatyu.yamibo.novel.bean.space.ForumInlineImage
 import org.shirakawatyu.yamibo.novel.bean.space.SpaceWallComment
 import org.shirakawatyu.yamibo.novel.bean.space.SpaceWallPage
 import org.shirakawatyu.yamibo.novel.bean.space.UserGroupInfo
@@ -272,19 +273,38 @@ object SpaceAccountParser {
             val authorUid = extractUid(authorLink?.attr("href").orEmpty()).orEmpty()
             val contentEl = item.children().firstOrNull { it.tagName() == "dd" && it.id().startsWith("comment_") }
                 ?: item.selectFirst("dd.mtxt, dd")
-            val rawContent = contentEl?.text()?.trim().orEmpty()
+            val originalText = contentEl?.let(SpaceDesktopParser::parseSmileyText)
+            var content = originalText?.text.orEmpty()
+            var contentImages = originalText?.images.orEmpty()
             var quoteText = ""
-            var content = rawContent
+            var quoteImages = emptyList<ForumInlineImage>()
             if (contentEl != null) {
                 val cloned = contentEl.clone()
-                val quoteEls = cloned.select(".quote").ifEmpty { cloned.select("blockquote") }
+                // Only take top-level quote wrappers to avoid rendering nested quotes twice.
+                val quoteCandidates = cloned.select(".quote, blockquote").toList()
+                val quoteEls = quoteCandidates.filter { quote ->
+                    quote.parents().none { parent -> parent in quoteCandidates }
+                }
                 if (quoteEls.isNotEmpty()) {
-                    val extractedQuote = quoteEls.joinToString("\n") { it.text().trim() }.trim()
-                    quoteEls.remove()
-                    val bodyAfterQuote = cloned.text().trim()
-                    if (bodyAfterQuote.isNotEmpty() && extractedQuote.isNotEmpty()) {
-                        quoteText = extractedQuote
-                        content = bodyAfterQuote
+                    val images = mutableListOf<ForumInlineImage>()
+                    val text = buildString {
+                        quoteEls.forEach { element ->
+                            val quote = SpaceDesktopParser.parseSmileyText(element)
+                            if (quote.text.isNotBlank()) {
+                                if (isNotEmpty()) append('\n')
+                                val start = length
+                                append(quote.text)
+                                images += quote.images.map { it.copy(offset = it.offset + start) }
+                            }
+                        }
+                    }
+                    quoteEls.forEach { it.remove() }
+                    val body = SpaceDesktopParser.parseSmileyText(cloned)
+                    if (body.text.isNotEmpty() && text.isNotEmpty()) {
+                        quoteText = text
+                        quoteImages = images
+                        content = body.text
+                        contentImages = body.images
                     }
                 }
             }
@@ -303,7 +323,9 @@ object SpaceAccountParser {
                 deleteUrl = actions.firstOrNull {
                     it.text().trim() in setOf("删除", "刪除") || "op=delete" in it.attr("href")
                 }?.absUrl("href").orEmpty(),
-                quoteText = quoteText
+                quoteText = quoteText,
+                contentImages = contentImages,
+                quoteImages = quoteImages
             )
         }
         val canPost = doc.selectFirst("form[id^=quickcommentform], form textarea[name=message]") != null

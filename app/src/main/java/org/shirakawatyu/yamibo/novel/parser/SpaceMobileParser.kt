@@ -76,14 +76,15 @@ object SpaceMobileParser {
         val messages = mutableListOf<PrivateMessageBubble>()
         document.select(".msgbox .friend_msg, .msgbox .self_msg").forEach { item ->
             val isSelf = item.hasClass("self_msg")
-            val content = item.selectFirst(".dialog_c")?.text()?.trim().orEmpty()
+            val content = item.selectFirst(".dialog_c")?.let(SpaceDesktopParser::parsePrivateMessageText)
             val time = item.selectFirst(".date")?.text()?.trim().orEmpty()
             val avatar = item.selectFirst(".avat img")?.let { avatarUrl(it, null) }
             messages += PrivateMessageBubble(
                 isSelf = isSelf,
                 authorName = "",
                 avatarUrl = avatar,
-                content = content,
+                content = content?.text.orEmpty(),
+                contentImages = content?.images.orEmpty(),
                 time = time
             )
         }

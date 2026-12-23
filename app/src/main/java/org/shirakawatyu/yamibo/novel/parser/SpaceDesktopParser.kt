@@ -13,6 +13,7 @@ import org.shirakawatyu.yamibo.novel.bean.space.BlogContentBlock
 import org.shirakawatyu.yamibo.novel.bean.space.BlogDetail
 import org.shirakawatyu.yamibo.novel.bean.space.DoingComment
 import org.shirakawatyu.yamibo.novel.bean.space.ForumInlineImage
+import org.shirakawatyu.yamibo.novel.util.forum.forumSmileyEditorText
 import org.shirakawatyu.yamibo.novel.bean.space.PrivateMessageBubble
 import org.shirakawatyu.yamibo.novel.bean.space.PrivateMessageConversation
 import org.shirakawatyu.yamibo.novel.bean.space.SpaceCategory
@@ -282,7 +283,7 @@ object SpaceDesktopParser {
         return ParsedForumText(text, images)
     }
 
-    private data class ParsedForumText(
+    internal data class ParsedForumText(
         val text: String,
         val images: List<ForumInlineImage>
     ) {
@@ -392,12 +393,13 @@ object SpaceDesktopParser {
             val authorText = content.selectFirst(".xw1")?.text()?.trim().orEmpty()
             val isSelf = authorLink == null && authorText == "您"
             val message = privateMessageConversationContent(content)
-            if (message.isBlank()) return@mapNotNull null
+            if (message.text.isBlank()) return@mapNotNull null
             PrivateMessageBubble(
                 isSelf = isSelf,
                 authorName = if (isSelf) "您" else authorLink?.text()?.trim().orEmpty(),
                 avatarUrl = item.selectFirst("dd.avt img")?.let { avatarUrl(it) },
-                content = message,
+                content = message.text,
+                contentImages = message.images,
                 time = datePattern.find(content.text())?.value.orEmpty(),
                 messageId = item.id()
             )
@@ -427,16 +429,11 @@ object SpaceDesktopParser {
         )
     }
 
-    private fun privateMessageConversationContent(content: Element): String {
+    private fun privateMessageConversationContent(content: Element): ParsedForumText {
         val cleaned = content.clone().apply {
             select(".xw1, .xg1").remove()
         }
-        return Regex("(?i)<br\\s*/?>")
-            .split(cleaned.html())
-            .map { Jsoup.parseBodyFragment(it, ORIGIN).text() }
-            .map { it.replace("\u00a0", " ").trim() }
-            .filter(String::isNotBlank)
-            .joinToString("\n")
+        return parsePrivateMessageText(cleaned)
     }
 
     private fun parseFriendList(document: Document): List<SpaceListItem> =
@@ -713,10 +710,17 @@ object SpaceDesktopParser {
         }
 
     /** 保留评论中的 br/段落边界，同时给无 alt 的论坛表情留下可见占位。 */
+    internal fun parseSmileyText(element: Element): ParsedForumText =
+        formattedForumText(element, captureSmileys = true)
+
+    internal fun parsePrivateMessageText(element: Element): ParsedForumText =
+        formattedForumText(element, captureSmileys = true, canonicalPmSmileys = true)
+
     private fun formattedForumText(
         element: Element,
         captureSmileys: Boolean = false,
-        stripQuoteSeparator: Boolean = false
+        stripQuoteSeparator: Boolean = false,
+        canonicalPmSmileys: Boolean = false
     ): ParsedForumText {
         val copy = element.clone()
         if (captureSmileys) {
@@ -744,9 +748,13 @@ object SpaceDesktopParser {
                     .firstOrNull(::isTrustedForumSmiley)
                     .orEmpty()
             } else ""
-            image.after(TextNode(" $markerPrefix$index\uE001 "))
+            val marker = "$markerPrefix$index\uE001"
+            image.after(TextNode(if (canonicalPmSmileys) marker else " $marker "))
             image.remove()
-            url to label
+            val displayLabel = if (canonicalPmSmileys && url.isNotBlank()) {
+                forumSmileyEditorText(label, listOf(ForumInlineImage(0, url, label)))
+            } else label
+            url to displayLabel
         }
         copy.select("br").forEach { lineBreak ->
             lineBreak.after(TextNode("\n"))

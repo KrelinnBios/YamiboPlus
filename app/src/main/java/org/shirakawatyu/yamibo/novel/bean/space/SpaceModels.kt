@@ -230,7 +230,8 @@ data class PrivateMessageBubble(
     val content: String,
     val time: String,
     val messageId: String = "",
-    val pending: Boolean = false
+    val pending: Boolean = false,
+    val contentImages: List<ForumInlineImage> = emptyList()
 )
 
 data class PrivateMessageConversation(

@@ -17,6 +17,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.ui.text.TextRange
+import org.shirakawatyu.yamibo.novel.ui.component.ForumSmileyGrid
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTextInput
@@ -32,6 +37,33 @@ import org.junit.Test
 
 class NativeEditorBodyFieldTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun forumSmileyGridInsertsAtSelectionAndUpdatesBody() {
+        val body = mutableStateOf("ABCD")
+        val field = TextFieldState("ABCD", TextRange(1, 3))
+        compose.setContent {
+            MaterialTheme {
+                Column {
+                    NativeEditorBodyField(
+                        text = body.value,
+                        onTextChange = { body.value = it },
+                        modifier = Modifier.fillMaxWidth().testTag("editor-body"),
+                        textStyle = MaterialTheme.typography.bodyLarge,
+                        placeholder = { Text("Body") },
+                        colors = TextFieldDefaults.colors(),
+                        field = field
+                    )
+                    ForumSmileyGrid(enabled = true) { field.insertAtSelection(it) }
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("论坛表情 7").performClick()
+        compose.runOnIdle {
+            assertEquals("A[em:7:]D", body.value)
+            assertEquals(TextRange(8), field.selection)
+        }
+    }
 
     @Test
     fun tapInScrolledBbcodeKeepsCaretWhenEditingViewportShrinks() {

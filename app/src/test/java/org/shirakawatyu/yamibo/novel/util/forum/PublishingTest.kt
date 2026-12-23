@@ -85,6 +85,25 @@ class PublishingTest {
         assertTrue(runCatching { BlogText("<p><br/></p>", true).html() }.isFailure)
     }
 
+    @Test fun blogSmileyTokensRenderOnlyTrustedForumImages() {
+        val image = """<img src="https://bbs.yamibo.com/static/image/smiley/comcom/7.gif" />"""
+        assertEquals("A$image&lt;script&gt;[em:31:]B", BlogText("A[em:7:]<script>[em:31:]B", false).html())
+        assertEquals(image, BlogText("[em:7:]", false).html())
+        assertEquals(image, forumSmileyHtml("[em:7:]"))
+        assertEquals(null, forumSmileyHtml("[em:99:]"))
+        assertEquals(image, BlogText(image, true).html())
+    }
+
+    @Test fun editingBlogCommentsRestoresTrustedSmileysInOrder() {
+        val text = "A[smile] B[wave] C[other]"
+        val images = listOf(
+            org.shirakawatyu.yamibo.novel.bean.space.ForumInlineImage(1, "https://bbs.yamibo.com/static/image/smiley/comcom/7.gif", "[smile]"),
+            org.shirakawatyu.yamibo.novel.bean.space.ForumInlineImage(text.indexOf("[wave]"), "https://bbs.yamibo.com/static/image/smiley/comcom/30.gif", "[wave]"),
+            org.shirakawatyu.yamibo.novel.bean.space.ForumInlineImage(text.indexOf("[other]"), "https://bbs.yamibo.com.evil.invalid/static/image/smiley/comcom/3.gif", "[other]")
+        )
+        assertEquals("A[em:7:] B[em:30:] C[other]", forumSmileyEditorText(text, images))
+    }
+
     @Test fun threadAndReplyEditsUseTheirOwnDesktopForm() {
         val editUrl = ForumActionUrls.edit("72", "33", "91")
         val create = ForumActionUrls.newThread("33")

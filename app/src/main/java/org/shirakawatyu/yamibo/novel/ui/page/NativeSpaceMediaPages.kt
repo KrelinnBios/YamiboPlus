@@ -826,8 +826,9 @@ internal fun NativeWallPage(
                                                         color = MaterialTheme.colorScheme.surfaceContainerHighest,
                                                         modifier = Modifier.fillMaxWidth()
                                                     ) {
-                                                        Text(
+                                                        ForumInlineText(
                                                             text = comment.quoteText,
+                                                            images = comment.quoteImages,
                                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                                             fontSize = 12.sp,
                                                             lineHeight = 18.sp,
@@ -835,8 +836,9 @@ internal fun NativeWallPage(
                                                         )
                                                     }
                                                 }
-                                                Text(
+                                                ForumInlineText(
                                                     text = comment.content,
+                                                    images = comment.contentImages,
                                                     fontSize = 14.sp,
                                                     lineHeight = 21.sp,
                                                     color = MaterialTheme.colorScheme.onSurface
@@ -900,23 +902,17 @@ internal fun NativeWallPage(
     }
 
     if (holder.composing) {
-        YamiboTextEditorDialog(
-            title = "写留言",
-            placeholder = "请输入留言内容",
-            confirmLabel = "发表",
+        WallCommentEditorDialog(
             busy = holder.sending,
-            onConfirm = { holder.send(targetUid, it) },
+            onSubmit = { holder.send(targetUid, it) },
             onDismiss = { holder.composing = false }
         )
     }
     holder.replyingTo?.let { target ->
-        YamiboTextEditorDialog(
-            title = "回复 ${target.authorName.ifBlank { "留言" }}",
-            subtitle = target.content.take(80),
-            placeholder = "请输入回复内容",
-            confirmLabel = "发送",
+        WallCommentEditorDialog(
+            replyTo = target,
             busy = holder.sending,
-            onConfirm = { holder.replyComment(targetUid, target, it) },
+            onSubmit = { holder.replyComment(targetUid, target, it) },
             onDismiss = { holder.replyingTo = null }
         )
     }
@@ -943,4 +939,23 @@ internal fun NativeWallPage(
             }
         )
     }
+}
+
+@Composable
+internal fun WallCommentEditorDialog(
+    busy: Boolean,
+    onSubmit: (String) -> Unit,
+    onDismiss: () -> Unit,
+    replyTo: SpaceWallComment? = null
+) {
+    YamiboTextEditorDialog(
+        title = if (replyTo == null) "\u5199\u7559\u8a00" else "\u56de\u590d ${replyTo.authorName.ifBlank { "\u7559\u8a00" }}",
+        subtitle = replyTo?.content?.take(80),
+        placeholder = if (replyTo == null) "\u8bf7\u8f93\u5165\u7559\u8a00\u5185\u5bb9" else "\u8bf7\u8f93\u5165\u56de\u590d\u5185\u5bb9",
+        confirmLabel = if (replyTo == null) "\u53d1\u8868" else "\u53d1\u9001",
+        busy = busy,
+        showForumSmilies = true,
+        onConfirm = onSubmit,
+        onDismiss = onDismiss
+    )
 }

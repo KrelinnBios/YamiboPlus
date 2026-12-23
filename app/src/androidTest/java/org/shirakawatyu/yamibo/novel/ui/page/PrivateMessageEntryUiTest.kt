@@ -101,5 +101,15 @@ class PrivateMessageEntryUiTest {
         File(instrumentation.targetContext.filesDir, "profile-pm-preview.png").outputStream().use {
             assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
         }
+        compose.onNodeWithContentDescription("\u8bba\u575b\u8868\u60c5").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("forum-smiley-grid").assertIsDisplayed()
+        compose.waitForIdle()
+        Thread.sleep(1000)
+        val smileyBitmap = instrumentation.uiAutomation.takeScreenshot()
+        File(instrumentation.targetContext.filesDir, "pm-smiley-expanded.png").outputStream().use {
+            assertTrue(smileyBitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
+        compose.onNodeWithContentDescription("\u8bba\u575b\u8868\u60c5 7").performClick()
+        compose.onNode(hasSetTextAction()).assertTextContains("[em:7:]")
     }
 }

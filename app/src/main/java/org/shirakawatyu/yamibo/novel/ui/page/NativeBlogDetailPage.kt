@@ -95,6 +95,7 @@ import org.shirakawatyu.yamibo.novel.ui.component.YamiboLoadError
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboTextEditorDialog
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboComponentColors
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboDangerColor
+import org.shirakawatyu.yamibo.novel.util.forum.forumSmileyEditorText
 import org.shirakawatyu.yamibo.novel.ui.vm.BlogDetailVM
 import org.shirakawatyu.yamibo.novel.ui.vm.BottomNavBarVM
 import org.shirakawatyu.yamibo.novel.util.blog.BlogReactionSnapshot
@@ -768,7 +769,7 @@ private fun BlogReactorBadge(reactor: BlogReactor, onOpenProfile: (String) -> Un
     }
 }
 
-private data class BlogCommentEditorRequest(
+internal data class BlogCommentEditorRequest(
     val comment: org.shirakawatyu.yamibo.novel.bean.space.BlogComment?,
     val edit: Boolean
 )
@@ -794,7 +795,7 @@ private fun BlogReplyBar(enabled: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun BlogCommentEditorDialog(
+internal fun BlogCommentEditorDialog(
     request: BlogCommentEditorRequest,
     busy: Boolean,
     onDismiss: () -> Unit,
@@ -814,7 +815,8 @@ private fun BlogCommentEditorDialog(
         },
         placeholder = if (request.edit) "请输入修改后的评论" else "请输入评论内容",
         confirmLabel = if (request.edit) "保存修改" else "发表",
-        initialText = request.comment?.content.orEmpty(),
+        initialText = if (request.edit) request.comment?.let { forumSmileyEditorText(it.content, it.contentImages) }.orEmpty() else "",
+        showForumSmilies = true,
         busy = busy,
         minLines = 4,
         maxLines = 8,

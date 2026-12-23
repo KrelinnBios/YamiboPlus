@@ -4,6 +4,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.jsoup.Jsoup
 import org.jsoup.nodes.TextNode
 import org.jsoup.parser.Parser
+import org.shirakawatyu.yamibo.novel.bean.space.ForumInlineImage
+import org.shirakawatyu.yamibo.novel.util.network.ForumImageSessionPolicy
 import org.shirakawatyu.yamibo.novel.parser.SpaceMobileParser
 import org.shirakawatyu.yamibo.novel.util.looksLikeChallengePage
 
@@ -97,12 +99,41 @@ internal data class EditorTarget(
     }
 }
 
+private val forumSmileyTokenPattern = Regex("""\[em:([1-9]|[12][0-9]|30):\]""")
+
+internal fun forumSmileyHtml(token: String): String? {
+    val id = forumSmileyTokenPattern.matchEntire(token)?.groupValues?.get(1) ?: return null
+    return """<img src="https://bbs.yamibo.com/static/image/smiley/comcom/$id.gif" />"""
+}
+
+/** Converts displayed forum smileys back to the editable token without trusting arbitrary image URLs. */
+internal fun forumSmileyEditorText(text: String, images: List<ForumInlineImage>): String {
+    val pathPattern = Regex("""/static/image/smiley/comcom/([1-9]|[12][0-9]|30)\.gif""", RegexOption.IGNORE_CASE)
+    val result = StringBuilder(text)
+    var nextOffset = text.length
+    for (image in images.sortedByDescending { it.offset }) {
+        val label = image.alternateText
+        val end = image.offset + label.length
+        if (label.isEmpty() || image.offset < 0 || end > nextOffset ||
+            end > text.length || !text.regionMatches(image.offset, label, 0, label.length)
+        ) continue
+        val url = image.url.toHttpUrlOrNull() ?: continue
+        if (!ForumImageSessionPolicy.isTrustedForumOrigin(url)) continue
+        val id = pathPattern.matchEntire(url.encodedPath)?.groupValues?.get(1) ?: continue
+        result.replace(image.offset, end, "[em:$id:]")
+        nextOffset = image.offset
+    }
+    return result.toString()
+}
+
 internal data class BlogText(val text: String, val source: Boolean) {
     fun html(images: List<UploadedImage> = emptyList()): String {
         val imageCodes = BlogImagePublishing.includedIn(text, source, images).map(UploadedImage::code).toSet()
         val html = if (source) text else text.replace("\r\n", "\n").split('\n')
             .joinToString("<br />") { line ->
-                line.trim().takeIf { it in imageCodes } ?: TextNode(line).outerHtml()
+                line.trim().takeIf { it in imageCodes } ?: forumSmileyTokenPattern.replace(TextNode(line).outerHtml()) { match ->
+                    requireNotNull(forumSmileyHtml(match.value))
+                }
             }
         val doc = Jsoup.parseBodyFragment(html)
         require(doc.text().isNotBlank() || doc.selectFirst("img[src]") != null) { "请输入日志正文" }

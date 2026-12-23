@@ -22,6 +22,36 @@ import java.io.File
 class DoingActionsUiTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun createDoingDialogExposesSmileysAndPassesTokenToSubmit() {
+        var submitted = ""
+        compose.setContent {
+            _300文学Theme {
+                Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    AccountTopBar("记录", {})
+                    YamiboTabRow(listOf("我和好友的记录", "我的记录", "随便看看"), 1, {})
+                    DoingCreateDialog(busy = false, onDismiss = {}, onSubmit = { submitted = it })
+                }
+            }
+        }
+        fun screenshot(name: String) {
+            compose.waitForIdle()
+            // Allow the window animation and asynchronously loaded smileys to settle.
+            Thread.sleep(1000)
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            val bitmap = instrumentation.uiAutomation.takeScreenshot()
+            File(instrumentation.targetContext.filesDir, name).outputStream().use {
+                assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+        }
+        screenshot("doing-create-collapsed.png")
+        compose.onNodeWithContentDescription("论坛表情").performClick()
+        compose.onNodeWithTag("forum-smiley-grid").assertIsDisplayed()
+        screenshot("doing-create-expanded.png")
+        compose.onNodeWithContentDescription("论坛表情 7").performClick()
+        compose.onNodeWithText("发布").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals("[em:7:]", submitted) }
+    }
+
     @Test fun recordAndReplyActionsStayCompactAndIndependentlyClickable() {
         val item = SpaceListItem.Doing(
             doId = "1", uid = "1", name = "测试用户", avatarUrl = null,

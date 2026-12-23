@@ -225,6 +225,47 @@ class SpaceAccountParserTest {
     }
 
     @Test
+    fun wallSmileysKeepBodyAndNestedQuoteOffsetsAndRejectUntrustedImageUrls() {
+        val html = """
+            <div id="comment_ul">
+              <dl id="comment_1_li"><dt><a id="author_1" href="space-uid-22.html">Alice</a></dt>
+                <dd id="comment_1">
+                  <div class="quote"><blockquote>first <img alt="[grin]" src="/static/image/smiley/comcom/7.gif"></blockquote></div>
+                  <blockquote>second <img alt="[wink]" data-src="/static/image/smiley/comcom/9.gif"></blockquote>
+                  hello <img alt="[smile]" src="/static/image/smiley/comcom/1.gif"> world
+                  <img alt="[external]" src="https://bbs.yamibo.com.evil.invalid/static/image/smiley/comcom/2.gif">
+                </dd>
+              </dl>
+              <dl id="comment_2_li"><dt><a id="author_2" href="space-uid-22.html">Alice</a></dt>
+                <dd id="comment_2"><img src="/static/image/smiley/comcom/4.gif"></dd>
+              </dl>
+            </div>
+        """.trimIndent()
+        val page = SpaceAccountParser.parseWallPage(html, "https://bbs.yamibo.com/home.php?mod=space&uid=10&do=wall")
+        assertEquals(2, page.comments.size)
+        val reply = page.comments[0]
+        assertEquals(listOf("[grin]", "[wink]"), reply.quoteImages.map { it.alternateText })
+        assertEquals(listOf(
+            "https://bbs.yamibo.com/static/image/smiley/comcom/7.gif",
+            "https://bbs.yamibo.com/static/image/smiley/comcom/9.gif"
+        ), reply.quoteImages.map { it.url })
+        assertTrue(reply.quoteText.contains("first"))
+        assertTrue(reply.quoteText.contains("second"))
+        assertFalse(reply.content.contains("first"))
+        assertTrue(reply.content.contains("hello"))
+        assertTrue(reply.content.contains("world"))
+        assertTrue(reply.content.contains("[external]"))
+        assertEquals(listOf("[smile]"), reply.contentImages.map { it.alternateText })
+        (reply.quoteImages.map { reply.quoteText to it } + reply.contentImages.map { reply.content to it })
+            .forEach { (text, image) ->
+                assertEquals(image.alternateText, text.substring(image.offset, image.offset + image.alternateText.length))
+            }
+        val emojiOnly = page.comments[1]
+        assertEquals("https://bbs.yamibo.com/static/image/smiley/comcom/4.gif", emojiOnly.contentImages.single().url)
+        assertFalse(emojiOnly.content.isBlank())
+    }
+
+    @Test
     fun parseProfileFormItemsAndDistrictOptionsAndAvatarTargetAndBlogEditor() {
         val profileFormHtml = """
             <form action="home.php?mod=spacecp&amp;ac=profile&amp;op=base">

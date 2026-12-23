@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.outlined.SentimentSatisfied
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
@@ -53,6 +54,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
@@ -70,11 +74,31 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import org.shirakawatyu.yamibo.novel.bean.space.PrivateMessageBubble
+import org.shirakawatyu.yamibo.novel.bean.space.ForumInlineImage
+import org.shirakawatyu.yamibo.novel.ui.component.ForumSmileyGrid
 import org.shirakawatyu.yamibo.novel.repository.SpaceRepository
 import org.shirakawatyu.yamibo.novel.ui.component.YamiboLoadError
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboComponentColors
 import org.shirakawatyu.yamibo.novel.ui.vm.PrivateMessageVM
 import org.shirakawatyu.yamibo.novel.ui.vm.privateMessageRefreshDelay
+
+private val privateMessageSmileyPattern = Regex("""\[em:([1-9]|[12][0-9]|30):\]""")
+
+internal fun insertPrivateMessageSmiley(value: TextFieldValue, token: String): TextFieldValue {
+    if (!privateMessageSmileyPattern.matches(token)) return value
+    val start = value.selection.min
+    val end = value.selection.max
+    return TextFieldValue(value.text.replaceRange(start, end, token), TextRange(start + token.length))
+}
+
+internal fun privateMessageSmileyImages(text: String): List<ForumInlineImage> =
+    privateMessageSmileyPattern.findAll(text).map { match ->
+        ForumInlineImage(
+            offset = match.range.first,
+            url = "https://bbs.yamibo.com/static/image/smiley/comcom/" + match.groupValues[1] + ".gif",
+            alternateText = match.value
+        )
+    }.toList()
 
 @Composable
 fun NativePrivateMessagePage(
@@ -92,7 +116,9 @@ fun NativePrivateMessagePage(
     val error by vm.error
     val isSending by vm.isSending
     val colors = yamiboComponentColors()
-    var input by remember { mutableStateOf("") }
+    var input by remember(url) { mutableStateOf(TextFieldValue()) }
+    var showSmilies by remember(url) { mutableStateOf(false) }
+    val keyboard = LocalSoftwareKeyboardController.current
     val listState = rememberLazyListState()
     val peerUid = conversation?.touid
     val openPeerProfile: (String) -> Unit = { uid -> navController.navigate("NativeUserProfilePage/$uid") }
@@ -338,12 +364,38 @@ fun NativePrivateMessagePage(
                             .imePadding()
                     ) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        if (showSmilies) {
+                            Box(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                ForumSmileyGrid(
+                                    enabled = !isSending && current.formHash.isNotBlank(),
+                                    onSelect = { token ->
+                                        input = insertPrivateMessageSmiley(input, token)
+                                        resumeIfPaused()
+                                    }
+                                )
+                            }
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 10.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            IconButton(
+                                enabled = !isSending && current.formHash.isNotBlank(),
+                                onClick = {
+                                    showSmilies = !showSmilies
+                                    if (showSmilies) keyboard?.hide()
+                                    resumeIfPaused()
+                                },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    Icons.Outlined.SentimentSatisfied,
+                                    contentDescription = if (showSmilies) "\u6536\u8d77\u8868\u60c5" else "\u8bba\u575b\u8868\u60c5",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
                             OutlinedTextField(
                                 value = input,
                                 onValueChange = {
@@ -361,16 +413,16 @@ fun NativePrivateMessagePage(
                                     .heightIn(min = 48.dp)
                             )
                             Spacer(Modifier.width(8.dp))
-                            val canSend = input.isNotBlank() && !isSending && current.formHash.isNotBlank()
+                            val canSend = input.text.isNotBlank() && !isSending && current.formHash.isNotBlank()
                             FilledIconButton(
                                 enabled = canSend || isSending,
                                 onClick = {
                                     if (!isSending) {
-                                        val draft = input
+                                        val draft = input.text
                                         vm.send(draft) {
                                             incomingCount = 0
                                             lastMessageAt = SystemClock.elapsedRealtime()
-                                            if (input == draft) input = ""
+                                            if (input.text == draft) input = TextFieldValue()
                                         }
                                     }
                                 },
@@ -446,8 +498,11 @@ private fun MessageBubble(
                 }
             ) {
                 SelectionContainer {
-                    Text(
+                    ForumInlineText(
                         text = bubble.content,
+                        images = if (bubble.pending && bubble.contentImages.isEmpty()) {
+                            privateMessageSmileyImages(bubble.content)
+                        } else bubble.contentImages,
                         color = if (bubble.isSelf) {
                             MaterialTheme.colorScheme.onPrimary
                         } else {
