@@ -4,6 +4,11 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import me.saket.telephoto.zoomable.coil.ZoomableAsyncImage
+import me.saket.telephoto.zoomable.rememberZoomableImageState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
@@ -85,5 +90,57 @@ class ForumImagePreviewGestureUiTest {
             runCatching { compose.onNodeWithText("点击重试").assertIsDisplayed() }.isSuccess
         }
         compose.onNodeWithText("图片加载失败").assertIsDisplayed()
+    }
+
+    @Test fun symmetricPinchKeepsImageCenterAfterFingersLift() {
+        val fixture = wideFixture()
+        compose.setContent {
+            MaterialTheme {
+                ForumImagePreviewDialog(ForumImagePreview(listOf(fixture), 0, "测试横图"), "") {}
+            }
+        }
+        assertPinchCenterStaysGreen("图片预览")
+    }
+
+    @Test fun mangaZoomPrimitiveKeepsImageCenterAfterFingersLift() {
+        val fixture = wideFixture()
+        compose.setContent {
+            MaterialTheme {
+                // NativeMangaPage's horizontal reader uses this same default Telephoto primitive.
+                ZoomableAsyncImage(
+                    model = fixture,
+                    contentDescription = "漫画缩放测试",
+                    modifier = Modifier.fillMaxSize(),
+                    state = rememberZoomableImageState(),
+                    contentScale = ContentScale.Fit
+                )
+            }
+        }
+        assertPinchCenterStaysGreen("漫画缩放测试")
+    }
+
+    private fun assertPinchCenterStaysGreen(description: String) {
+        val image = compose.onNodeWithContentDescription(description, useUnmergedTree = true)
+        fun colorAt(fraction: Float): Color? = runCatching {
+            val pixels = image.captureToImage().toPixelMap()
+            pixels[(pixels.width * fraction).toInt(), pixels.height / 2]
+        }.getOrNull()
+        fun isGreen(color: Color?) = color != null && color.green > 0.7f && color.red < 0.3f
+        compose.waitUntil(10_000) { isGreen(colorAt(0.5f)) }
+        // Symmetric fingers move outwards while their midpoint stays at the image center.
+        image.performTouchInput {
+            pinch(
+                start0 = Offset(center.x - width * 0.10f, center.y),
+                start1 = Offset(center.x + width * 0.10f, center.y),
+                end0 = Offset(center.x - width * 0.27f, center.y),
+                end1 = Offset(center.x + width * 0.27f, center.y),
+                durationMillis = 500
+            )
+        }
+        compose.waitForIdle()
+        // Verify zoom occurred (a pixel initially beyond the narrow green band is now green)
+        // and that it remains centered after any settling or fling animation.
+        assertTrue("pinch should enlarge the green center band", isGreen(colorAt(0.57f)))
+        assertTrue("pinch should not displace the centered image", isGreen(colorAt(0.5f)))
     }
 }

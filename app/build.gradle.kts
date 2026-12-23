@@ -146,7 +146,8 @@ dependencies {
     implementation("io.coil-kt:coil:2.7.0")
     implementation("androidx.core:core-ktx:1.18.0")
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.2.0")
-    implementation("me.saket.telephoto:zoomable-image-coil:0.6.2")
+    // 0.10.0 fixes velocity tracking mixing two pointer IDs during pinch gestures.
+    implementation("me.saket.telephoto:zoomable-image-coil:0.10.0")
     implementation("com.github.qichuan:android-opencc:1.2.0")
     implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.1")
 
