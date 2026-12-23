@@ -3,8 +3,8 @@ package org.shirakawatyu.yamibo.novel.ui.component
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,7 +27,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import org.shirakawatyu.yamibo.novel.util.AppDownloadProgress
 import org.shirakawatyu.yamibo.novel.util.AppUpdateInfo
@@ -40,7 +42,6 @@ private enum class UpdateDownloadState {
     FAILED
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppUpdateDialog(
     info: AppUpdateInfo,
@@ -128,61 +129,70 @@ fun AppUpdateDialog(
             }
         },
         confirmButton = {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                itemVerticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(
-                    enabled = state != UpdateDownloadState.DOWNLOADING,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    onClick = {
-                        AppUpdateManager.openReleasesPage(context)
-                        onDismiss()
-                    }
+            BoxWithConstraints(Modifier.widthIn(max = 340.dp).fillMaxWidth()) {
+                // Preserve one action row at narrow widths and larger font scales.
+                val labelSize = minOf(
+                    MaterialTheme.typography.labelLarge.fontSize.value,
+                    with(LocalDensity.current) { ((maxWidth - 20.dp) / 15f).toSp().value }
+                ).sp
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("手动下载")
-                }
-                TextButton(
-                    enabled = state != UpdateDownloadState.DOWNLOADING,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    onClick = onDismiss
-                ) {
-                    Text("稍后")
-                }
-                Button(
-                    modifier = Modifier.widthIn(min = 150.dp),
-                    enabled = state != UpdateDownloadState.DOWNLOADING,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                    onClick = {
-                        scope.launch {
-                            state = UpdateDownloadState.DOWNLOADING
-                            failureMessage = ""
-                            downloadProgress = null
-                            AppUpdateManager.downloadAndOpenInstaller(
-                                context,
-                                info,
-                                onProgress = { downloadProgress = it }
-                            )
-                                .onSuccess {
-                                    state = UpdateDownloadState.INSTALLER_OPENED
-                                }
-                                .onFailure { error ->
-                                    failureMessage = error.message ?: "未知错误"
-                                    state = UpdateDownloadState.FAILED
-                                }
+                    TextButton(
+                        modifier = Modifier.weight(4.4f),
+                        enabled = state != UpdateDownloadState.DOWNLOADING,
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                        onClick = {
+                            AppUpdateManager.openReleasesPage(context)
+                            onDismiss()
                         }
+                    ) {
+                        Text("手动下载", fontSize = labelSize, maxLines = 1, softWrap = false)
                     }
-                ) {
-                    Text(
-                        text = when (state) {
-                            UpdateDownloadState.DOWNLOADING -> "下载中"
-                            UpdateDownloadState.INSTALLER_OPENED -> "重新打开安装器"
-                            UpdateDownloadState.FAILED -> "重试自动更新"
-                            UpdateDownloadState.READY -> "下载并安装"
+                    TextButton(
+                        modifier = Modifier.weight(3f),
+                        enabled = state != UpdateDownloadState.DOWNLOADING,
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                        onClick = onDismiss
+                    ) {
+                        Text("稍后", fontSize = labelSize, maxLines = 1, softWrap = false)
+                    }
+                    Button(
+                        modifier = Modifier.weight(7.6f),
+                        enabled = state != UpdateDownloadState.DOWNLOADING,
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                        onClick = {
+                            scope.launch {
+                                state = UpdateDownloadState.DOWNLOADING
+                                failureMessage = ""
+                                downloadProgress = null
+                                AppUpdateManager.downloadAndOpenInstaller(
+                                    context,
+                                    info,
+                                    onProgress = { downloadProgress = it }
+                                )
+                                    .onSuccess {
+                                        state = UpdateDownloadState.INSTALLER_OPENED
+                                    }
+                                    .onFailure { error ->
+                                        failureMessage = error.message ?: "未知错误"
+                                        state = UpdateDownloadState.FAILED
+                                    }
+                            }
                         }
-                    )
+                    ) {
+                        Text(
+                            text = when (state) {
+                                UpdateDownloadState.DOWNLOADING -> "下载中"
+                                UpdateDownloadState.INSTALLER_OPENED -> "重新打开安装器"
+                                UpdateDownloadState.FAILED -> "重试自动更新"
+                                UpdateDownloadState.READY -> "下载并安装"
+                            },
+                            fontSize = labelSize, maxLines = 1, softWrap = false
+                        )
+                    }
                 }
             }
         }

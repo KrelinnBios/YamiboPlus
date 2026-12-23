@@ -104,7 +104,7 @@ fun NativeErrorLogPage(
                     Icon(
                         Icons.Default.Delete,
                         contentDescription = "清空全部",
-                        tint = headerContent
+                        tint = componentColors.destructiveIcon
                     )
                 }
             }

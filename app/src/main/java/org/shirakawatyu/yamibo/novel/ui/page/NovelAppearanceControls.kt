@@ -80,7 +80,7 @@ internal fun NovelPaperChoice(option: NovelPaper, current: NovelPaper, modifier:
         shape = RoundedCornerShape(9.dp),
         color = if (followsTheme) scheme.background else option.paper,
         border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) {
-            scheme.primary
+            if (followsTheme) scheme.primary else option.selectionOutline
         } else {
             if (followsTheme) scheme.outlineVariant else option.ink.copy(alpha = 0.20f)
         })

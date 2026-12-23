@@ -29,14 +29,15 @@ data class YamiboComponentColors(
 
 fun yamiboComponentColors(scheme: ColorScheme): YamiboComponentColors {
     val isDark = scheme.background.luminance() < 0.5f
+    val topBar = if (isDark) scheme.primaryContainer else scheme.primary
     return YamiboComponentColors(
-        topBarContainer = if (isDark) scheme.primaryContainer else scheme.primary,
+        topBarContainer = topBar,
         topBarContent = if (isDark) scheme.onPrimaryContainer else scheme.onPrimary,
         contentBackground = scheme.background,
         baseRow = scheme.surfaceContainerLow,
         alternateRow = scheme.surfaceContainerHigh,
         bottomBarContainer = if (isDark) scheme.surfaceContainerHighest else scheme.surfaceContainer,
-        destructiveIcon = scheme.primary
+        destructiveIcon = yamiboTopBarDangerColor(scheme, topBar)
     )
 }
 
@@ -151,6 +152,19 @@ fun yamiboDangerColor(scheme: ColorScheme): Color {
     // 红色系主题：深色下用偏深的饱和红、浅色下用更纯的深红，既区分主色又贴合暖调。
     val isDark = scheme.background.luminance() < 0.5f
     return if (isDark) Color(0xFFE5484D) else Color(0xFFC62828)
+}
+
+private fun yamiboTopBarDangerColor(scheme: ColorScheme, container: Color): Color {
+    val candidates = listOf(
+        yamiboDangerColor(scheme),
+        Color(0xFFFF777A),
+        Color(0xFFFFB4AB),
+        Color(0xFF7B1013),
+        Color(0xFFFFDAD6),
+        Color(0xFF46000A)
+    )
+    return candidates.firstOrNull { contrastRatio(it, container) >= 3f }
+        ?: candidates.maxBy { contrastRatio(it, container) }
 }
 
 @Composable

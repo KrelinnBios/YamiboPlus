@@ -109,7 +109,7 @@ class YamiboAlertDialogTest {
 
 
     @Test
-    fun updateDialogButtonsRemainVisibleAndDistinctAtLargeFontSize() {
+    fun updateDialogButtonsStayInOneRowAtLargeFontSize() {
         var dismissed = false
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
@@ -127,11 +127,12 @@ class YamiboAlertDialogTest {
         val manual = compose.onNodeWithText("\u624b\u52a8\u4e0b\u8f7d").assertIsDisplayed().getUnclippedBoundsInRoot()
         val later = compose.onNodeWithText("\u7a0d\u540e").assertIsDisplayed().getUnclippedBoundsInRoot()
         val install = compose.onNodeWithText("\u4e0b\u8f7d\u5e76\u5b89\u88c5").assertIsDisplayed().getUnclippedBoundsInRoot()
-        fun separated(a: androidx.compose.ui.unit.DpRect, b: androidx.compose.ui.unit.DpRect): Boolean =
-            a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top
-        assertTrue(separated(manual, later))
-        assertTrue(separated(later, install))
-        assertTrue(separated(manual, install))
+        assertTrue(manual.right <= later.left)
+        assertTrue(later.right <= install.left)
+        fun centerY(bounds: androidx.compose.ui.unit.DpRect) =
+            (bounds.top.value + bounds.bottom.value) / 2f
+        assertTrue(kotlin.math.abs(centerY(manual) - centerY(later)) <= 1f)
+        assertTrue(kotlin.math.abs(centerY(later) - centerY(install)) <= 1f)
         compose.onNodeWithText("\u7a0d\u540e").performClick()
         compose.runOnIdle { assertTrue(dismissed) }
     }

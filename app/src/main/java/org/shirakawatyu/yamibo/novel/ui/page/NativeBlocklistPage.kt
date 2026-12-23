@@ -185,7 +185,7 @@ fun NativeBlocklistPage(
                     Icon(
                         Icons.Default.Delete,
                         contentDescription = "清空",
-                        tint = headerContent
+                        tint = componentColors.destructiveIcon
                     )
                 }
             }

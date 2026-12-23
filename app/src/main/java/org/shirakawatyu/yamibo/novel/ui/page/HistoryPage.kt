@@ -641,7 +641,7 @@ fun HistoryPage(navController: NavController) {
                                     Icon(
                                         Icons.Default.Delete,
                                         contentDescription = "清空",
-                                        tint = topBarContentColor,
+                                        tint = componentColors.destructiveIcon,
                                         modifier = Modifier.size(23.dp)
                                     )
                                 }

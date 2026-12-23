@@ -24,28 +24,35 @@ class NovelPaperChoiceTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun selectedBorderFollowsThemePrimaryRegardlessOfPaperInk() {
+    fun selectedBorderUsesPaperAccentOrThemePrimary() {
         val primary = mutableStateOf(Color(0xFF781C0B))
         val dark = mutableStateOf(false)
         val selection = mutableStateOf(NovelPaper.IVORY)
+        val option = mutableStateOf(NovelPaper.IVORY)
         compose.setContent {
             MaterialTheme(colorScheme = if (dark.value) {
                 darkColorScheme(primary = primary.value)
             } else {
                 lightColorScheme(primary = primary.value)
             }) {
-                NovelPaperChoice(NovelPaper.IVORY, selection.value, Modifier.width(100.dp).testTag("paper")) {}
+                NovelPaperChoice(option.value, selection.value, Modifier.width(100.dp).testTag("paper")) {}
             }
         }
         fun borderColor(): Color {
             val pixels = compose.onNodeWithTag("paper").captureToImage().toPixelMap()
             return pixels[pixels.width / 2, 1]
         }
-        assertEquals(primary.value, borderColor())
+        for (paper in NovelPaper.entries.drop(1)) {
+            compose.runOnIdle { option.value = paper; selection.value = paper }
+            assertEquals(paper.selectionOutline, borderColor())
+            assertNotEquals(paper.ink, borderColor())
+        }
         compose.runOnIdle { dark.value = true; primary.value = Color(0xFF9BD5BA) }
+        assertEquals(option.value.selectionOutline, borderColor())
+        compose.runOnIdle { selection.value = NovelPaper.THEME }
+        assertNotEquals(option.value.selectionOutline, borderColor())
+        compose.runOnIdle { option.value = NovelPaper.THEME }
         assertEquals(primary.value, borderColor())
-        compose.runOnIdle { selection.value = NovelPaper.INK }
-        assertNotEquals(primary.value, borderColor())
     }
 
     @Test

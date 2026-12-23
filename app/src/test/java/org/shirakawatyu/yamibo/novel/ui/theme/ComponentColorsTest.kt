@@ -15,7 +15,20 @@ class ComponentColorsTest {
             assertNotEquals(theme.label, colors.topBarContainer, colors.contentBackground)
             assertNotEquals(theme.label, colors.bottomBarContainer, colors.contentBackground)
             assertNotEquals(theme.label, colors.baseRow, colors.alternateRow)
-            assertEquals(theme.label, theme.scheme.primary, colors.destructiveIcon)
+            assertNotEquals(theme.label, colors.topBarContainer, colors.destructiveIcon)
+        }
+    }
+
+    @Test
+    fun destructiveTopBarIconIsRedAndReadableAcrossThemes() {
+        fun ratio(a: Float, b: Float) = (maxOf(a, b) + 0.05f) / (minOf(a, b) + 0.05f)
+        YamiboAppTheme.entries.flatMap { theme ->
+            if (theme.isDark) listOf(theme.scheme, theme.pureBlackScheme) else listOf(theme.scheme)
+        }.forEach { scheme ->
+            val colors = yamiboComponentColors(scheme)
+            val red = colors.destructiveIcon
+            assertTrue(red.red > red.green && red.red > red.blue)
+            assertTrue(ratio(red.luminance(), colors.topBarContainer.luminance()) >= 3f)
         }
     }
 
