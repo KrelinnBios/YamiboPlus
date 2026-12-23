@@ -28,6 +28,16 @@ import retrofit2.HttpException
 internal fun shouldRefreshMangaAfterSignIn(previous: Int?, current: Int?, hasItems: Boolean): Boolean =
     previous == null && current != null && !hasItems
 
+internal fun isForumAccessDenied(error: Throwable): Boolean =
+    (error is HttpException && error.code() == 405) ||
+        Regex("""\bHTTP\s+405\b""", RegexOption.IGNORE_CASE).containsMatchIn(error.message.orEmpty())
+
+internal fun shouldKeepMangaListOnRefreshFailure(error: Throwable, searching: Boolean, resultQuery: String?): Boolean =
+    !searching && resultQuery == null &&
+        (isForumAccessDenied(error) || (error is HttpException && error.code() in setOf(502, 503, 504)))
+
+internal const val FORUM_ACCESS_DENIED_MESSAGE = "论坛暂未允许本次访问（HTTP 405），请至论坛网页确认访问状态后再刷新。"
+
 class MangaHomeVM : ViewModel() {
     companion object {
         val sections = listOf(
@@ -151,9 +161,8 @@ class MangaHomeVM : ViewModel() {
                 .onFailure { error ->
                     if (error is CancellationException) throw error
                     if (version != refreshVersion) return@onFailure
-                    val serviceUnavailable = error is HttpException && error.code() in setOf(502, 503, 504)
-                    // Preserve an already loaded list during a brief upstream outage, not search results.
-                    val keepLoadedList = serviceUnavailable && !searching
+                    // Keep only already loaded content for the same board, never stale search results.
+                    val keepLoadedList = shouldKeepMangaListOnRefreshFailure(error, searching, requestState.resultQuery)
                     _uiState.update {
                         it.copy(
                             items = if (keepLoadedList) requestState.items else emptyList(),
@@ -215,6 +224,7 @@ class MangaHomeVM : ViewModel() {
             return e.message?.takeIf(String::isNotBlank) ?: fallback
         }
         AppErrorLog.record("漫画首页错误：${e.message}")
+        if (isForumAccessDenied(e)) return FORUM_ACCESS_DENIED_MESSAGE
         if (e is HttpException && e.code() in setOf(502, 503, 504)) {
             return "论坛服务暂时不可用，请稍后重试"
         }

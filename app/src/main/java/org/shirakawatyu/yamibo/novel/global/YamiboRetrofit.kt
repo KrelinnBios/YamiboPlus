@@ -547,7 +547,7 @@ class YamiboRetrofit {
                             Waf405RecoveryManager.recordReplayResult(succeeded = false)
                             throw error
                         }
-                        Waf405RecoveryManager.recordReplayResult(replay.isSuccessful)
+                        Waf405RecoveryManager.recordReplayResult(replay.isSuccessful, replay.code)
                         return replay
                     }
                     // 444 没有可用响应体，丢弃后退避换连接重试。

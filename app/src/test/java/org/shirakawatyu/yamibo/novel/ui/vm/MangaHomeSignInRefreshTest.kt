@@ -6,6 +6,16 @@ import org.junit.Test
 
 class MangaHomeSignInRefreshTest {
     @Test
+    fun forumAccessDenialRetainsOnlyPreviouslyLoadedBoardContent() {
+        val denied = IllegalStateException("HTTP 405")
+        assertTrue(isForumAccessDenied(denied))
+        assertTrue(shouldKeepMangaListOnRefreshFailure(denied, false, null))
+        assertFalse(shouldKeepMangaListOnRefreshFailure(denied, true, null))
+        assertFalse(shouldKeepMangaListOnRefreshFailure(denied, false, "old search"))
+        assertFalse(isForumAccessDenied(IllegalStateException("HTTP 404")))
+    }
+
+    @Test
     fun theEmptyHomeRetriesWhenSignInCompletes() {
         assertTrue(shouldRefreshMangaAfterSignIn(null, 42, hasItems = false))
     }

@@ -284,11 +284,14 @@ object Waf405RecoveryManager {
     }
 
     /** Record the result of the original request replay, not merely challenge-page readiness. */
-    internal fun recordReplayResult(succeeded: Boolean) {
+    internal fun recordReplayResult(succeeded: Boolean, statusCode: Int? = null) {
         if (succeeded) {
             lastSuccessfulRefreshMs = SystemClock.elapsedRealtime()
             lastChallengeFailedMs = 0L
         } else {
+            if (statusCode == 405 && !Waf405RecoveryPolicy.isFailedChallengeCoolingDown(lastChallengeFailedMs, SystemClock.elapsedRealtime())) {
+                AppErrorLog.record("WAF 验证页面加载后，原请求仍返回 HTTP 405；论坛未放行本次访问")
+            }
             lastSuccessfulRefreshMs = 0L
             lastChallengeFailedMs = SystemClock.elapsedRealtime()
         }
@@ -467,7 +470,7 @@ object Waf405RecoveryManager {
             activeSignal = null
             signal.visibleRetries.toList()
         }
-        AppErrorLog.record(if (succeeded) "WAF 挑战页面就绪" else "WAF 挑战失败或超时")
+        AppErrorLog.record(if (succeeded) "WAF 验证页面已加载（尚未确认原请求恢复）" else "WAF 挑战失败或超时")
         cancelRefreshCallbacks()
         runCatching { android.webkit.CookieManager.getInstance().flush() }
         if (succeeded) {

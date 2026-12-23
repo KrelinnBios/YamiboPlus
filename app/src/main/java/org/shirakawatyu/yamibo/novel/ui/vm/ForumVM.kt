@@ -486,6 +486,7 @@ class ForumVM(
     }
     private fun friendlyError(error: Throwable): String {
         AppErrorLog.record("论坛错误：${error.message}")
+        if (isForumAccessDenied(error)) return FORUM_ACCESS_DENIED_MESSAGE
         if (error is IOException) return "网络不太稳定，下拉重试一下"
         return translateDiscuzError(error.message?.takeIf(String::isNotBlank) ?: "论坛加载失败")
     }
