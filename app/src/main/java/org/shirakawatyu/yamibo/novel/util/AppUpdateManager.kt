@@ -1,10 +1,14 @@
 package org.shirakawatyu.yamibo.novel.util
 
+import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -48,6 +52,8 @@ sealed interface AppUpdateCheckResult {
     /** [isRateLimited] 为 true 表示 GitHub 明确返回 403/429（限流），而非网络不通。 */
     data class Failed(val reason: String, val isRateLimited: Boolean = false) : AppUpdateCheckResult
 }
+
+enum class AppInstallOutcome { INSTALLER_OPENED, PERMISSION_REQUIRED }
 
 object AppUpdateManager {
     const val RELEASES_PAGE_URL =
@@ -179,26 +185,53 @@ object AppUpdateManager {
         }
     }
 
-    suspend fun downloadAndOpenInstaller(
+    suspend fun downloadUpdate(
         context: Context,
         info: AppUpdateInfo,
         onProgress: (AppDownloadProgress) -> Unit = {}
-    ): Result<Unit> {
-        val appContext = context.applicationContext
-        return try {
-            val apkFile = withContext(Dispatchers.IO) {
-                downloadAndValidateApk(appContext, info, onProgress)
+    ): Result<Unit> = try {
+        withContext(Dispatchers.IO) { downloadAndValidateApk(context.applicationContext, info, onProgress) }
+        Result.success(Unit)
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        Result.failure(error)
+    }
+
+    suspend fun launchDownloadedInstaller(context: Context, info: AppUpdateInfo, launch: (Intent) -> Unit): Result<AppInstallOutcome> = try {
+        val apk = withContext(Dispatchers.IO) {
+            updateApkFile(context.applicationContext, info).also { file ->
+                if (!file.isFile) throw IOException("安装包缓存不存在，请重新下载")
+                validateApk(context.applicationContext, file, info)
             }
-            withContext(Dispatchers.Main) {
-                openInstaller(appContext, apkFile)
-            }
-            Result.success(Unit)
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            Result.failure(error)
+        }
+        Result.success(withContext(Dispatchers.Main) { openInstaller(context, apk, launch) })
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        discardDownloadedApk(context, info)
+        Result.failure(error)
+    }
+
+    internal fun discardDownloadedApk(context: Context, info: AppUpdateInfo) {
+        val file = updateApkFile(context.applicationContext, info)
+        file.delete()
+        File(file.parentFile, "${file.name}.download").delete()
+    }
+
+    internal fun clearCompletedUpdateCache(context: Context) {
+        listOfNotNull(context.externalCacheDir, context.cacheDir).distinct().forEach { cache ->
+            File(cache, "update").listFiles()?.filter { file ->
+                file.isFile && (file.name == "300-Plus.apk" ||
+                    file.name == "300 Plus.apk" ||
+                    file.name.startsWith("300-Plus-") ||
+                    file.name.startsWith("300 Plus-"))
+            }?.forEach { it.delete() }
         }
     }
+
+    fun installPermissionIntent(context: Context): Intent =
+        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
 
     fun openReleasesPage(context: Context): Result<Unit> = runCatching {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES_PAGE_URL)).apply {
@@ -280,16 +313,26 @@ object AppUpdateManager {
         )
     }
 
+    private fun updateApkFile(context: Context, info: AppUpdateInfo): File {
+        val safeVersionName = info.versionName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        return File(File(context.externalCacheDir ?: context.cacheDir, "update"), "300-Plus-$safeVersionName.apk")
+    }
+
     private fun downloadAndValidateApk(
         context: Context,
         info: AppUpdateInfo,
         onProgress: (AppDownloadProgress) -> Unit = {}
     ): File {
-        val updateDir = File(context.externalCacheDir ?: context.cacheDir, "update")
+        val targetFile = updateApkFile(context, info)
+        val updateDir = requireNotNull(targetFile.parentFile)
         if (!updateDir.exists() && !updateDir.mkdirs()) {
             throw IOException("无法创建更新缓存目录")
         }
-
+        if (targetFile.isFile) {
+            val valid = runCatching { validateApk(context, targetFile, info) }.isSuccess
+            if (valid) return targetFile
+            targetFile.delete()
+        }
         updateDir.listFiles()
             ?.filter {
                 it.name.startsWith("300-Plus-") ||
@@ -299,9 +342,6 @@ object AppUpdateManager {
             }
             ?.forEach { it.delete() }
 
-        val safeVersionName = info.versionName.replace(Regex("[^A-Za-z0-9._-]"), "_")
-        // 缓存文件名内嵌版本号，便于排查“缓存里到底是哪一版”。GitHub 发布资产叫 300-Plus.apk。
-        val targetFile = File(updateDir, "300-Plus-$safeVersionName.apk")
         val tempFile = File(updateDir, "${targetFile.name}.download")
         tempFile.delete()
         targetFile.delete()
@@ -501,21 +541,31 @@ object AppUpdateManager {
         }
     }
 
-    private fun openInstaller(context: Context, apkFile: File) {
-        val apkUri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            apkFile
-        )
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(apkUri, APK_MIME_TYPE)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    private fun openInstaller(context: Context, apkFile: File, launch: (Intent) -> Unit): AppInstallOutcome {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+            return AppInstallOutcome.PERMISSION_REQUIRED
         }
-        if (intent.resolveActivity(context.packageManager) == null) {
-            throw IOException("系统中没有可用的 APK 安装器")
+        val apkUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
+        val intent = installerIntent(apkUri, false)
+        // On Android 11+, package visibility may hide an installed handler from resolveActivity.
+        // Try the supported intent directly rather than incorrectly treating it as unavailable.
+        try {
+            launch(intent)
+        } catch (error: ActivityNotFoundException) {
+            throw IOException("系统没有可用的 APK 安装程序", error)
+        } catch (error: SecurityException) {
+            throw IOException("系统阻止了安装请求，请检查安装权限", error)
         }
-        context.startActivity(intent)
+        return AppInstallOutcome.INSTALLER_OPENED
+    }
+
+    @Suppress("DEPRECATION")
+    internal fun installerIntent(apkUri: Uri, needsNewTask: Boolean): Intent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+        putExtra(Intent.EXTRA_RETURN_RESULT, true)
+        setDataAndType(apkUri, APK_MIME_TYPE)
+        clipData = ClipData.newRawUri("APK", apkUri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (needsNewTask) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
     internal fun compareVersions(left: String, right: String): Int {
@@ -528,5 +578,13 @@ object AppUpdateManager {
             if (leftValue != rightValue) return leftValue.compareTo(rightValue)
         }
         return 0
+    }
+}
+
+class UpdatePackageReplacedReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            AppUpdateManager.clearCompletedUpdateCache(context)
+        }
     }
 }
