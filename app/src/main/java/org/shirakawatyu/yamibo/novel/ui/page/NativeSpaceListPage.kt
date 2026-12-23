@@ -1198,45 +1198,24 @@ internal fun DoingItemRow(
     onProfile: (String) -> Unit,
     onLongClick: (() -> Unit)?
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth().then(
-            if (onLongClick != null) Modifier.combinedClickable(onClick = {}, onLongClick = onLongClick)
+    AccountListCard(
+        modifier = if (onLongClick != null) Modifier.combinedClickable(onClick = {}, onLongClick = onLongClick)
             else Modifier
-        ),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 13.dp)
+                .padding(12.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SpaceAvatar(
-                    url = item.avatarUrl,
-                    size = 36,
-                    modifier = Modifier.clip(CircleShape).nativeProfileClickable(item.uid, onProfile)
-                )
-                Spacer(Modifier.width(9.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = item.name,
-                        modifier = Modifier.nativeProfileClickable(item.uid, onProfile),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = item.time,
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                    )
-                }
+            SpaceCompactAuthorHeader(
+                avatarUrl = item.avatarUrl,
+                authorName = item.name,
+                time = item.time,
+                onOpenProfile = item.uid.takeIf { it.all { char -> char in '0'..'9' } && (it.toLongOrNull() ?: 0L) > 0L }
+                    ?.let { uid -> { onProfile(uid) } }
+            ) {
                 if (item.replyUrl.isNotBlank()) {
-                    DoingActionButton(
+                    SpaceCompactActionButton(
                         label = "回复",
                         onClick = {
                             onReply(
@@ -1250,7 +1229,7 @@ internal fun DoingItemRow(
                     )
                 }
                 if (item.deleteUrl.isNotBlank()) {
-                    DoingActionButton(
+                    SpaceCompactActionButton(
                         label = "删除",
                         danger = true,
                         onClick = {
@@ -1265,7 +1244,7 @@ internal fun DoingItemRow(
                     )
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(7.dp))
             ForumInlineText(
                 text = item.content,
                 images = item.contentImages,
@@ -1317,7 +1296,7 @@ internal fun DoingItemRow(
                                         modifier = Modifier.weight(1f)
                                     )
                                     if (comment.replyUrl.isNotBlank()) {
-                                        DoingActionButton(
+                                        SpaceCompactActionButton(
                                             label = "回复",
                                             onClick = {
                                                 onReply(
@@ -1331,7 +1310,7 @@ internal fun DoingItemRow(
                                         )
                                     }
                                     if (comment.deleteUrl.isNotBlank()) {
-                                        DoingActionButton(
+                                        SpaceCompactActionButton(
                                             label = "删除",
                                             danger = true,
                                             onClick = {
@@ -1356,7 +1335,44 @@ internal fun DoingItemRow(
 }
 
 @Composable
-private fun DoingActionButton(
+internal fun SpaceCompactAuthorHeader(
+    avatarUrl: String?,
+    authorName: String,
+    time: String,
+    onOpenProfile: (() -> Unit)?,
+    actions: @Composable () -> Unit = {}
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        val profileClick = if (onOpenProfile != null) Modifier.clickable(onClickLabel = "查看个人主页", onClick = onOpenProfile)
+            else Modifier
+        SpaceAvatar(avatarUrl, 36, Modifier.clip(CircleShape).then(profileClick))
+        Spacer(Modifier.width(9.dp))
+        Column(Modifier.weight(1f).padding(end = 4.dp)) {
+            Text(
+                text = authorName,
+                modifier = profileClick,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = if (onOpenProfile != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (time.isNotBlank()) {
+                Text(
+                    text = time,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) { actions() }
+    }
+}
+
+@Composable
+internal fun SpaceCompactActionButton(
     label: String,
     danger: Boolean = false,
     onClick: () -> Unit

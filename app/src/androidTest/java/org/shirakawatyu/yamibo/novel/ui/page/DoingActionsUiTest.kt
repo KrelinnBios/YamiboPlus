@@ -52,6 +52,53 @@ class DoingActionsUiTest {
         compose.runOnIdle { assertEquals("[em:7:]", submitted) }
     }
 
+    @Test fun blogCommentActionsMatchDoingActionSize() {
+        val clicks = mutableListOf<String>()
+        val own = org.shirakawatyu.yamibo.novel.bean.space.BlogComment(
+            "1", "我自己的评论", "1", null, "2026-12-24 01:58", "这是我发表的评论。",
+            replyUrl = "unexpected-reply", editUrl = "edit-1", deleteUrl = "delete-1"
+        )
+        val other = org.shirakawatyu.yamibo.novel.bean.space.BlogComment(
+            "2", "其他用户", "2", null, "2026-12-24 01:59", "这是其他用户发表的评论。",
+            replyUrl = "reply-2"
+        )
+        compose.setContent {
+            _300文学Theme {
+                Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    AccountTopBar("日志评论", {})
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(own, other).forEach { comment ->
+                            BlogCommentCard(
+                                comment = comment,
+                                viewerUid = "1",
+                                onOpenProfile = null,
+                                onReply = { clicks += "reply-${comment.id}" },
+                                onEdit = { clicks += "edit-${comment.id}" },
+                                onDelete = { clicks += "delete-${comment.id}" }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        val actions = listOf("回复", "编辑", "删除").map {
+            compose.onAllNodesWithText(it).filter(hasClickAction()).assertCountEquals(1)[0].assertIsEnabled()
+        }
+        val bounds = actions.map { it.getUnclippedBoundsInRoot() }
+        bounds.forEach {
+            assertTrue(it.right - it.left in 47.dp..49.dp)
+            assertTrue(it.bottom - it.top in 31.dp..33.dp)
+        }
+        assertEquals(bounds[1].top, bounds[2].top)
+        compose.waitForIdle()
+        Thread.sleep(1000)
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        File(instrumentation.targetContext.filesDir, "blog-comment-permissions.png").outputStream().use {
+            assertTrue(instrumentation.uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
+        actions.forEach { it.performClick() }
+        compose.runOnIdle { assertEquals(listOf("reply-2", "edit-1", "delete-1"), clicks) }
+    }
     @Test fun recordAndReplyActionsStayCompactAndIndependentlyClickable() {
         val item = SpaceListItem.Doing(
             doId = "1", uid = "1", name = "测试用户", avatarUrl = null,
