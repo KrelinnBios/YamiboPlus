@@ -73,9 +73,19 @@ jobs:
               mapfile -t changed_files < <(
                 git diff-tree --root --no-commit-id --name-only -r "$commit"
               )
-              if [[ ${#changed_files[@]} -eq 1 && \
-                    "${changed_files[0]}" == ".github/release-version" ]]; then
-                continue
+              # README-only and release bookkeeping commits are not app updates.
+              # Keep mixed commits if they contain any other changed file.
+              if [[ ${#changed_files[@]} -gt 0 ]]; then
+                only_metadata=true
+                for changed_file in "${changed_files[@]}"; do
+                  case "$changed_file" in
+                    README.md|.github/release-version|.github/workflows/release.yml) ;;
+                    *) only_metadata=false; break ;;
+                  esac
+                done
+                if [[ "$only_metadata" == true ]]; then
+                  continue
+                fi
               fi
               git show -s --format='%s' "$commit"
             done | awk 'NF && !seen[$0]++ { print "- " $0 }' > release-notes.md
