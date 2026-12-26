@@ -5,7 +5,7 @@
 ## 项目概览
 
 - **YamiboPlus（300 Plus）**：面向百合会论坛（bbs.yamibo.com）的非官方 Android 阅读客户端，基于 [prprbell/YamiboReaderPro](https://github.com/prprbell/YamiboReaderPro) 修改而来。
-- Kotlin + Jetpack Compose + Material 3；minSdk 24 / targetSdk 34 / compileSdk 34 / JDK 17。
+- Kotlin + Jetpack Compose + Material 3；minSdk 24 / targetSdk 36 / compileSdk 36 / JDK 17。
 - 包名 `org.shirakawatyu.yamibo.novel`，applicationId `com.krelinnbios.yamiboplus`。
 - 仅构建 `arm64-v8a` 和 `armeabi-v7a`；APK 固定命名为 `300-Plus.apk`。
 - 应用内更新绑定 GitHub Releases（KrelinnBios/YamiboPlus）。
