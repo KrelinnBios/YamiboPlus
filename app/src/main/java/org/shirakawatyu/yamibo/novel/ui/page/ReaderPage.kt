@@ -161,6 +161,7 @@ import org.shirakawatyu.yamibo.novel.ui.vm.FavoriteVM
 import org.shirakawatyu.yamibo.novel.ui.vm.ReaderVM
 import org.shirakawatyu.yamibo.novel.ui.vm.ViewModelFactory
 import org.shirakawatyu.yamibo.novel.ui.widget.YamiboToast
+import org.shirakawatyu.yamibo.novel.ui.widget.YamiboToastPill
 import org.shirakawatyu.yamibo.novel.ui.widget.reader.ContentViewer
 import org.shirakawatyu.yamibo.novel.ui.widget.reader.CustomStatusBar
 import org.shirakawatyu.yamibo.novel.util.YamiboPostLinkUtil
@@ -1087,27 +1088,16 @@ private fun ReaderSettingsBar(
                 .align(Alignment.TopCenter)
                 .offset(y = (-64).dp)
         ) {
-            Surface(
+            YamiboToastPill(
+                message = dynamicChapterTitle,
+                compact = true,
                 modifier = Modifier
                     .widthIn(max = 250.dp)
                     .animateContentSize(
                         animationSpec = tween(150),
                         alignment = Alignment.Center
-                    ),
-                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.95f),
-                shape = CircleShape,
-                shadowElevation = 0.dp
-            ) {
-                Text(
-                    text = dynamicChapterTitle,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center
-                )
-            }
+                    )
+            )
         }
         ReaderBottomPanel(floating = !showSpacingMenu) {
             Box {

@@ -1,19 +1,34 @@
 package org.shirakawatyu.yamibo.novel.ui.component
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.shirakawatyu.yamibo.novel.ui.theme.Typography
+import org.shirakawatyu.yamibo.novel.ui.theme.YamiboAppTheme
 import org.shirakawatyu.yamibo.novel.ui.widget.YamiboToastPill
+import java.io.File
 import kotlin.math.abs
 
 class YamiboToastPillTest {
@@ -30,10 +45,55 @@ class YamiboToastPillTest {
                 YamiboToastPill(label, Modifier.testTag("toast"))
             }
         }
-        val pill = compose.onNodeWithTag("toast")
+        assertCentered("toast", label, ink)
+    }
+
+    @Test fun chapterPillsStayCompactAndUseTheReaderTheme() {
+        val themes = listOf(YamiboAppTheme.CLASSIC_LIGHT, YamiboAppTheme.CLASSIC_DARK)
+        val title = "第二十四章 途中的风景与一封写给未来的信".repeat(2)
+        compose.setContent {
+            Column(Modifier.testTag("chapters")) {
+                themes.forEach { theme ->
+                    MaterialTheme(colorScheme = theme.scheme, typography = Typography) {
+                        Column(
+                            Modifier.width(320.dp).background(theme.scheme.background).padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            YamiboToastPill("第 24 话", Modifier.testTag("manga-${theme.name}"), compact = true)
+                            YamiboToastPill(title, Modifier.widthIn(max = 250.dp).testTag("novel-${theme.name}"), compact = true)
+                        }
+                    }
+                }
+            }
+        }
+        val image = compose.onNodeWithTag("chapters").captureToImage()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        File(context.filesDir, "reader-chapters.png").outputStream().use {
+            assertTrue(image.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
+        themes.forEachIndexed { index, theme ->
+            val manga = compose.onNodeWithTag("manga-${theme.name}")
+            val novel = compose.onNodeWithTag("novel-${theme.name}")
+            val pixels = manga.captureToImage().toPixelMap()
+            val fill = if (theme.isDark) theme.scheme.surfaceContainerHigh else theme.scheme.surface
+            assertEquals(fill, pixels[pixels.width / 2, 3])
+            assertTrue(pixels[pixels.width / 2, 0] != fill)
+            assertTrue(pixels[0, 0] != fill)
+            val bounds = manga.fetchSemanticsNode().boundsInRoot
+            val longBounds = novel.fetchSemanticsNode().boundsInRoot
+            assertEquals(bounds.height, longBounds.height, 1f)
+            assertTrue(longBounds.width > bounds.width)
+            assertTrue(bounds.height <= with(compose.density) { 32.dp.toPx() })
+            assertCentered("manga-${theme.name}", "第 24 话", theme.scheme.onSurface, index)
+        }
+    }
+
+    private fun assertCentered(tag: String, label: String, ink: Color, index: Int = 0) {
+        val pill = compose.onNodeWithTag(tag)
         val pixels = pill.captureToImage().toPixelMap()
         val bounds = pill.fetchSemanticsNode().boundsInRoot
-        val text = compose.onNodeWithText(label, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val text = compose.onAllNodesWithText(label, useUnmergedTree = true)[index].fetchSemanticsNode().boundsInRoot
         val x0 = (text.left - bounds.left).toInt().coerceIn(1, pixels.width - 2)
         val x1 = (text.right - bounds.left).toInt().coerceIn(x0 + 1, pixels.width - 1)
         val rows = (1 until pixels.height - 1).filter { y ->
