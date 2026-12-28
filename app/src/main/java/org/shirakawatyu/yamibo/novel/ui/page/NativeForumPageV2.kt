@@ -2292,12 +2292,22 @@ internal fun ForumPostRatingV2(
             Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(
-                forumText(35780, 20998),
-                style = MaterialTheme.typography.bodyMedium,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    forumText(35780, 20998),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.weight(1f))
+                if (summary.ratings.size > RATINGS_PREVIEW_LIMIT) {
+                    Text(
+                        text = localizedUiText("查看全部评分"),
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (summary.participantText.isNotBlank()) {
@@ -2361,19 +2371,6 @@ internal fun ForumPostRatingV2(
                             style = MaterialTheme.typography.labelSmall
                         )
                     }
-                }
-                if (summary.ratings.size > RATINGS_PREVIEW_LIMIT) {
-                    Text(
-                        text = localizedUiText("查看全部评分"),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            // The entire rating card is already clickable.
-                            .padding(top = 2.dp),
-                        textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontSize = 13.sp
-                    )
                 }
             }
         }
