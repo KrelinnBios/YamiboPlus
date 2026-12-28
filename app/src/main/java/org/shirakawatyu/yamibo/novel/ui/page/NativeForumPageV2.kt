@@ -1898,6 +1898,7 @@ private fun ThreadBodyV2(
                 thread = state.thread.takeIf { post.isOriginalPost },
                 onlyOriginalPoster = state.onlyOriginalPoster,
                 cookie = cookie,
+                avatarRetryGeneration = state.avatarRetryGeneration,
                 onOpenLink = onOpenLink,
                 onOpenImage = { url -> onOpenImage(post, url) },
                 onLongClick = { onLongClick(post) },
@@ -1974,6 +1975,7 @@ private fun ForumPostCardV2(
     thread: ForumThreadDetail?,
     onlyOriginalPoster: Boolean,
     cookie: String,
+    avatarRetryGeneration: Int = 0,
     onOpenLink: (String) -> Unit,
     onOpenImage: (String) -> Unit,
     onLongClick: () -> Unit,
@@ -2008,7 +2010,13 @@ private fun ForumPostCardV2(
                     val openAuthor = forumAuthorAction(post.author.id) { uid ->
                         onOpenLink(ForumActionUrls.userSpace(uid, "profile"))
                     }
-                    AuthorAvatarV2(post.author.name, post.author.avatarUrl, 40, openAuthor)
+                    AuthorAvatarV2(
+                        name = post.author.name,
+                        avatarUrl = post.author.avatarUrl,
+                        size = 40,
+                        onOpenProfile = openAuthor,
+                        retryGeneration = avatarRetryGeneration
+                    )
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -2037,7 +2045,7 @@ private fun ForumPostCardV2(
                     ForumPostRatingV2(summary) { onOpenRatings(post) }
                 }
                 if (post.comments.isNotEmpty()) {
-                    ForumCommentsV2(post.comments) { uid ->
+                    ForumCommentsV2(post.comments, avatarRetryGeneration = avatarRetryGeneration) { uid ->
                         onOpenLink(ForumActionUrls.userSpace(uid, "profile"))
                     }
                 }
@@ -2379,7 +2387,11 @@ internal fun ForumPostRatingV2(
 
 /** 点评随楼层一起加载，展开时直接显示已有条目。 */
 @Composable
-internal fun ForumCommentsV2(comments: List<ForumComment>, onOpenProfile: (String) -> Unit) {
+internal fun ForumCommentsV2(
+    comments: List<ForumComment>,
+    avatarRetryGeneration: Int = 0,
+    onOpenProfile: (String) -> Unit
+) {
     var expanded by remember(comments) { mutableStateOf(false) }
     val visible = previewForumItems(comments, COMMENTS_PREVIEW_LIMIT, expanded)
     val hasMore = comments.size > COMMENTS_PREVIEW_LIMIT
@@ -2416,7 +2428,13 @@ internal fun ForumCommentsV2(comments: List<ForumComment>, onOpenProfile: (Strin
             visible.forEach { comment ->
                 Row(verticalAlignment = Alignment.Top) {
                     val openAuthor = forumAuthorAction(comment.authorUid, onOpenProfile)
-                    AuthorAvatarV2(comment.authorName, comment.authorAvatarUrl, 28, openAuthor)
+                    AuthorAvatarV2(
+                        name = comment.authorName,
+                        avatarUrl = comment.authorAvatarUrl,
+                        size = 28,
+                        onOpenProfile = openAuthor,
+                        retryGeneration = avatarRetryGeneration
+                    )
                     Spacer(Modifier.width(6.dp))
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2800,7 +2818,7 @@ private fun Modifier.forumAuthorClickable(onOpenProfile: (() -> Unit)?): Modifie
     if (onOpenProfile != null) clickable(onClick = onOpenProfile) else this
 
 @Composable
-private fun AuthorAvatarV2(
+internal fun AuthorAvatarV2(
     name: String,
     avatarUrl: String?,
     size: Int,
@@ -2809,40 +2827,34 @@ private fun AuthorAvatarV2(
 ) {
     val context = LocalContext.current
     val sizePx = with(LocalDensity.current) { size.dp.roundToPx() }
-    val candidates = remember(avatarUrl) {
-        listOfNotNull(avatarUrl?.takeIf(String::isNotBlank), ForumImageSessionPolicy.fallbackStaticAvatarUrl(avatarUrl))
-    }
-    var attempt by remember(avatarUrl) { mutableStateOf(0) }
-    var loaded by remember(avatarUrl, sizePx) { mutableStateOf(false) }
-    var sawTransientFailure by remember(avatarUrl) { mutableStateOf(false) }
-    var retriedTransientFailure by remember(avatarUrl) { mutableStateOf(false) }
-    var blocked by remember(avatarUrl) { mutableStateOf(false) }
-    var appliedRetryGeneration by remember(avatarUrl) { mutableIntStateOf(retryGeneration) }
+    val candidates = remember(avatarUrl) { spaceAvatarCandidates(avatarUrl) }
+    var state by remember(avatarUrl, sizePx) { mutableStateOf(AvatarLoadState()) }
+    var reloadNonce by remember(avatarUrl, sizePx) { mutableIntStateOf(0) }
+    var appliedRetryGeneration by remember(avatarUrl, sizePx) { mutableIntStateOf(retryGeneration) }
     LaunchedEffect(retryGeneration) {
         if (appliedRetryGeneration != retryGeneration) {
             appliedRetryGeneration = retryGeneration
-            // Retry an exhausted chain, not an already visible/cached avatar.
-            if (candidates.isNotEmpty() && (blocked || attempt >= candidates.size) && !loaded) {
-                blocked = false
-                sawTransientFailure = false
-                retriedTransientFailure = false
-                attempt = 0
+            // Retry an exhausted or blocked chain, not an already visible/cached or in-progress avatar.
+            val next = state.onRefresh(candidates.size)
+            if (next != state) {
+                state = next
+                reloadNonce++
             }
         }
     }
-    LaunchedEffect(attempt, sawTransientFailure, retriedTransientFailure, blocked) {
-        if (!blocked && candidates.isNotEmpty() && attempt >= candidates.size &&
-            sawTransientFailure && !retriedTransientFailure
-        ) {
+    LaunchedEffect(state, candidates) {
+        if (state.shouldRetry(candidates.size)) {
             delay(1500)
-            retriedTransientFailure = true
-            sawTransientFailure = false
-            attempt = 0
+            val next = state.onRetry(candidates.size)
+            if (next != state) {
+                state = next
+                reloadNonce++
+            }
         }
     }
-    val activeAttempt = attempt
-    val target = if (blocked) null else candidates.getOrNull(activeAttempt)
-    val request = remember(context, target, sizePx) {
+    val activeState = state
+    val target = if (activeState.blocked) null else candidates.getOrNull(activeState.attempt)
+    val request = remember(context, target, sizePx, reloadNonce) {
         target?.let { url ->
             ImageRequest.Builder(context)
                 .data(url)
@@ -2854,28 +2866,29 @@ private fun AuthorAvatarV2(
     }
     Surface(Modifier.size(size.dp).forumAuthorClickable(onOpenProfile), CircleShape, MaterialTheme.colorScheme.surfaceVariant) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            if (!loaded) {
+            if (!activeState.loaded) {
                 Text(name.take(1).ifBlank { "?" }, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (request != null) {
-                AsyncImage(
-                    model = request,
-                    contentDescription = name,
-                    contentScale = ContentScale.Crop,
-                    onError = { error ->
-                        if (attempt == activeAttempt) {
-                            loaded = false
-                            val failure = error.result.throwable
-                            ForumImageSessionPolicy.recordAvatarFailure(avatarUrl, failure)
-                            blocked = ForumImageSessionPolicy.shouldStopImageFallback(failure)
-                            sawTransientFailure = sawTransientFailure ||
-                                ForumImageSessionPolicy.isRetryableAvatarFailure(failure)
-                            attempt = activeAttempt + 1
-                        }
-                    },
-                    onSuccess = { if (attempt == activeAttempt) loaded = true },
-                    modifier = Modifier.fillMaxSize().clip(CircleShape)
-                )
+                key(reloadNonce) {
+                    AsyncImage(
+                        model = request,
+                        contentDescription = name,
+                        contentScale = ContentScale.Crop,
+                        onError = { error ->
+                            if (state == activeState) {
+                                val failure = error.result.throwable
+                                ForumImageSessionPolicy.recordAvatarFailure(avatarUrl, failure)
+                                state = state.onFailure(
+                                    retryable = ForumImageSessionPolicy.isRetryableAvatarFailure(failure),
+                                    stop = ForumImageSessionPolicy.shouldStopImageFallback(failure)
+                                )
+                            }
+                        },
+                        onSuccess = { if (state == activeState) state = state.copy(loaded = true) },
+                        modifier = Modifier.fillMaxSize().clip(CircleShape)
+                    )
+                }
             }
         }
     }

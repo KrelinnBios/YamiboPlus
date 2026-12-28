@@ -829,7 +829,8 @@ class ForumThreadVM(
                             hasMore = result.hasMore,
                             isLoading = false,
                             verificationUrl = null,
-                            threadHtml = result.html
+                            threadHtml = result.html,
+                            avatarRetryGeneration = it.avatarRetryGeneration + 1
                         )
                     }
                 }
@@ -908,7 +909,8 @@ class ForumThreadVM(
                             hasMore = result.hasMore,
                             isLoading = false,
                             verificationUrl = null,
-                            threadHtml = result.html
+                            threadHtml = result.html,
+                            avatarRetryGeneration = if (force) it.avatarRetryGeneration + 1 else it.avatarRetryGeneration
                         )
                     }
                 }
@@ -1146,7 +1148,8 @@ class ForumThreadVM(
                                 hasMore = firstPage.hasMore,
                                 isLoading = false,
                                 verificationUrl = null,
-                                threadHtml = firstPage.html
+                                threadHtml = firstPage.html,
+                                avatarRetryGeneration = it.avatarRetryGeneration + 1
                             )
                         }
                     } else {
@@ -1162,7 +1165,8 @@ class ForumThreadVM(
                                         hasMore = last.hasMore,
                                         isLoading = false,
                                         verificationUrl = null,
-                                        threadHtml = last.html.ifBlank { it.threadHtml }
+                                        threadHtml = last.html.ifBlank { it.threadHtml },
+                                        avatarRetryGeneration = it.avatarRetryGeneration + 1
                                     )
                                 }
                             }

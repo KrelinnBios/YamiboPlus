@@ -2263,7 +2263,7 @@ object ForumApiParser {
             if (authorName.isBlank() || message.text.isBlank()) return@mapNotNull null
             val authorUid = authorAnchor?.attr("href")?.let(::extractUidFromSpaceUrl)
             val avatar = element.selectFirst(".avatar img, .user_avatar")
-                ?.attr("src")
+                ?.let { img -> img.absUrl("src").ifBlank { img.attr("src") } }
                 ?.takeIf(String::isNotBlank)
             val createdAt = textTransform(element.selectFirst(".mtime")?.text())
             ForumComment(
@@ -2293,7 +2293,7 @@ object ForumApiParser {
             if (authorName.isBlank() || message.text.isBlank()) return@mapIndexedNotNull null
             val authorUid = authorAnchor?.attr("href")?.let(::extractUidFromSpaceUrl)
             val avatar = element.selectFirst(".psta img")
-                ?.attr("src")
+                ?.let { img -> img.absUrl("src").ifBlank { img.attr("src") } }
                 ?.takeIf(String::isNotBlank)
             ForumComment(
                 id = "${postId}_$index",

@@ -1044,10 +1044,8 @@ fun App(webChromeClient: WebChromeClient) {
                                     val bbsEntry = remember(navController) {
                                         runCatching { navController.getBackStackEntry("BBSPage") }.getOrNull()
                                     }
-                                    val forumVM: ForumVM = if (bbsEntry != null) {
-                                        viewModel(viewModelStoreOwner = bbsEntry)
-                                    } else {
-                                        viewModel()
+                                    val forumVM: ForumVM? = bbsEntry?.let {
+                                        viewModel(viewModelStoreOwner = it)
                                     }
                                     Box(modifier = Modifier.fillMaxSize()) {
                                         NativeThreadPageV2(
@@ -1060,10 +1058,10 @@ fun App(webChromeClient: WebChromeClient) {
                                             threadId = threadId,
                                             targetPostId = targetPostId,
                                             initialPage = initialPage,
-                                            forumName = forumVM.uiState.value.selectedForum?.name,
+                                            forumName = forumVM?.uiState?.value?.selectedForum?.name,
                                             onBack = navController::popBackStack,
                                             onGoHome = {
-                                                forumVM.showForumIndex()
+                                                forumVM?.showForumIndex()
                                                 val bbsInStack = runCatching { navController.getBackStackEntry("BBSPage") }.getOrNull() != null
                                                 if (bbsInStack) {
                                                     navController.popBackStack("BBSPage", false)

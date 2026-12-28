@@ -597,7 +597,7 @@ class ForumApiParserTest {
     fun desktopCommentsKeepTrustedSmileysAndExcludeTimeAndUntrustedSources() {
         val comments = ForumApiParser.parseForumPostComments("""
             <div id="comment_7" class="cm">
-              <div class="pstl"><div class="psta"><a class="xw1">作者</a></div>
+              <div class="pstl"><div class="psta"><img src="/uc_server/avatar.php?uid=12&amp;size=small"><a class="xw1">作者</a></div>
               <div class="psti">前<img src="/static/image/smiley/comcom/2.gif" alt="笑">
                 <img src="https://example.org/static/image/smiley/comcom/3.gif" alt="外站">
                 <img src="/data/attachment/4.jpg" alt="附件">
@@ -607,6 +607,7 @@ class ForumApiParserTest {
             </div>
         """.trimIndent()).getValue("7")
         val comment = comments.single()
+        assertEquals("https://bbs.yamibo.com/uc_server/avatar.php?uid=12&size=small", comment.authorAvatarUrl)
         assertEquals("2026-12-28 00:12", comment.createdAt)
         assertEquals("前 笑 外站 附件\n后 [表情]", comment.message)
         assertEquals(listOf("2.gif", "5.gif"), comment.messageImages.map { it.url.substringAfterLast('/') })
