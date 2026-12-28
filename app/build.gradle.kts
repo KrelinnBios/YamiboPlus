@@ -141,7 +141,7 @@ dependencies {
     implementation("org.jsoup:jsoup:1.24.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.1")
     implementation("com.squareup.okhttp3:okhttp-brotli:4.12.1")
-    implementation("com.alibaba.fastjson2:fastjson2:2.0.66.android5")
+    implementation("com.alibaba.fastjson2:fastjson2:2.0.67.android5")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil:2.7.0")
     implementation("androidx.core:core-ktx:1.18.0")
