@@ -1,5 +1,7 @@
 package org.shirakawatyu.yamibo.novel.bean.forum
 
+import org.shirakawatyu.yamibo.novel.bean.space.ForumInlineImage
+
 data class ForumCategory(
     val id: String,
     val name: String,
@@ -164,7 +166,8 @@ data class ForumComment(
     val authorUid: String? = null,
     val authorAvatarUrl: String? = null,
     val createdAt: String,
-    val message: String
+    val message: String,
+    val messageImages: List<ForumInlineImage> = emptyList()
 )
 
 data class ForumPostActionForm(

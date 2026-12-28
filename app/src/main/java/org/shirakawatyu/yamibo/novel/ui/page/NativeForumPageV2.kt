@@ -1374,7 +1374,7 @@ fun NativeThreadPageV2(
     var menuOpen by remember { mutableStateOf(false) }
     var blockTarget by remember { mutableStateOf<NativeForumBlockTarget?>(null) }
     var ratingDialog by remember { mutableStateOf<ForumPost?>(null) }
-    var commentDialog by remember { mutableStateOf<ForumPost?>(null) }
+    var commentDialog by remember(threadId) { mutableStateOf<ForumPost?>(null) }
     var rateDialog by remember { mutableStateOf<ForumPost?>(null) }
     val threadScope = rememberCoroutineScope()
     var replyPinForm by remember(threadId) {
@@ -1782,11 +1782,17 @@ fun NativeThreadPageV2(
         }
     }
     commentDialog?.let { post ->
+        val account = remember(post) { GlobalData.currentUid }
+        val session = remember(post) { GlobalData.sessionGeneration }
         ForumCommentDialog(
             post = post,
             onDismiss = { commentDialog = null },
             onSubmit = { message ->
-                vm.submitComment(post, message) { result -> YamiboToast.show(message = result) }
+                check(account.isNotBlank() && account == GlobalData.currentUid && session == GlobalData.sessionGeneration) {
+                    "登录状态已变化，请重新打开点评框"
+                }
+                vm.submitComment(post, message)
+                YamiboToast.show(message = "点评已发表")
             }
         )
     }
@@ -2374,18 +2380,13 @@ internal fun ForumPostRatingV2(
     }
 }
 
-/**
- * 点评行内展示：默认 3 条，超出后点击“查看更多点评”直接在卡片内展开剩余，
- * 再次点击收起。展开/收起带 animateContentSize 平滑过渡；展开前展示短暂
- * 加载状态。布局贴近现有卡片风格，不依赖弹窗。
- */
+/** 点评随楼层一起加载，展开时直接显示已有条目。 */
 @Composable
-private fun ForumCommentsV2(comments: List<ForumComment>, onOpenProfile: (String) -> Unit) {
+internal fun ForumCommentsV2(comments: List<ForumComment>, onOpenProfile: (String) -> Unit) {
     var expanded by remember(comments) { mutableStateOf(false) }
-    var loadingMore by remember(comments) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     val visible = previewForumItems(comments, COMMENTS_PREVIEW_LIMIT, expanded)
     val hasMore = comments.size > COMMENTS_PREVIEW_LIMIT
+    val commentStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp)
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(10.dp),
@@ -2393,74 +2394,45 @@ private fun ForumCommentsV2(comments: List<ForumComment>, onOpenProfile: (String
     ) {
         Column(
             Modifier
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .padding(horizontal = 10.dp, vertical = 8.dp)
                 .animateContentSize(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "${localizedUiText("点评")}（${comments.size}）",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.weight(1f))
                 if (hasMore) {
-                    Row(
-                        modifier = Modifier.clickable(
-                            enabled = !loadingMore
-                        ) {
-                            if (expanded) {
-                                expanded = false
-                            } else {
-                                loadingMore = true
-                                scope.launch {
-                                    delay(360)
-                                    loadingMore = false
-                                    expanded = true
-                                }
-                            }
-                        },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (loadingMore) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = localizedUiText("正在加载更多点评…"),
-                                color = MaterialTheme.colorScheme.primary,
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        } else {
-                            Text(
-                                text = localizedUiText(if (expanded) "收起" else "查看更多点评"),
-                                color = MaterialTheme.colorScheme.primary,
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        }
-                    }
+                    Text(
+                        text = localizedUiText(if (expanded) "收起" else "查看更多点评"),
+                        modifier = Modifier.clickable { expanded = !expanded },
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelSmall
+                    )
                 }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             visible.forEach { comment ->
                 Row(verticalAlignment = Alignment.Top) {
                     val openAuthor = forumAuthorAction(comment.authorUid, onOpenProfile)
-                    AuthorAvatarV2(comment.authorName, comment.authorAvatarUrl, 32, openAuthor)
-                    Spacer(Modifier.width(8.dp))
+                    AuthorAvatarV2(comment.authorName, comment.authorAvatarUrl, 28, openAuthor)
+                    Spacer(Modifier.width(6.dp))
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = comment.authorName,
                                 fontWeight = FontWeight.SemiBold,
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = commentStyle,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false).forumAuthorClickable(openAuthor)
                             )
                             if (comment.createdAt.isNotBlank()) {
-                                Spacer(Modifier.width(8.dp))
+                                Spacer(Modifier.width(6.dp))
                                 Text(
                                     text = comment.createdAt,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2468,11 +2440,14 @@ private fun ForumCommentsV2(comments: List<ForumComment>, onOpenProfile: (String
                                 )
                             }
                         }
-                        Spacer(Modifier.height(2.dp))
-                        Text(
+                        Spacer(Modifier.height(1.dp))
+                        ForumInlineText(
                             text = comment.message,
+                            images = comment.messageImages,
+                            cacheOnly = true,
                             color = MaterialTheme.colorScheme.onSurface,
-                            style = MaterialTheme.typography.bodyMedium
+                            fontSize = commentStyle.fontSize,
+                            lineHeight = commentStyle.lineHeight
                         )
                     }
                 }
@@ -3396,20 +3371,43 @@ private fun ForumRatingsDialog(
 internal fun ForumCommentDialog(
     post: ForumPost,
     onDismiss: () -> Unit,
-    onSubmit: (String) -> Unit
+    onSubmit: suspend (String) -> Unit
 ) {
+    val scope = rememberCoroutineScope()
+    var busy by remember(post.id) { mutableStateOf(false) }
+    var error by remember(post.id) { mutableStateOf<String?>(null) }
     YamiboTextEditorDialog(
         title = "点评 · " + post.floor + " 楼",
-        subtitle = "点评内容会显示在该楼层下方",
+        subtitle = error ?: "点评内容会显示在该楼层下方",
+        draftKey = post.id,
+        busy = busy,
         placeholder = "请输入点评内容",
         confirmLabel = "发表点评",
         minLines = 4,
         maxLines = 8,
         showForumSmilies = true,
-        onDismiss = onDismiss,
+        onDismiss = { if (!busy) onDismiss() },
         onConfirm = { message ->
-            onSubmit(message)
-            onDismiss()
+            if (!busy) {
+                busy = true
+                error = null
+                scope.launch {
+                    try {
+                        onSubmit(message)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: java.io.IOException) {
+                        error = "网络异常，未确认点评结果，请先刷新帖子核对"
+                        return@launch
+                    } catch (e: Exception) {
+                        error = e.message?.takeIf { it.isNotBlank() } ?: "点评失败，请稍后重试"
+                        return@launch
+                    } finally {
+                        busy = false
+                    }
+                    onDismiss()
+                }
+            }
         }
     )
 }

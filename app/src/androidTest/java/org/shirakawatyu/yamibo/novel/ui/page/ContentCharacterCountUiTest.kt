@@ -8,14 +8,20 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumPost
+import org.shirakawatyu.yamibo.novel.bean.forum.ForumComment
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumPostAuthor
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumRateOption
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumRatePopout
@@ -27,6 +33,82 @@ class ContentCharacterCountUiTest {
     @get:Rule val compose = createComposeRule()
     private val post = ForumPost("1", "1", ForumPostAuthor(name = "测试用户"), "2026-12-24",
         floor = 2, isOriginalPost = false, blocks = emptyList())
+
+    @Test fun commentRetainsTextUntilSuccessfulRetryAndDisablesRepeatSubmission() {
+        val response = CompletableDeferred<Unit>()
+        val open = mutableStateOf(true)
+        val submitted = mutableListOf<String>()
+        compose.setContent {
+            _300文学Theme {
+                if (open.value) ForumCommentDialog(post, { open.value = false }) { message ->
+                    submitted.add(message)
+                    if (submitted.size == 1) response.await()
+                }
+            }
+        }
+        val original = "原文[em:2:]"
+        compose.onNode(hasSetTextAction()).performTextInput(original)
+        compose.onNodeWithText("发表点评").performClick()
+        compose.onNodeWithText("提交中").assertIsNotEnabled()
+        compose.onNodeWithText("取消").assertIsNotEnabled()
+        compose.runOnIdle {
+            assertEquals(listOf(original), submitted)
+            response.completeExceptionally(IllegalStateException("权限不足"))
+        }
+        compose.onNodeWithText("权限不足").assertIsDisplayed()
+        compose.onNode(hasSetTextAction()).assertTextContains(original)
+        compose.onNodeWithText("发表点评").performClick()
+        compose.onNodeWithText("发表点评").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(listOf(original, original), submitted) }
+    }
+
+    @Test fun cancelledCommentDoesNotDismissOrLeaveEditorBusy() {
+        var dismissed = false
+        compose.setContent {
+            _300文学Theme {
+                ForumCommentDialog(post, { dismissed = true }) { throw CancellationException() }
+            }
+        }
+        compose.onNode(hasSetTextAction()).performTextInput("仍可编辑")
+        compose.onNodeWithText("发表点评").performClick()
+        compose.onNodeWithText("发表点评").assertIsEnabled()
+        compose.onNode(hasSetTextAction()).assertTextContains("仍可编辑")
+        compose.runOnIdle { assertTrue(!dismissed) }
+    }
+
+    @Test fun loadedCommentsExpandOnNextFrameAndCollapseToThree() {
+        val comments = listOf(
+            ForumComment("1", "白露", createdAt = "2026-12-28 12:00", message = "翻到这一话才发现，开头那封信的落款和最后一页的字迹一模一样。"),
+            ForumComment("2", "山茶", createdAt = "2026-12-28 12:03", message = "原来前面就有提示！"),
+            ForumComment("3", "小满", createdAt = "2026-12-28 12:06", message = "我也回去看了一遍。"),
+            ForumComment("4", "流萤", createdAt = "2026-12-28 12:10", message = "期待下一话。")
+        )
+        compose.setContent {
+            _300文学Theme {
+                Box(Modifier.testTag("comments").background(MaterialTheme.colorScheme.surface).padding(12.dp)) {
+                    ForumCommentsV2(comments) {}
+                }
+            }
+        }
+        val image = compose.onNodeWithTag("comments").captureToImage()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        File(context.filesDir, "floor-comments.png").outputStream().use {
+            assertTrue(image.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
+        compose.onNodeWithText(comments.last().message).assertDoesNotExist()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithText("查看更多点评").performClick()
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithText(comments.last().message).assertExists()
+            compose.onNodeWithText("正在加载更多点评…").assertDoesNotExist()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.onNodeWithText("收起").performClick()
+        compose.onNodeWithText(comments.last().message).assertDoesNotExist()
+        compose.onNodeWithText(comments[2].message).assertIsDisplayed()
+    }
 
     private fun assertCounterBottomRight() {
         val input = compose.onNode(hasSetTextAction()).getUnclippedBoundsInRoot()

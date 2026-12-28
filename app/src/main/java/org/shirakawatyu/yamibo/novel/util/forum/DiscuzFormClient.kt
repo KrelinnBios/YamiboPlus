@@ -95,13 +95,7 @@ object DiscuzFormClient {
         )
     }
 
-    fun requireActionSuccess(
-        body: String,
-        postedUrl: String,
-        finalUrl: String,
-        isAjax: Boolean = "inajax=1" in postedUrl
-    ) {
-        val html = unwrapCdata(body)
+    internal fun checkActionError(html: String) {
         Regex("""errorhandle_\w*\(\s*'((?:[^'\\]|\\.)*)'""")
             .find(html)
             ?.groupValues
@@ -110,6 +104,16 @@ object DiscuzFormClient {
                 val clean = Jsoup.parse(rawMsg).text().trim()
                 throw IllegalStateException(clean.ifBlank { "提交失败，请稍后重试" })
             }
+    }
+
+    fun requireActionSuccess(
+        body: String,
+        postedUrl: String,
+        finalUrl: String,
+        isAjax: Boolean = "inajax=1" in postedUrl
+    ) {
+        val html = unwrapCdata(body)
+        checkActionError(html)
         if ("succeedhandle_" in html || "reload=\"1\"" in html || "parent.show_success(" in html) {
             return
         }
