@@ -594,6 +594,47 @@ class ForumApiParserTest {
     }
 
     @Test
+    fun desktopCommentsKeepTrustedSmileysAndExcludeTimeAndUntrustedSources() {
+        val comments = ForumApiParser.parseForumPostComments("""
+            <div id="comment_7" class="cm">
+              <div class="pstl"><div class="psta"><img src="/uc_server/avatar.php?uid=12&amp;size=small"><a class="xw1">作者</a></div>
+              <div class="psti">前<img src="/static/image/smiley/comcom/2.gif" alt="笑">
+                <img src="https://example.org/static/image/smiley/comcom/3.gif" alt="外站">
+                <img src="/data/attachment/4.jpg" alt="附件">
+                <br>后<img data-src="static/image/smiley/comcom/5.gif">
+                <span class="xg1">发表于 2026-12-28 00:12</span>
+              </div></div>
+            </div>
+        """.trimIndent()).getValue("7")
+        val comment = comments.single()
+        assertEquals("https://bbs.yamibo.com/uc_server/avatar.php?uid=12&size=small", comment.authorAvatarUrl)
+        assertEquals("2026-12-28 00:12", comment.createdAt)
+        assertEquals("前 笑 外站 附件\n后 [表情]", comment.message)
+        assertEquals(listOf("2.gif", "5.gif"), comment.messageImages.map { it.url.substringAfterLast('/') })
+        comment.messageImages.forEach {
+            assertTrue(comment.message.startsWith(it.alternateText, it.offset))
+            assertTrue(it.url.startsWith("https://bbs.yamibo.com/static/image/smiley/"))
+        }
+    }
+
+    @Test
+    fun mobileCommentWithOnlyASmileySurvivesWithoutTrustingArbitraryImages() {
+        val comments = ForumApiParser.parseComments("""
+            <div id="comment_8">
+              <div id="commentdetail_1"><div class="authi"><span class="z"><a>甲</a></span>
+                <div class="mtxt"><img src="data:image/png;base64,AA" file="/static/image/smiley/comcom/1.gif"></div>
+              </div></div>
+              <div id="commentdetail_2"><div class="authi"><span class="z"><a>乙</a></span>
+                <div class="mtxt"><img src="http://bbs.yamibo.com/static/image/smiley/comcom/1.gif" alt="文字"></div>
+              </div></div>
+            </div>
+        """.trimIndent(), "8")
+        assertEquals(listOf("[表情]", "文字"), comments.map { it.message })
+        assertEquals(0, comments.first().messageImages.single().offset)
+        assertTrue(comments.last().messageImages.isEmpty())
+    }
+
+    @Test
     fun parseComments_readsDesktopCommentLog() {
         val html = """
             <div id="comment_41332619" class="cm">

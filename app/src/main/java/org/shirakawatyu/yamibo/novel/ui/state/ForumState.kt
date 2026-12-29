@@ -86,7 +86,8 @@ data class ForumThreadState(
     val error: String? = null,
     val verificationUrl: String? = null,
     val threadHtml: String = "",
-    val initialPostId: String = ""
+    val initialPostId: String = "",
+    val avatarRetryGeneration: Int = 0
 ) {
     internal val canSavePosition: Boolean get() = !onlyOriginalPoster && !reverseOrder
 }

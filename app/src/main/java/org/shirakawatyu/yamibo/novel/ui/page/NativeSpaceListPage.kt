@@ -119,6 +119,7 @@ import androidx.navigation.NavController
 import androidx.navigation.NavBackStackEntry
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.request.CachePolicy
 import coil.size.Precision
 import org.shirakawatyu.yamibo.novel.bean.space.SpaceListItem
 import org.shirakawatyu.yamibo.novel.bean.space.ForumInlineImage
@@ -1470,7 +1471,8 @@ internal fun ForumInlineText(
     fontSize: androidx.compose.ui.unit.TextUnit,
     lineHeight: androidx.compose.ui.unit.TextUnit,
     color: androidx.compose.ui.graphics.Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    cacheOnly: Boolean = false
 ) {
     if (images.isEmpty()) {
         Text(
@@ -1483,10 +1485,14 @@ internal fun ForumInlineText(
         return
     }
 
+    var missing by remember(images, cacheOnly) { mutableStateOf(emptySet<String>()) }
     val inlineContent = linkedMapOf<String, InlineTextContent>()
     val annotatedText = buildAnnotatedString {
         var cursor = 0
         images.sortedBy(ForumInlineImage::offset).forEachIndexed { index, image ->
+            // 缓存未命中或转换简繁后占位文字已错位时，保留原文。
+            if (cacheOnly && (image.url in missing || image.offset < cursor ||
+                !text.startsWith(image.alternateText, image.offset))) return@forEachIndexed
             val start = image.offset.coerceIn(cursor, text.length)
             if (start > cursor) append(text.substring(cursor, start))
             val id = "forum-image-$index"
@@ -1500,8 +1506,10 @@ internal fun ForumInlineText(
                 AsyncImage(
                     model = ImageRequest.Builder(LocalContext.current)
                         .data(image.url)
+                        .apply { if (cacheOnly) networkCachePolicy(CachePolicy.DISABLED) }
                         .crossfade(false)
                         .build(),
+                    onError = { if (cacheOnly) missing = missing + image.url },
                     contentDescription = image.alternateText,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize()

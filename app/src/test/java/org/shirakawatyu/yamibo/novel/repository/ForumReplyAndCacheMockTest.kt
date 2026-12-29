@@ -73,6 +73,60 @@ class ForumReplyAndCacheMockTest {
     """.trimIndent()
 
     @Test
+    fun commentRequiresLoginAndConfirmationBeforeInvalidatingCache() = runBlocking {
+        var loggedIn = false
+        var hash = ""
+        var response = ""
+        var requests = 0
+        val (api, profile) = buildServices { request ->
+            requests++
+            assertEquals("POST", request.method)
+            assertEquals("yes", request.url.queryParameter("commentsubmit"))
+            assertEquals("7", request.url.queryParameter("pid"))
+            response
+        }
+        val cache = ForumPostPageCache()
+        val repo = ForumRepository(api = api, profileApi = profile, postPageCache = cache,
+            isLoggedInProvider = { loggedIn }, formHashProvider = { hash })
+        suspend fun submit() = repo.commentPost("9", "7", "点评[em:2:]")
+        assertTrue(runCatching { submit() }.exceptionOrNull()?.message.orEmpty().contains("登录"))
+        loggedIn = true
+        assertTrue(runCatching { submit() }.exceptionOrNull()?.message.orEmpty().contains("校验"))
+        assertEquals(0, requests)
+        hash = "hash123"
+        cache.putPostPageNumber("tester", "9", "7", 3)
+        val failures = listOf(
+            """<root reload="1"><![CDATA[<script>errorhandle_commentform('权限不足，请刷新', {});</script>]]></root>""",
+            """<div id="messagetext"><p>请刷新页面后重试</p></div>""",
+            """<form id="loginform"></form><root reload="1"/>""",
+            """<html>Just a moment</html><root reload="1"/>""",
+            """<div class="alert_error">权限不足</div><root reload="1"/>""",
+            """<root reload="1"><![CDATA[权限不足，请刷新后重试]]></root>""",
+            """<root><![CDATA[<script>parent.show_error('', '权限不足');</script>]]></root>""",
+            ""
+        )
+        failures.forEachIndexed { index, body ->
+            response = body
+            val failure = runCatching { submit() }.exceptionOrNull()
+            assertTrue(body, failure is IllegalStateException)
+            if (index == 0) assertEquals("权限不足，请刷新", failure?.message)
+            assertEquals(3, cache.getPostPageNumber("tester", "9", "7"))
+        }
+        val successes = listOf(
+            """<root><![CDATA[<script>succeedhandle_commentform('', '点评成功', {});</script>]]></root>""",
+            """<root reload="1"/>""",
+            """<div id="messagetext">点评发表成功</div>"""
+        )
+        successes.forEach { body ->
+            response = body
+            cache.putPostPageNumber("tester", "9", "7", 3)
+            submit()
+            assertNull(cache.getPostPageNumber("tester", "9", "7"))
+        }
+        assertEquals(failures.size + successes.size, requests)
+    }
+
+    @Test
     fun editedFirstPostAndReplyReloadTheirOwnPageWithoutUsingOldResponse() = runBlocking {
         for (isFirstPost in listOf(true, false)) {
             val threadId = "99157"

@@ -124,7 +124,8 @@ data class ToastEvent(
 @Composable
 fun YamiboToastPill(
     message: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
     Surface(
         modifier = modifier,
@@ -136,7 +137,10 @@ fun YamiboToastPill(
         Row(
             modifier = Modifier
                 .widthIn(max = 320.dp)
-                .padding(horizontal = 18.dp, vertical = 12.dp),
+                .padding(
+                    horizontal = if (compact) 16.dp else 18.dp,
+                    vertical = if (compact) 6.dp else 12.dp
+                ),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -149,10 +153,10 @@ fun YamiboToastPill(
                 text = message,
                 modifier = Modifier.padding(start = 10.dp).yamiboCapsuleLabelAlignment(),
                 color = MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.bodyMedium,
+                style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
-                maxLines = 3,
+                maxLines = if (compact) 1 else 3,
                 overflow = TextOverflow.Ellipsis
             )
         }

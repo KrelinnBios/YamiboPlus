@@ -795,8 +795,9 @@ suspend fun votePoll(poll: ForumPoll, optionIds: List<String>) {
         form: ForumPostActionForm? = null
     ) {
         if (message.isBlank()) throw IllegalArgumentException("请输入点评内容")
+        check(isLoggedInProvider()) { "请先登录后再使用点评功能" }
         val formHash = form?.formHash?.takeIf(String::isNotBlank)
-            ?: GlobalData.currentFormHash.takeIf { it.isNotBlank() }
+            ?: formHashProvider().takeIf { it.isNotBlank() }
             ?: throw IllegalStateException("点评校验已失效，请刷新页面或重新登录")
         val response = api.submitComment(
             threadId = threadId,
@@ -804,13 +805,7 @@ suspend fun votePoll(poll: ForumPoll, optionIds: List<String>) {
             formHash = formHash,
             message = message
         ).string()
-        if (!response.contains("succeedhandle") &&
-            !response.contains("刷新") &&
-            !response.contains("reload=\"1\"") &&
-            !response.contains("点评发表成功")
-        ) {
-            throw IllegalStateException("点评失败，请稍后重试")
-        }
+        ForumApiParser.requireCommentSuccess(response)
         invalidateThreadCache(threadId)
     }
 

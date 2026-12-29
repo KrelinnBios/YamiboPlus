@@ -1374,7 +1374,7 @@ fun NativeThreadPageV2(
     var menuOpen by remember { mutableStateOf(false) }
     var blockTarget by remember { mutableStateOf<NativeForumBlockTarget?>(null) }
     var ratingDialog by remember { mutableStateOf<ForumPost?>(null) }
-    var commentDialog by remember { mutableStateOf<ForumPost?>(null) }
+    var commentDialog by remember(threadId) { mutableStateOf<ForumPost?>(null) }
     var rateDialog by remember { mutableStateOf<ForumPost?>(null) }
     val threadScope = rememberCoroutineScope()
     var replyPinForm by remember(threadId) {
@@ -1782,11 +1782,17 @@ fun NativeThreadPageV2(
         }
     }
     commentDialog?.let { post ->
+        val account = remember(post) { GlobalData.currentUid }
+        val session = remember(post) { GlobalData.sessionGeneration }
         ForumCommentDialog(
             post = post,
             onDismiss = { commentDialog = null },
             onSubmit = { message ->
-                vm.submitComment(post, message) { result -> YamiboToast.show(message = result) }
+                check(account.isNotBlank() && account == GlobalData.currentUid && session == GlobalData.sessionGeneration) {
+                    "登录状态已变化，请重新打开点评框"
+                }
+                vm.submitComment(post, message)
+                YamiboToast.show(message = "点评已发表")
             }
         )
     }
@@ -1892,6 +1898,7 @@ private fun ThreadBodyV2(
                 thread = state.thread.takeIf { post.isOriginalPost },
                 onlyOriginalPoster = state.onlyOriginalPoster,
                 cookie = cookie,
+                avatarRetryGeneration = state.avatarRetryGeneration,
                 onOpenLink = onOpenLink,
                 onOpenImage = { url -> onOpenImage(post, url) },
                 onLongClick = { onLongClick(post) },
@@ -1968,6 +1975,7 @@ private fun ForumPostCardV2(
     thread: ForumThreadDetail?,
     onlyOriginalPoster: Boolean,
     cookie: String,
+    avatarRetryGeneration: Int = 0,
     onOpenLink: (String) -> Unit,
     onOpenImage: (String) -> Unit,
     onLongClick: () -> Unit,
@@ -2002,7 +2010,13 @@ private fun ForumPostCardV2(
                     val openAuthor = forumAuthorAction(post.author.id) { uid ->
                         onOpenLink(ForumActionUrls.userSpace(uid, "profile"))
                     }
-                    AuthorAvatarV2(post.author.name, post.author.avatarUrl, 40, openAuthor)
+                    AuthorAvatarV2(
+                        name = post.author.name,
+                        avatarUrl = post.author.avatarUrl,
+                        size = 40,
+                        onOpenProfile = openAuthor,
+                        retryGeneration = avatarRetryGeneration
+                    )
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -2031,7 +2045,7 @@ private fun ForumPostCardV2(
                     ForumPostRatingV2(summary) { onOpenRatings(post) }
                 }
                 if (post.comments.isNotEmpty()) {
-                    ForumCommentsV2(post.comments) { uid ->
+                    ForumCommentsV2(post.comments, avatarRetryGeneration = avatarRetryGeneration) { uid ->
                         onOpenLink(ForumActionUrls.userSpace(uid, "profile"))
                     }
                 }
@@ -2286,12 +2300,22 @@ internal fun ForumPostRatingV2(
             Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(
-                forumText(35780, 20998),
-                style = MaterialTheme.typography.bodyMedium,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    forumText(35780, 20998),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.weight(1f))
+                if (summary.ratings.size > RATINGS_PREVIEW_LIMIT) {
+                    Text(
+                        text = localizedUiText("查看全部评分"),
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (summary.participantText.isNotBlank()) {
@@ -2356,36 +2380,22 @@ internal fun ForumPostRatingV2(
                         )
                     }
                 }
-                if (summary.ratings.size > RATINGS_PREVIEW_LIMIT) {
-                    Text(
-                        text = localizedUiText("查看全部评分"),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            // The entire rating card is already clickable.
-                            .padding(top = 2.dp),
-                        textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontSize = 13.sp
-                    )
-                }
             }
         }
     }
 }
 
-/**
- * 点评行内展示：默认 3 条，超出后点击“查看更多点评”直接在卡片内展开剩余，
- * 再次点击收起。展开/收起带 animateContentSize 平滑过渡；展开前展示短暂
- * 加载状态。布局贴近现有卡片风格，不依赖弹窗。
- */
+/** 点评随楼层一起加载，展开时直接显示已有条目。 */
 @Composable
-private fun ForumCommentsV2(comments: List<ForumComment>, onOpenProfile: (String) -> Unit) {
+internal fun ForumCommentsV2(
+    comments: List<ForumComment>,
+    avatarRetryGeneration: Int = 0,
+    onOpenProfile: (String) -> Unit
+) {
     var expanded by remember(comments) { mutableStateOf(false) }
-    var loadingMore by remember(comments) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     val visible = previewForumItems(comments, COMMENTS_PREVIEW_LIMIT, expanded)
     val hasMore = comments.size > COMMENTS_PREVIEW_LIMIT
+    val commentStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp)
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(10.dp),
@@ -2393,74 +2403,51 @@ private fun ForumCommentsV2(comments: List<ForumComment>, onOpenProfile: (String
     ) {
         Column(
             Modifier
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .padding(horizontal = 10.dp, vertical = 8.dp)
                 .animateContentSize(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "${localizedUiText("点评")}（${comments.size}）",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.weight(1f))
                 if (hasMore) {
-                    Row(
-                        modifier = Modifier.clickable(
-                            enabled = !loadingMore
-                        ) {
-                            if (expanded) {
-                                expanded = false
-                            } else {
-                                loadingMore = true
-                                scope.launch {
-                                    delay(360)
-                                    loadingMore = false
-                                    expanded = true
-                                }
-                            }
-                        },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (loadingMore) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = localizedUiText("正在加载更多点评…"),
-                                color = MaterialTheme.colorScheme.primary,
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        } else {
-                            Text(
-                                text = localizedUiText(if (expanded) "收起" else "查看更多点评"),
-                                color = MaterialTheme.colorScheme.primary,
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        }
-                    }
+                    Text(
+                        text = localizedUiText(if (expanded) "收起" else "查看更多点评"),
+                        modifier = Modifier.clickable { expanded = !expanded },
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelSmall
+                    )
                 }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             visible.forEach { comment ->
                 Row(verticalAlignment = Alignment.Top) {
                     val openAuthor = forumAuthorAction(comment.authorUid, onOpenProfile)
-                    AuthorAvatarV2(comment.authorName, comment.authorAvatarUrl, 32, openAuthor)
-                    Spacer(Modifier.width(8.dp))
+                    AuthorAvatarV2(
+                        name = comment.authorName,
+                        avatarUrl = comment.authorAvatarUrl,
+                        size = 28,
+                        onOpenProfile = openAuthor,
+                        retryGeneration = avatarRetryGeneration
+                    )
+                    Spacer(Modifier.width(6.dp))
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = comment.authorName,
                                 fontWeight = FontWeight.SemiBold,
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = commentStyle,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false).forumAuthorClickable(openAuthor)
                             )
                             if (comment.createdAt.isNotBlank()) {
-                                Spacer(Modifier.width(8.dp))
+                                Spacer(Modifier.width(6.dp))
                                 Text(
                                     text = comment.createdAt,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2468,11 +2455,14 @@ private fun ForumCommentsV2(comments: List<ForumComment>, onOpenProfile: (String
                                 )
                             }
                         }
-                        Spacer(Modifier.height(2.dp))
-                        Text(
+                        Spacer(Modifier.height(1.dp))
+                        ForumInlineText(
                             text = comment.message,
+                            images = comment.messageImages,
+                            cacheOnly = true,
                             color = MaterialTheme.colorScheme.onSurface,
-                            style = MaterialTheme.typography.bodyMedium
+                            fontSize = commentStyle.fontSize,
+                            lineHeight = commentStyle.lineHeight
                         )
                     }
                 }
@@ -2828,7 +2818,7 @@ private fun Modifier.forumAuthorClickable(onOpenProfile: (() -> Unit)?): Modifie
     if (onOpenProfile != null) clickable(onClick = onOpenProfile) else this
 
 @Composable
-private fun AuthorAvatarV2(
+internal fun AuthorAvatarV2(
     name: String,
     avatarUrl: String?,
     size: Int,
@@ -2837,40 +2827,34 @@ private fun AuthorAvatarV2(
 ) {
     val context = LocalContext.current
     val sizePx = with(LocalDensity.current) { size.dp.roundToPx() }
-    val candidates = remember(avatarUrl) {
-        listOfNotNull(avatarUrl?.takeIf(String::isNotBlank), ForumImageSessionPolicy.fallbackStaticAvatarUrl(avatarUrl))
-    }
-    var attempt by remember(avatarUrl) { mutableStateOf(0) }
-    var loaded by remember(avatarUrl, sizePx) { mutableStateOf(false) }
-    var sawTransientFailure by remember(avatarUrl) { mutableStateOf(false) }
-    var retriedTransientFailure by remember(avatarUrl) { mutableStateOf(false) }
-    var blocked by remember(avatarUrl) { mutableStateOf(false) }
-    var appliedRetryGeneration by remember(avatarUrl) { mutableIntStateOf(retryGeneration) }
+    val candidates = remember(avatarUrl) { spaceAvatarCandidates(avatarUrl) }
+    var state by remember(avatarUrl, sizePx) { mutableStateOf(AvatarLoadState()) }
+    var reloadNonce by remember(avatarUrl, sizePx) { mutableIntStateOf(0) }
+    var appliedRetryGeneration by remember(avatarUrl, sizePx) { mutableIntStateOf(retryGeneration) }
     LaunchedEffect(retryGeneration) {
         if (appliedRetryGeneration != retryGeneration) {
             appliedRetryGeneration = retryGeneration
-            // Retry an exhausted chain, not an already visible/cached avatar.
-            if (candidates.isNotEmpty() && (blocked || attempt >= candidates.size) && !loaded) {
-                blocked = false
-                sawTransientFailure = false
-                retriedTransientFailure = false
-                attempt = 0
+            // Retry an exhausted or blocked chain, not an already visible/cached or in-progress avatar.
+            val next = state.onRefresh(candidates.size)
+            if (next != state) {
+                state = next
+                reloadNonce++
             }
         }
     }
-    LaunchedEffect(attempt, sawTransientFailure, retriedTransientFailure, blocked) {
-        if (!blocked && candidates.isNotEmpty() && attempt >= candidates.size &&
-            sawTransientFailure && !retriedTransientFailure
-        ) {
+    LaunchedEffect(state, candidates) {
+        if (state.shouldRetry(candidates.size)) {
             delay(1500)
-            retriedTransientFailure = true
-            sawTransientFailure = false
-            attempt = 0
+            val next = state.onRetry(candidates.size)
+            if (next != state) {
+                state = next
+                reloadNonce++
+            }
         }
     }
-    val activeAttempt = attempt
-    val target = if (blocked) null else candidates.getOrNull(activeAttempt)
-    val request = remember(context, target, sizePx) {
+    val activeState = state
+    val target = if (activeState.blocked) null else candidates.getOrNull(activeState.attempt)
+    val request = remember(context, target, sizePx, reloadNonce) {
         target?.let { url ->
             ImageRequest.Builder(context)
                 .data(url)
@@ -2882,28 +2866,29 @@ private fun AuthorAvatarV2(
     }
     Surface(Modifier.size(size.dp).forumAuthorClickable(onOpenProfile), CircleShape, MaterialTheme.colorScheme.surfaceVariant) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            if (!loaded) {
+            if (!activeState.loaded) {
                 Text(name.take(1).ifBlank { "?" }, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (request != null) {
-                AsyncImage(
-                    model = request,
-                    contentDescription = name,
-                    contentScale = ContentScale.Crop,
-                    onError = { error ->
-                        if (attempt == activeAttempt) {
-                            loaded = false
-                            val failure = error.result.throwable
-                            ForumImageSessionPolicy.recordAvatarFailure(avatarUrl, failure)
-                            blocked = ForumImageSessionPolicy.shouldStopImageFallback(failure)
-                            sawTransientFailure = sawTransientFailure ||
-                                ForumImageSessionPolicy.isRetryableAvatarFailure(failure)
-                            attempt = activeAttempt + 1
-                        }
-                    },
-                    onSuccess = { if (attempt == activeAttempt) loaded = true },
-                    modifier = Modifier.fillMaxSize().clip(CircleShape)
-                )
+                key(reloadNonce) {
+                    AsyncImage(
+                        model = request,
+                        contentDescription = name,
+                        contentScale = ContentScale.Crop,
+                        onError = { error ->
+                            if (state == activeState) {
+                                val failure = error.result.throwable
+                                ForumImageSessionPolicy.recordAvatarFailure(avatarUrl, failure)
+                                state = state.onFailure(
+                                    retryable = ForumImageSessionPolicy.isRetryableAvatarFailure(failure),
+                                    stop = ForumImageSessionPolicy.shouldStopImageFallback(failure)
+                                )
+                            }
+                        },
+                        onSuccess = { if (state == activeState) state = state.copy(loaded = true) },
+                        modifier = Modifier.fillMaxSize().clip(CircleShape)
+                    )
+                }
             }
         }
     }
@@ -3396,20 +3381,43 @@ private fun ForumRatingsDialog(
 internal fun ForumCommentDialog(
     post: ForumPost,
     onDismiss: () -> Unit,
-    onSubmit: (String) -> Unit
+    onSubmit: suspend (String) -> Unit
 ) {
+    val scope = rememberCoroutineScope()
+    var busy by remember(post.id) { mutableStateOf(false) }
+    var error by remember(post.id) { mutableStateOf<String?>(null) }
     YamiboTextEditorDialog(
         title = "点评 · " + post.floor + " 楼",
-        subtitle = "点评内容会显示在该楼层下方",
+        subtitle = error ?: "点评内容会显示在该楼层下方",
+        draftKey = post.id,
+        busy = busy,
         placeholder = "请输入点评内容",
         confirmLabel = "发表点评",
         minLines = 4,
         maxLines = 8,
         showForumSmilies = true,
-        onDismiss = onDismiss,
+        onDismiss = { if (!busy) onDismiss() },
         onConfirm = { message ->
-            onSubmit(message)
-            onDismiss()
+            if (!busy) {
+                busy = true
+                error = null
+                scope.launch {
+                    try {
+                        onSubmit(message)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: java.io.IOException) {
+                        error = "网络异常，未确认点评结果，请先刷新帖子核对"
+                        return@launch
+                    } catch (e: Exception) {
+                        error = e.message?.takeIf { it.isNotBlank() } ?: "点评失败，请稍后重试"
+                        return@launch
+                    } finally {
+                        busy = false
+                    }
+                    onDismiss()
+                }
+            }
         }
     )
 }

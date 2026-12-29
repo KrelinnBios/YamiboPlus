@@ -33,6 +33,8 @@ import org.shirakawatyu.yamibo.novel.bean.forum.ForumThreadDetail
 import org.shirakawatyu.yamibo.novel.bean.forum.ForumThreadPage
 import org.shirakawatyu.yamibo.novel.bean.forum.flattenedImages
 import org.shirakawatyu.yamibo.novel.util.LanguageModeUtil
+import org.shirakawatyu.yamibo.novel.util.forum.DiscuzFormClient
+import org.shirakawatyu.yamibo.novel.util.looksLikeChallengePage
 import kotlin.math.ceil
 
 data class ForumPageMetadata(
@@ -2022,6 +2024,27 @@ object ForumApiParser {
         )
     }
 
+    /** 点评错误页也可能要求刷新，优先处理论坛拒绝、登录失效和验证提示。 */
+    internal fun requireCommentSuccess(response: String) {
+        val html = DiscuzFormClient.unwrapCdata(response)
+        check(!looksLikeChallengePage(html)) { "论坛要求验证，请先核对点评结果" }
+        check(!SpaceMobileParser.isLoginRequired(html)) { "登录已过期，请重新登录" }
+        DiscuzFormClient.checkActionError(html)
+        val doc = Jsoup.parse(html)
+        val notice = doc.selectFirst("#messagetext, .alert_error, .showmessage, .jump_c, .nfl .f_c")
+        val feedback = (notice ?: doc.body()).text().trim()
+        val confirmed = "点评发表成功" in feedback || "點評發表成功" in feedback
+        check("errorhandle" !in html && "parent.show_error(" !in html &&
+            doc.selectFirst(".alert_error") == null && (notice == null || confirmed)) {
+            feedback.take(120).ifBlank { "点评失败，请稍后重试" }
+        }
+        val callback = Regex("""succeedhandle_\w*\s*\(""").containsMatchIn(html)
+        val reload = "reload=\"1\"" in response && feedback.isBlank()
+        check(confirmed || callback || reload) {
+            "论坛未确认点评结果，请先刷新帖子核对"
+        }
+    }
+
     /**
      * 解析 Discuz 操作反馈（POST 接口返回的 CDATA/XML）。成功时通常包含
      * `succeedhandle` 或 `reload="1"`，并把 `#messagetext p` 中的中文提示提取出来。
@@ -2226,14 +2249,21 @@ object ForumApiParser {
         postId: String,
         textTransform: (String?) -> String = ::cleanText
     ): List<ForumComment> {
+        fun parseMessage(content: Element): SpaceDesktopParser.ParsedForumText {
+            if (content.selectFirst("img") == null) {
+                return SpaceDesktopParser.ParsedForumText(textTransform(content.text()), emptyList())
+            }
+            return SpaceDesktopParser.parseSmileyText(content)
+        }
+
         val mobileComments = container.select("[id^=commentdetail_]").mapNotNull { element ->
             val authorAnchor = element.selectFirst(".authi .z a")
             val authorName = textTransform(authorAnchor?.text())
-            val message = textTransform(element.selectFirst(".mtxt")?.text())
-            if (authorName.isBlank() || message.isBlank()) return@mapNotNull null
+            val message = parseMessage(element.selectFirst(".mtxt") ?: return@mapNotNull null)
+            if (authorName.isBlank() || message.text.isBlank()) return@mapNotNull null
             val authorUid = authorAnchor?.attr("href")?.let(::extractUidFromSpaceUrl)
             val avatar = element.selectFirst(".avatar img, .user_avatar")
-                ?.attr("src")
+                ?.let { img -> img.absUrl("src").ifBlank { img.attr("src") } }
                 ?.takeIf(String::isNotBlank)
             val createdAt = textTransform(element.selectFirst(".mtime")?.text())
             ForumComment(
@@ -2242,7 +2272,8 @@ object ForumApiParser {
                 authorUid = authorUid,
                 authorAvatarUrl = avatar,
                 createdAt = createdAt,
-                message = message
+                message = message.text,
+                messageImages = message.images
             )
         }
         if (mobileComments.isNotEmpty()) return mobileComments
@@ -2258,11 +2289,11 @@ object ForumApiParser {
                 .trim()
             val contentClone = content.clone()
             contentClone.select(".xg1").remove()
-            val message = textTransform(contentClone.text())
-            if (authorName.isBlank() || message.isBlank()) return@mapIndexedNotNull null
+            val message = parseMessage(contentClone)
+            if (authorName.isBlank() || message.text.isBlank()) return@mapIndexedNotNull null
             val authorUid = authorAnchor?.attr("href")?.let(::extractUidFromSpaceUrl)
             val avatar = element.selectFirst(".psta img")
-                ?.attr("src")
+                ?.let { img -> img.absUrl("src").ifBlank { img.attr("src") } }
                 ?.takeIf(String::isNotBlank)
             ForumComment(
                 id = "${postId}_$index",
@@ -2270,7 +2301,8 @@ object ForumApiParser {
                 authorUid = authorUid,
                 authorAvatarUrl = avatar,
                 createdAt = createdAt,
-                message = message
+                message = message.text,
+                messageImages = message.images
             )
         }
     }

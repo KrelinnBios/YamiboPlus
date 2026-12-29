@@ -25,6 +25,8 @@ import org.shirakawatyu.yamibo.novel.repository.loadThreadStart
 import org.shirakawatyu.yamibo.novel.ui.state.ForumThreadState
 import org.shirakawatyu.yamibo.novel.util.browser.ForumVerificationRequiredException
 import org.shirakawatyu.yamibo.novel.util.history.HistoryUtil
+import org.shirakawatyu.yamibo.novel.util.YamiboPostLinkUtil
+import org.shirakawatyu.yamibo.novel.util.favorite.FavoriteUtil
 import retrofit2.Retrofit
 
 class ThreadReadingPositionTest {
@@ -328,5 +330,15 @@ class ThreadReadingPositionTest {
         assertEquals(listOf(2), loaded)
         assertEquals(3, result.page)
         assertEquals(2, threadPostIndex(result.posts, "142"))
+    }
+
+    @Test
+    fun historyUrlResolvesSameThreadRouteParametersAsBoardAndSearch() {
+        val normalizedHistoryUrl = FavoriteUtil.normalizeUrl("https://bbs.yamibo.com/thread-123456-2-1.html")
+        assertEquals("forum.php?mod=viewthread&tid=123456", normalizedHistoryUrl)
+        assertEquals("123456", YamiboPostLinkUtil.extractThreadId(normalizedHistoryUrl))
+        assertNull(YamiboPostLinkUtil.extractPostId(normalizedHistoryUrl))
+        assertNull(YamiboPostLinkUtil.extractPage(normalizedHistoryUrl))
+        assertEquals(0, ForumThreadState().avatarRetryGeneration)
     }
 }

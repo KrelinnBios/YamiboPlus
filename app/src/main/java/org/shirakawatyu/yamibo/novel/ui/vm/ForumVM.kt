@@ -829,7 +829,8 @@ class ForumThreadVM(
                             hasMore = result.hasMore,
                             isLoading = false,
                             verificationUrl = null,
-                            threadHtml = result.html
+                            threadHtml = result.html,
+                            avatarRetryGeneration = it.avatarRetryGeneration + 1
                         )
                     }
                 }
@@ -908,7 +909,8 @@ class ForumThreadVM(
                             hasMore = result.hasMore,
                             isLoading = false,
                             verificationUrl = null,
-                            threadHtml = result.html
+                            threadHtml = result.html,
+                            avatarRetryGeneration = if (force) it.avatarRetryGeneration + 1 else it.avatarRetryGeneration
                         )
                     }
                 }
@@ -981,18 +983,12 @@ class ForumThreadVM(
         }
     }
 
-    fun submitComment(post: ForumPost, message: String, onResult: (String) -> Unit) {
-        viewModelScope.launch(Dispatchers.IO) {
-            runCatching { repository.commentPost(post.threadId, post.id, message, post.commentForm) }
-                .onSuccess {
-                    onResult("点评已发表")
-                    refresh()
-                }
-                .onFailure { error ->
-                    if (error is CancellationException) throw error
-                    onResult(error.message ?: "点评失败，请稍后重试")
-                }
+    internal suspend fun submitComment(post: ForumPost, message: String) {
+        require(post.threadId == threadId) { "请在当前主题内发表点评" }
+        withContext(Dispatchers.IO) {
+            repository.commentPost(threadId, post.id, message, post.commentForm)
         }
+        refresh()
     }
 
     /** 拉取评分弹窗（可选分值 / 常用理由 / formhash），供评分对话框使用。 */
@@ -1152,7 +1148,8 @@ class ForumThreadVM(
                                 hasMore = firstPage.hasMore,
                                 isLoading = false,
                                 verificationUrl = null,
-                                threadHtml = firstPage.html
+                                threadHtml = firstPage.html,
+                                avatarRetryGeneration = it.avatarRetryGeneration + 1
                             )
                         }
                     } else {
@@ -1168,7 +1165,8 @@ class ForumThreadVM(
                                         hasMore = last.hasMore,
                                         isLoading = false,
                                         verificationUrl = null,
-                                        threadHtml = last.html.ifBlank { it.threadHtml }
+                                        threadHtml = last.html.ifBlank { it.threadHtml },
+                                        avatarRetryGeneration = it.avatarRetryGeneration + 1
                                     )
                                 }
                             }

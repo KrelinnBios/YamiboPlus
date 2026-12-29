@@ -46,8 +46,23 @@ class AvatarLoadStateTest {
     @Test fun refreshDoesNotRestartSuccessfulOrInProgressAvatar() {
         val loaded = AvatarLoadState(attempt = 1, loaded = true)
         assertEquals(loaded, loaded.onRefresh(2))
+        assertEquals(loaded, loaded.onRefresh(1))
         val loading = AvatarLoadState(attempt = 1)
         assertEquals(loading, loading.onRefresh(2))
         assertFalse(AvatarLoadState().shouldRetry(0))
+    }
+
+    @Test fun singleCandidateExhaustedOrBlockedAvatarResetsOnRefresh() {
+        val missing = AvatarLoadState().onFailure(retryable = false)
+        assertFalse(missing.shouldRetry(1))
+        assertEquals(AvatarLoadState(), missing.onRefresh(1))
+
+        val blocked = AvatarLoadState().onFailure(retryable = false, stop = true)
+        assertTrue(blocked.blocked)
+        assertFalse(blocked.shouldRetry(1))
+        assertEquals(AvatarLoadState(), blocked.onRefresh(1))
+
+        val inProgress = AvatarLoadState()
+        assertEquals(inProgress, inProgress.onRefresh(1))
     }
 }
