@@ -2,6 +2,9 @@ package org.shirakawatyu.yamibo.novel.ui.widget
 
 import org.shirakawatyu.yamibo.novel.ui.component.yamiboCapsuleLabelAlignment
 import android.content.Context
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.view.Gravity
 import android.view.WindowManager
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -30,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,14 +42,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import org.shirakawatyu.yamibo.novel.ui.component.yamiboDialogContainerColor
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
@@ -149,9 +157,16 @@ fun YamiboToastPill(
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary)
             )
+            val label = Modifier.padding(start = 10.dp)
+            val chapterOffset = if (compact) remember { mutableIntStateOf(0) } else null
             Text(
                 text = message,
-                modifier = Modifier.padding(start = 10.dp).yamiboCapsuleLabelAlignment(),
+                modifier = if (chapterOffset != null) {
+                    label.offset { IntOffset(0, chapterOffset.intValue) }
+                } else label.yamiboCapsuleLabelAlignment(),
+                onTextLayout = if (chapterOffset != null) {
+                    { result -> chapterOffset.intValue = result.chapterInkOffset() }
+                } else null,
                 color = MaterialTheme.colorScheme.onSurface,
                 style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
@@ -161,6 +176,23 @@ fun YamiboToastPill(
             )
         }
     }
+}
+
+/** 按可见字形与基线居中单行章节名，避免省略掉的文字影响位置。 */
+private fun TextLayoutResult.chapterInkOffset(): Int {
+    val end = getLineEnd(0, visibleEnd = true)
+    if (end == 0) return 0
+    val style = layoutInput.style
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = with(layoutInput.density) { style.fontSize.toPx() }
+        typeface = layoutInput.fontFamilyResolver.resolve(
+            style.fontFamily, style.fontWeight ?: FontWeight.Normal
+        ).value as Typeface
+    }
+    val bounds = Rect()
+    paint.getTextBounds(layoutInput.text.text, 0, end, bounds)
+    if (bounds.isEmpty) return 0
+    return (size.height / 2f - firstBaseline - bounds.exactCenterY()).roundToInt()
 }
 
 @Composable
