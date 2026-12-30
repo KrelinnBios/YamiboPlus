@@ -402,6 +402,7 @@ class ForumVM(
                             hasMore = result.hasMore,
                             isLoading = false,
                             error = null,
+                            avatarRetryGeneration = if (forceRefresh) state.avatarRetryGeneration + 1 else state.avatarRetryGeneration,
                             availableTypes = mergeBoardTypes(state.availableTypes, result.availableTypes, target.filterType)
                         )
                         else -> state.copy(isLoading = false)

@@ -51,7 +51,8 @@ data class ForumState(
     val error: String? = null,
     val sortBy: ForumSort = ForumSort.LAST_REPLY,
     val filterType: String? = null,
-    val availableTypes: Map<String, String> = emptyMap()
+    val availableTypes: Map<String, String> = emptyMap(),
+    val avatarRetryGeneration: Int = 0
 ) {
     // 排序/精华、分类 ID、可选分类和分页均只属于当前板块，进入首页、切区或刷新时恢复默认。
     internal fun forBoard(board: ForumBoard?) = ForumState(

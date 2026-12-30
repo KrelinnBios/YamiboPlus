@@ -924,13 +924,8 @@ private fun ForumThreadListV2(
     val regular = groupedThreads.regular
     val forum = state.selectedForum
     val availableTypes = state.availableTypes
-    // A pull-to-refresh also retries failed avatars; successful images stay in place.
-    var avatarRetryGeneration by remember(forum?.id) { mutableIntStateOf(0) }
-    var wasLoading by remember(forum?.id) { mutableStateOf(state.isLoading) }
-    LaunchedEffect(state.isLoading) {
-        if (wasLoading && !state.isLoading) avatarRetryGeneration++
-        wasLoading = state.isLoading
-    }
+    // 快速刷新时 Compose 可能跳过加载中的一帧，以实际成功的刷新为准。
+    val avatarRetryGeneration = state.avatarRetryGeneration
     val sortListState = rememberCenteredLazyListState(
         selectedIndex = ForumSort.entries.indexOf(state.sortBy).coerceAtLeast(0),
         itemCount = ForumSort.entries.size,
@@ -2036,7 +2031,7 @@ private fun ForumPostCardV2(
                 Column(
                     Modifier.fillMaxWidth().padding(vertical = 6.dp)
                 ) {
-                    ForumPostContentV2(post, cookie, onOpenLink, onOpenImage, onReply)
+                    ForumPostContentV2(post, cookie, onOpenLink, onOpenImage, onReply, avatarRetryGeneration)
                 }
                 post.poll?.let { poll ->
                     Spacer(Modifier.height(6.dp))
@@ -2482,12 +2477,13 @@ internal fun <T> previewForumItems(
 ): List<T> = if (expanded || items.size <= limit) items else items.take(limit)
 
 @Composable
-private fun ForumPostContentV2(
+internal fun ForumPostContentV2(
     post: ForumPost,
     cookie: String,
     onOpenLink: (String) -> Unit,
     onOpenImage: (String) -> Unit,
-    onReply: () -> Unit = {}
+    onReply: () -> Unit = {},
+    retryGeneration: Int = 0
 ) {
     if (post.blocks.isEmpty() && post.attachments.isEmpty() && post.signatureBlocks.isEmpty()) {
         Text("该楼层没有可显示的内容", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -2515,7 +2511,7 @@ private fun ForumPostContentV2(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(6.dp))
-        ForumPostBlocksV2(post.signatureBlocks, cookie, onOpenLink, onOpenImage, onReply)
+        ForumPostBlocksV2(post.signatureBlocks, cookie, onOpenLink, onOpenImage, onReply, retryGeneration)
     }
 }
 
@@ -2525,7 +2521,8 @@ private fun ForumPostBlocksV2(
     cookie: String,
     onOpenLink: (String) -> Unit,
     onOpenImage: (String) -> Unit,
-    onReply: () -> Unit
+    onReply: () -> Unit,
+    retryGeneration: Int = 0
 ) {
     blocks.forEachIndexed { index, block ->
         val previous = blocks.getOrNull(index - 1)
@@ -2534,10 +2531,10 @@ private fun ForumPostBlocksV2(
         }
         when (block) {
             is ForumPostBlock.Text -> ForumPostTextV2(block, cookie, onOpenLink)
-            is ForumPostBlock.Image -> ForumPostImageV2(block.url, block.description, cookie, onOpenImage)
+            is ForumPostBlock.Image -> ForumPostImageV2(block.url, block.description, cookie, onOpenImage, retryGeneration)
             is ForumPostBlock.Quote -> ForumPostQuoteV2(block.text)
             is ForumPostBlock.Code -> ForumPostCodeV2(block.text)
-            is ForumPostBlock.Collapse -> ForumPostCollapseV2(block, cookie, onOpenLink, onOpenImage, onReply)
+            is ForumPostBlock.Collapse -> ForumPostCollapseV2(block, cookie, onOpenLink, onOpenImage, onReply, retryGeneration)
             is ForumPostBlock.Locked -> ForumPostLockedV2(block.text, onReply)
             is ForumPostBlock.Notice -> ForumPostNoticeV2(block.text)
             is ForumPostBlock.Media -> ForumPostMediaV2(block.url, onOpenLink)
@@ -2587,7 +2584,8 @@ private fun ForumPostCollapseV2(
     cookie: String,
     onOpenLink: (String) -> Unit,
     onOpenImage: (String) -> Unit,
-    onReply: () -> Unit
+    onReply: () -> Unit,
+    retryGeneration: Int
 ) {
     var expanded by rememberSaveable(block.title) { mutableStateOf(false) }
     Surface(
@@ -2616,7 +2614,7 @@ private fun ForumPostCollapseV2(
             }
             if (expanded && block.blocks.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
-                ForumPostBlocksV2(block.blocks, cookie, onOpenLink, onOpenImage, onReply)
+                ForumPostBlocksV2(block.blocks, cookie, onOpenLink, onOpenImage, onReply, retryGeneration)
             }
         }
     }
@@ -3097,7 +3095,8 @@ private fun ForumPostImageV2(
     url: String,
     description: String,
     cookie: String,
-    onOpenImage: (String) -> Unit
+    onOpenImage: (String) -> Unit,
+    retryGeneration: Int = 0
 ) {
     val context = LocalContext.current
     val accountScope = remember(GlobalData.sessionGeneration, GlobalData.currentUid, cookie) {
@@ -3107,14 +3106,16 @@ private fun ForumPostImageV2(
             cookie = cookie
         )
     }
-    val request = remember(context, url, cookie, accountScope) {
+    var retryNonce by remember(url, accountScope) { mutableIntStateOf(0) }
+    val request = remember(context, url, cookie, accountScope, retryNonce) {
         ForumImageSessionPolicy.applyImageRequestPolicy(
             builder = ImageRequest.Builder(context).data(url).crossfade(true)
                 .addHeader("User-Agent", RequestConfig.UA)
                 .bitmapConfig(Bitmap.Config.RGB_565),
             url = url,
             cookie = cookie,
-            accountScope = accountScope
+            accountScope = accountScope,
+            forceNetworkRefresh = retryNonce > 0
         ).build()
     }
     Surface(
@@ -3123,25 +3124,30 @@ private fun ForumPostImageV2(
         MaterialTheme.colorScheme.surfaceVariant,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        SubcomposeAsyncImage(
-            model = request,
-            contentDescription = description.ifBlank { "帖子图片" },
-            contentScale = ContentScale.FillWidth,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onOpenImage(url) },
-            loading = {
-                Box(Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.dp)
+        key(retryNonce) {
+            SubcomposeAsyncImage(
+                model = request,
+                contentDescription = description.ifBlank { "帖子图片" },
+                contentScale = ContentScale.FillWidth,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenImage(url) },
+                loading = {
+                    Box(Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.dp)
+                    }
+                },
+                error = {
+                    // 仅在失败占位已显示后收到帖子刷新，才重试同一张签名图。
+                    val failedAt = remember { retryGeneration }
+                    if (failedAt != retryGeneration) LaunchedEffect(retryGeneration) { retryNonce++ }
+                    Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Default.Image, null)
+                        Text("图片加载失败", style = MaterialTheme.typography.bodySmall)
+                    }
                 }
-            },
-            error = {
-                Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Default.Image, null)
-                    Text("图片加载失败", style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        )
+            )
+        }
     }
 }
 

@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
@@ -46,6 +47,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.shirakawatyu.yamibo.novel.bean.forum.ForumPost
+import org.shirakawatyu.yamibo.novel.bean.forum.ForumBoard
+import org.shirakawatyu.yamibo.novel.ui.vm.ForumVM
+import org.shirakawatyu.yamibo.novel.bean.forum.ForumPostAuthor
+import org.shirakawatyu.yamibo.novel.bean.forum.ForumPostBlock
 import org.shirakawatyu.yamibo.novel.network.ForumApi
 import org.shirakawatyu.yamibo.novel.network.ProfileApi
 import org.shirakawatyu.yamibo.novel.repository.ForumPostPageCache
@@ -168,6 +174,116 @@ class AuthorAvatarRetryUiTest {
         File(context.filesDir, "avatar-retry-states.png").outputStream().use {
             assertTrue(image.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it))
         }
+    }
+
+    @Test fun refreshRecoversUndecodableAvatarAndUnavailableSignature() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val stamp = System.nanoTime()
+        val avatar = "https://bbs.yamibo.com/uc_server/data/avatar/test-$stamp.jpg"
+        val signature = "https://bbs.yamibo.com/data/attachment/album/sign-$stamp.png"
+        val post = ForumPost(
+            "5", "1", ForumPostAuthor(name = "测试用户"), "", floor = 5, isOriginalPost = false,
+            blocks = emptyList(), signatureBlocks = listOf(ForumPostBlock.Image(signature, "签名图片"))
+        )
+        val png = java.io.ByteArrayOutputStream().apply {
+            solidBitmap(AndroidColor.rgb(72, 187, 120)).compress(Bitmap.CompressFormat.PNG, 100, this)
+        }.toByteArray()
+        val avatarCalls = AtomicInteger()
+        val signatureCalls = AtomicInteger()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val first = when (request.url.toString()) {
+                avatar -> avatarCalls.incrementAndGet() == 1
+                signature -> signatureCalls.incrementAndGet() == 1
+                else -> error("unexpected request")
+            }
+            val now = System.currentTimeMillis()
+            val headers = Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .sentRequestAtMillis(now).receivedResponseAtMillis(now)
+                .code(if (first && request.url.toString() == signature) 503 else 200)
+                .message("fixture")
+                .header("Cache-Control", "max-age=86400")
+                .header("Content-Type", if (first) "text/html" else "image/png")
+                .build()
+            headers.newBuilder().networkResponse(headers)
+                .body(if (first) "<html>error</html>".toResponseBody() else png.toResponseBody())
+                .build()
+        }.build()
+        Coil.setImageLoader(originalLoader.newBuilder().callFactory(client).build())
+        val generation = mutableIntStateOf(0)
+        val showAvatar = androidx.compose.runtime.mutableStateOf(true)
+        compose.setContent {
+            _300文学Theme {
+                Column(Modifier.background(MaterialTheme.colorScheme.background).padding(16.dp).testTag("images")) {
+                    if (showAvatar.value) AuthorAvatarV2("甲", avatar, 40, retryGeneration = generation.intValue)
+                    ForumPostContentV2(post, "", {}, {}, retryGeneration = generation.intValue)
+                }
+            }
+        }
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithText("图片加载失败").fetchSemanticsNodes().isNotEmpty() && avatarCalls.get() == 1
+        }
+        compose.onNodeWithText("甲").assertIsDisplayed()
+        fun capture(name: String) {
+            val image = compose.onNodeWithTag("images").captureToImage().asAndroidBitmap()
+            File(context.filesDir, name).outputStream().use {
+                assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+        }
+        capture("signature-failed.png")
+        compose.runOnIdle { generation.intValue++ }
+        compose.waitUntil(5000) {
+            signatureCalls.get() == 2 && avatarCalls.get() == 2 &&
+                compose.onAllNodesWithText("甲").fetchSemanticsNodes().isEmpty() &&
+                compose.onNodeWithTag("images").captureToImage().toPixelMap().let { pixels ->
+                    pixels[pixels.width / 2, pixels.height / 2].green > 0.65f &&
+                        pixels[pixels.width / 2, pixels.height / 2].red < 0.35f
+                }
+        }
+        capture("signature-restored.png")
+        compose.onNodeWithText("图片加载失败").assertDoesNotExist()
+        compose.onNodeWithText("甲").assertDoesNotExist()
+        // 同一头像离开列表再进入，应命中刚恢复的缓存。
+        compose.runOnIdle { showAvatar.value = false }
+        compose.waitForIdle()
+        compose.runOnIdle { showAvatar.value = true }
+        compose.onNodeWithText("甲").assertDoesNotExist()
+        compose.runOnIdle { generation.intValue++ }
+        compose.waitForIdle()
+        assertEquals(2, avatarCalls.get())
+        assertEquals(2, signatureCalls.get())
+    }
+
+    @Test fun boardRetriesOnlyAfterSuccessfulExplicitRefresh() {
+        val failures = AtomicInteger()
+        val html = """<table id="threadlisttableid"><tbody id="normalthread_1"><tr>
+            <th><a class="xst" href="thread-1-1-1.html">测试帖子</a></th>
+            <td class="by"><cite><a href="space-uid-123.html">作者</a></cite></td>
+        </tr></tbody></table>"""
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val board = request.url.queryParameter("mod") == "forumdisplay"
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .code(if (board && failures.get() > 0) 503 else 200)
+                .message("fixture").body((if (board) html else "{}").toResponseBody()).build()
+        }.build()
+        val retrofit = Retrofit.Builder().baseUrl("https://bbs.yamibo.com/").client(client).build()
+        val repo = ForumRepository(
+            api = retrofit.create(ForumApi::class.java), profileApi = retrofit.create(ProfileApi::class.java),
+            isLoggedInProvider = { false }, languageModeProvider = { "test-board" }
+        )
+        val vm = compose.runOnIdle { ForumVM(repo).apply { openForum(ForumBoard("5", "动漫区")) } }
+        compose.waitUntil(5000) { vm.uiState.value.threads.isNotEmpty() }
+        assertEquals("123", vm.uiState.value.threads.single().authorId)
+        assertEquals(0, vm.uiState.value.avatarRetryGeneration)
+        failures.set(1)
+        compose.runOnIdle { vm.refresh() }
+        compose.waitUntil(5000) { vm.uiState.value.error != null }
+        assertEquals(0, vm.uiState.value.avatarRetryGeneration)
+        failures.set(0)
+        compose.runOnIdle { vm.refresh() }
+        compose.waitUntil(5000) { !vm.uiState.value.isLoading }
+        assertEquals(1, vm.uiState.value.avatarRetryGeneration)
     }
 
     @Test fun threadVmIncrementsAvatarRetryGenerationOnlyOnSuccessfulRefresh() {
