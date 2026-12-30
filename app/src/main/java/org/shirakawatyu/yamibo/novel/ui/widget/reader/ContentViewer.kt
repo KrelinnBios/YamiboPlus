@@ -1,9 +1,14 @@
 package org.shirakawatyu.yamibo.novel.ui.widget.reader
 
+import android.content.ClipData
 import android.graphics.Bitmap
 import android.graphics.Typeface
 import android.util.Log
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,10 +30,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -37,12 +48,48 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
+import kotlinx.coroutines.launch
 import org.shirakawatyu.yamibo.novel.bean.Content
 import org.shirakawatyu.yamibo.novel.bean.ContentType
 import org.shirakawatyu.yamibo.novel.constant.RequestConfig
 import org.shirakawatyu.yamibo.novel.global.GlobalData
+import org.shirakawatyu.yamibo.novel.ui.widget.YamiboToast
+import org.shirakawatyu.yamibo.novel.util.localizedUiText
 import org.shirakawatyu.yamibo.novel.util.network.ForumImageSessionPolicy
 import org.shirakawatyu.yamibo.novel.util.reader.ValueUtil // [NEW] Import ValueUtil
+
+@Composable
+internal fun Modifier.readerTitleCopy(title: String, onClick: (() -> Unit)? = null): Modifier {
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    val label = localizedUiText("复制作品名")
+    val copied = localizedUiText("已复制")
+    val copyTitle: () -> Unit = {
+        scope.launch {
+            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(label, title)))
+            YamiboToast.show(message = copied)
+        }
+    }
+    if (onClick != null) return combinedClickable(
+        onClick = onClick,
+        onLongClickLabel = label.takeIf { title.isNotBlank() },
+        onLongClick = copyTitle.takeIf { title.isNotBlank() }
+    )
+    if (title.isBlank()) return this
+    // 小说页脚的轻触和横滑由翻页器处理，只在长按成立后消费手势。
+    return semantics { onLongClick(label) { copyTitle(); true } }
+        .pointerInput(title, clipboard, label) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                copyTitle()
+                do {
+                    val event = awaitPointerEvent()
+                    event.changes.forEach { it.consume() }
+                } while (event.changes.any { it.pressed })
+            }
+        }
+}
 
 @Composable
 fun ContentViewer(
@@ -276,6 +323,7 @@ fun ContentViewer(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .fillMaxWidth(0.55f)
+                            .readerTitleCopy(bookTitle)
                             .padding(start = 1.dp, end = 4.dp),
                         textAlign = TextAlign.Start
                     )

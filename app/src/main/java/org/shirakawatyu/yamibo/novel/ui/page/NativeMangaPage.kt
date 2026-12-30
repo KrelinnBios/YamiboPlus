@@ -1519,7 +1519,7 @@ fun NativeMangaPage(
                 }
                 MangaChapterPanel(
                     modifier = Modifier.align(Alignment.BottomCenter),
-                    title = mangaDirVM.currentDirectory?.cleanBookName ?: "目录",
+                    bookTitle = mangaDirVM.currentDirectory?.cleanBookName,
                     initialTranslationGroup = initialTranslationGroup,
                     initialPublisher = initialPublisher,
                     chapters = displayChapters,

@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.shirakawatyu.yamibo.novel.bean.MangaSettings
+import org.shirakawatyu.yamibo.novel.ui.widget.reader.readerTitleCopy
 import org.shirakawatyu.yamibo.novel.util.localizedUiText
 import org.shirakawatyu.yamibo.novel.util.manga.MangaTitleCleaner
 
@@ -82,7 +83,7 @@ data class MangaChapter(
 @Composable
 fun MangaChapterPanel(
     modifier: Modifier = Modifier,
-    title: String,
+    bookTitle: String?,
     initialTranslationGroup: String,
     initialPublisher: String,
     chapters: List<MangaChapter>,
@@ -97,6 +98,7 @@ fun MangaChapterPanel(
     var visible by remember { mutableStateOf(false) }
     var ascending by remember { mutableStateOf(MangaSettings.getSettings(context).isAscending) }
     var showEditDialog by remember { mutableStateOf(false) }
+    val title = bookTitle ?: "目录"
     var editTitleText by remember(title) { mutableStateOf(title) }
     var editTranslationGroup by remember(initialTranslationGroup) {
         mutableStateOf(initialTranslationGroup)
@@ -231,7 +233,7 @@ fun MangaChapterPanel(
                             modifier = Modifier
                                 .weight(1f)
                                 .animateContentSize()
-                                .clickable { isTitleExpanded = !isTitleExpanded },
+                                .readerTitleCopy(bookTitle.orEmpty()) { isTitleExpanded = !isTitleExpanded },
                             style = MaterialTheme.typography.titleLarge,
                             maxLines = if (isTitleExpanded) Int.MAX_VALUE else 2,
                             overflow = TextOverflow.Ellipsis
