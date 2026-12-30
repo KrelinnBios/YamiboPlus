@@ -73,6 +73,7 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.HowToVote
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
@@ -3492,8 +3493,12 @@ internal fun ForumRateDialog(
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.weight(1f)
                     )
-                    TextButton(onClick = { reloadKey++ }) {
-                        Text(localizedUiText("重新加载"))
+                    IconButton(onClick = { reloadKey++ }) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = localizedUiText("重新加载"),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
                 popout == null -> Box(Modifier.fillMaxWidth().height(72.dp), contentAlignment = Alignment.Center) {

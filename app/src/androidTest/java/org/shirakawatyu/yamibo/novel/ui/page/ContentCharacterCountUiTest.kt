@@ -139,6 +139,59 @@ class ContentCharacterCountUiTest {
         compose.onNodeWithText("4 字", useUnmergedTree = true).assertIsDisplayed()
     }
 
+    @Test fun ratingErrorReloadsThroughIconAndKeepsSubmitDisabledUntilReady() {
+        val error = "抱歉，您不能对同一个帖子重复评分"
+        val open = mutableStateOf(false)
+        var requests = 0
+        var pending: ((Result<ForumRatePopout>) -> Unit)? = null
+        compose.setContent {
+            _300文学Theme {
+                SmallActionText("评分", { open.value = true })
+                if (open.value) ForumRateDialog(
+                    post = post.copy(floor = 1, isOriginalPost = true),
+                    loadPopout = { callback ->
+                        requests++
+                        if (requests == 1) callback(Result.failure(IllegalStateException(error)))
+                        else pending = callback
+                    },
+                    onDismiss = { open.value = false },
+                    onSubmit = { _, _, _ -> error("重试不应提交评分") }
+                )
+            }
+        }
+        compose.onNodeWithText("评分").performClick()
+        compose.onNodeWithText("评分 · 1 楼").assertIsDisplayed()
+        compose.onNodeWithText(error).assertIsDisplayed()
+        compose.onNodeWithText("提交评分").assertIsNotEnabled()
+        capture("rating-duplicate.png")
+        compose.onNodeWithText("重新加载").assertDoesNotExist()
+        val retry = compose.onNodeWithContentDescription("重新加载")
+        retry.assertIsDisplayed().assertIsEnabled().assertHasClickAction()
+        val text = compose.onNodeWithText(error).fetchSemanticsNode().boundsInRoot
+        val button = retry.fetchSemanticsNode().boundsInRoot
+        assertTrue(button.left >= text.right)
+        assertEquals(text.center.y, button.center.y, 1f)
+        retry.performTouchInput { click(center) }
+        retry.assertDoesNotExist()
+        compose.onNodeWithText(error).assertDoesNotExist()
+        compose.onNodeWithText("提交评分").assertIsNotEnabled()
+        capture("rating-loading.png")
+        compose.runOnIdle {
+            assertEquals(2, requests)
+            checkNotNull(pending)(Result.failure(IllegalStateException("评分信息加载失败")))
+        }
+        compose.onNodeWithText("评分信息加载失败").assertIsDisplayed()
+        retry.performClick()
+        compose.runOnIdle {
+            assertEquals(3, requests)
+            checkNotNull(pending)(Result.success(ForumRatePopout(listOf(ForumRateOption(1, "+1")))))
+        }
+        retry.assertDoesNotExist()
+        compose.onNodeWithText("提交评分").assertIsEnabled()
+        compose.onNodeWithContentDescription("关闭").performClick()
+        compose.onNodeWithText("提交评分").assertDoesNotExist()
+    }
+
     @Test fun ratingReasonCountStaysVisible() {
         compose.setContent {
             _300文学Theme {
