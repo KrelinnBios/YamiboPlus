@@ -17,6 +17,21 @@ class ProfileApiParserTest {
     }
 
     @Test
+    fun confirmedHtmlUnreadIsNotDiscardedByApiZeroNorBorrowedFromOtherAccount() {
+        val html = ProfileApiParser.parseProfileHtml("""
+            <div class="avatar_bg"><div class="name">Example</div></div>
+            <ul class="myinfo_list"><li>UID <span>42</span></li></ul>
+            <a href="home.php?mod=space&amp;do=notice"><span class="ico_notice"></span></a>
+        """.trimIndent())
+        val api = ProfileApiParser.parseProfile(
+            """{"Variables":{"member_uid":"42","notice":{"newpm":0,"newprompt":0}}}"""
+        )
+        assertEquals(false, ProfileApiParser.mergeProfile(html, api).unreadStatus.privateMessage)
+        assertEquals(true, ProfileApiParser.mergeProfile(html, api).unreadStatus.notice)
+        assertEquals(null, ProfileApiParser.mergeProfile(html, api.copy(uid = "43")).unreadStatus.privateMessage)
+    }
+
+    @Test
     fun messageBadgeFollowsPrivateMessagesAndPromptsIndependently() {
         fun profile(pm: Int, prompt: Int) = ProfileApiParser.parseProfile(
             """{"Variables":{"member_uid":"42","notice":{"newpm":$pm,"newprompt":$prompt}}}"""

@@ -38,6 +38,25 @@ class MessageUnreadParserTest {
         assertEquals(listOf("1","2","3"), entries.map { it.noticeId })
     }
 
+    @Test fun passiveForumResultsCannotClearPreviouslyConfirmedUnread() {
+        assertEquals(MessageUnreadStatus(), MessageUnreadStatus(false,false).positiveEvidence())
+        assertEquals(MessageUnreadStatus(true,null), MessageUnreadStatus(true,false).positiveEvidence())
+        assertEquals(MessageUnreadStatus(null,true), MessageUnreadStatus(false,true).positiveEvidence())
+    }
+
+    @Test fun profileEvidencePreservesUnknownAndDetectsBothChannels() {
+        assertEquals(MessageUnreadStatus(true,false),
+            MessageUnreadStatus(false,false).withProfileEvidence(MessageUnreadStatus(true,null)))
+        assertEquals(MessageUnreadStatus(false,true),
+            MessageUnreadStatus(false,false).withProfileEvidence(MessageUnreadStatus(null,true)))
+        assertEquals(MessageUnreadStatus(null,true),
+            MessageUnreadStatus().withProfileEvidence(MessageUnreadStatus(null,true)))
+        assertEquals(MessageUnreadStatus(true,null),
+            MessageUnreadStatus(true,null).withProfileEvidence(null))
+        assertEquals(MessageUnreadStatus(false,false),
+            MessageUnreadStatus(false,false).withProfileEvidence(MessageUnreadStatus()))
+    }
+
     @Test fun statusSplitsChannelsAndDistinguishesMissingData() {
         fun parse(notice: String) = ProfileApiParser.parseMessageUnreadStatus(
             """{"Variables":{"member_uid":"42","notice":$notice}}""", "42"

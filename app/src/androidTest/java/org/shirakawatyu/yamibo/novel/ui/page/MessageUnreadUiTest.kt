@@ -9,6 +9,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.navigation.compose.rememberNavController
+import org.shirakawatyu.yamibo.novel.R
+import org.shirakawatyu.yamibo.novel.bean.forum.MessageUnreadStatus
+import org.shirakawatyu.yamibo.novel.global.GlobalData
+import org.shirakawatyu.yamibo.novel.ui.vm.BottomNavBarVM
+import org.shirakawatyu.yamibo.novel.ui.widget.BottomNavBar
+import org.shirakawatyu.yamibo.novel.util.LocalLanguageMode
+import org.shirakawatyu.yamibo.novel.util.LanguageModeUtil
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -50,6 +60,74 @@ class MessageUnreadUiTest {
         compose.onNodeWithText("提醒").performClick()
         compose.onAllNodesWithContentDescription("未读", useUnmergedTree=true).assertCountEquals(4)
         capture("message-notice-preview.png")
+    }
+
+    @Test fun unreadUpdatesBothRealEntryBadgesAndDoesNotLeakAccounts() {
+        val uid = "999999991"
+        val oldUid = GlobalData.currentUid
+        val oldGeneration = GlobalData.sessionGeneration
+        val oldUnread = MessageUnreadStatus(GlobalData.hasNewPrivateMessage, GlobalData.hasNewNotice)
+        val generation = oldGeneration + 1
+        val vm = BottomNavBarVM()
+        val unreadLabel = "\u4e3b\u9875\uff0c\u6709\u672a\u8bfb\u6d88\u606f"
+        val profileBadge = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "\u6709\u672a\u8bfb\u6d88\u606f")
+        try {
+            compose.runOnIdle {
+                GlobalData.sessionGeneration = generation
+                GlobalData.currentUid = uid
+                GlobalData.updateMessageBadge(uid, MessageUnreadStatus(false, false), generation, 1)
+            }
+            compose.setContent {
+                _300文学Theme {
+                    val nav = rememberNavController()
+                    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                        ProfileActionButton("\u6d88\u606f", R.drawable.ic_mine_message, {}, showNewBadge = vm.hasNewMessage)
+                        Spacer(Modifier.weight(1f))
+                        CompositionLocalProvider(LocalLanguageMode provides LanguageModeUtil.SIMPLIFIED) {
+                            BottomNavBar(nav, "MinePage", vm)
+                        }
+                    }
+                }
+            }
+            fun assertBadges(visible: Boolean) {
+                if (visible) {
+                    compose.onNodeWithContentDescription(unreadLabel, useUnmergedTree = true).assertExists()
+                    compose.onNode(profileBadge, useUnmergedTree = true).assertExists()
+                } else {
+                    compose.onNodeWithContentDescription(unreadLabel, useUnmergedTree = true).assertDoesNotExist()
+                    compose.onNode(profileBadge, useUnmergedTree = true).assertDoesNotExist()
+                }
+            }
+            assertBadges(false)
+            compose.runOnIdle {
+                GlobalData.updateMessageBadge(uid, MessageUnreadStatus(null, true), generation, 2)
+            }
+            assertBadges(true)
+            capture("message-entry-unread.png")
+            compose.runOnIdle {
+                GlobalData.updateMessageBadge(uid, MessageUnreadStatus(false, false).positiveEvidence(), generation, 3)
+            }
+            assertBadges(true)
+            compose.runOnIdle {
+                GlobalData.updateMessageBadge(uid, MessageUnreadStatus(true, false), generation, 4)
+            }
+            assertBadges(true)
+            compose.runOnIdle {
+                GlobalData.updateMessageBadge(uid, MessageUnreadStatus(false, false), generation, 5)
+            }
+            assertBadges(false)
+            compose.runOnIdle {
+                GlobalData.updateMessageBadge(uid, MessageUnreadStatus(true, true), generation, 6)
+                GlobalData.currentUid = "999999992"
+            }
+            assertBadges(false)
+        } finally {
+            compose.runOnIdle {
+                GlobalData.sessionGeneration = oldGeneration
+                GlobalData.currentUid = oldUid
+                GlobalData.updateMessageBadge(oldUid, oldUnread, oldGeneration)
+            }
+        }
     }
 
     private fun capture(name: String) {

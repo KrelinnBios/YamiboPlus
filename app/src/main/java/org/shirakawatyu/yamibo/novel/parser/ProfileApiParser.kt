@@ -210,10 +210,11 @@ object ProfileApiParser {
         formhash = preferred.formhash.ifBlank { fallback.formhash },
         hasNewMessage = preferred.hasNewMessage || fallback.hasNewMessage,
         hasNewPrompt = preferred.hasNewPrompt || fallback.hasNewPrompt,
-        unreadStatus = MessageUnreadStatus(
-            fallback.unreadStatus.privateMessage ?: preferred.unreadStatus.privateMessage,
-            fallback.unreadStatus.notice ?: preferred.unreadStatus.notice
-        )
+        unreadStatus = when {
+            preferred.uid.isBlank() -> fallback.unreadStatus
+            preferred.uid == fallback.uid -> fallback.unreadStatus.withProfileEvidence(preferred.unreadStatus)
+            else -> preferred.unreadStatus
+        }
     )
 
     private fun variables(rawJson: String): JSONObject {

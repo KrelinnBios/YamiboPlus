@@ -380,7 +380,7 @@ class YamiboRetrofit {
                 val requestedAt = System.nanoTime()
                 proceedWithDnsRecovery(chain, request).also { response ->
                     response.forumMessageUnreadStatus(uid)?.let { unread ->
-                        GlobalData.updateMessageBadge(uid, unread, generation, requestedAt)
+                        GlobalData.updateMessageBadge(uid, unread.positiveEvidence(), generation, requestedAt)
                     }
                 }
             }

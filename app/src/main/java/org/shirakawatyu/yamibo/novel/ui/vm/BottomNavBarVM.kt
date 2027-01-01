@@ -16,7 +16,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.shirakawatyu.yamibo.novel.bean.forum.MessageUnreadStatus
 import org.shirakawatyu.yamibo.novel.global.GlobalData
 import org.shirakawatyu.yamibo.novel.global.YamiboRetrofit
 import org.shirakawatyu.yamibo.novel.network.ProfileApi
@@ -24,12 +27,28 @@ import org.shirakawatyu.yamibo.novel.parser.ProfileApiParser
 import org.shirakawatyu.yamibo.novel.ui.state.BottomNavBarState
 import org.shirakawatyu.yamibo.novel.util.YamiboSession
 
-// 首次收到路由表示启动或回到前台。主页自己复用资料请求，聊天页退出时再核对。
+// Check on foreground entry, root navigation and message-center transitions.
 internal fun shouldCheckMessageBadge(previous: String?, current: String): Boolean {
-    if (current == "MinePage" || current.startsWith("NativePrivateMessagePage/")) return false
+    if (current.startsWith("NativePrivateMessagePage/")) return false
     return previous == null || current == "NativeMessageCenterPage" ||
-        previous.startsWith("NativePrivateMessagePage/")
+        previous.startsWith("NativePrivateMessagePage/") ||
+        previous == "NativeMessageCenterPage" ||
+        (previous != current && current in setOf("MangaHomePage", "FavoritePage", "BBSPage", "MinePage"))
 }
+
+internal const val MESSAGE_BADGE_POLL_MS = 300_000L
+internal const val MESSAGE_BADGE_TICK_MS = 30_000L
+
+internal fun isMessageBadgeRefreshDue(sameAccount: Boolean, lastAttempt: Long, now: Long, force: Boolean): Boolean =
+    force || !sameAccount || now - lastAttempt >= MESSAGE_BADGE_POLL_MS * 1_000_000L
+
+internal fun shouldForceMessageBadge(previous: String?, current: String): Boolean =
+    previous == null || current == "NativeMessageCenterPage" ||
+        previous == "NativeMessageCenterPage" ||
+        previous.startsWith("NativePrivateMessagePage/")
+
+internal fun shouldPollMessageBadge(route: String?): Boolean =
+    route != null && !route.startsWith("NativePrivateMessagePage/")
 
 class BottomNavBarVM : ViewModel() {
     private val _uiState = MutableStateFlow(BottomNavBarState())
@@ -39,30 +58,54 @@ class BottomNavBarVM : ViewModel() {
     var isMineAtRoot by mutableStateOf(true)
 
     private val profileApi by lazy { YamiboRetrofit.getInstance().create(ProfileApi::class.java) }
+    private val badgeRefreshMutex = Mutex()
+    private var lastBadgeAccount: Pair<String, Long>? = null
+    private var lastBadgeAttemptAt = 0L
     val hasNewMessage: Boolean
         get() = GlobalData.hasNewMessage
 
-    suspend fun refreshMessageBadge() {
+    suspend fun refreshMessageBadge(force: Boolean = true) = badgeRefreshMutex.withLock {
         val uid = GlobalData.currentUid
-        if (uid.isBlank() || !YamiboSession.hasAuthenticationCookie(GlobalData.currentCookie)) {
-            GlobalData.updateMessageBadge(uid, org.shirakawatyu.yamibo.novel.bean.forum.MessageUnreadStatus(false, false))
-            return
-        }
         val generation = GlobalData.sessionGeneration
+        if (uid.isBlank() || uid == "0" || !YamiboSession.hasAuthenticationCookie(GlobalData.currentCookie)) {
+            lastBadgeAccount = null
+            GlobalData.updateMessageBadge(uid, MessageUnreadStatus(false, false), generation)
+            return@withLock
+        }
+        val account = uid to generation
         val requestedAt = System.nanoTime()
-        val unread = try {
-            withContext(Dispatchers.IO) {
-                ProfileApiParser.parseMessageUnreadStatus(profileApi.getUserProfile("no-cache, no-store").string(), uid)
+        if (!isMessageBadgeRefreshDue(lastBadgeAccount == account, lastBadgeAttemptAt, requestedAt, force))
+            return@withLock
+        lastBadgeAccount = account
+        lastBadgeAttemptAt = requestedAt
+
+        val unread = withContext(Dispatchers.IO) {
+            val api = try {
+                profileApi.getUserProfile("no-cache, no-store").use {
+                    ProfileApiParser.parseMessageUnreadStatus(it.string(), uid)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            // 暂时无法核对时不清除已有红点。
-            return
+            // The non-mutating member profile may expose unread markers omitted by
+            // the mobile API. Never open the notice list just to check for unread.
+            if (api?.privateMessage == true && api.notice == true) api
+            else {
+                val html = try {
+                    profileApi.getUserProfileHtml().use {
+                        ProfileApiParser.parseProfileHtml(it.string())
+                    }.takeIf { it.uid == uid }?.unreadStatus
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                (api ?: MessageUnreadStatus()).withProfileEvidence(html)
+            }
         }
-        if (unread != null) {
-            GlobalData.updateMessageBadge(uid, unread, generation, requestedAt)
-        }
+        GlobalData.updateMessageBadge(uid, unread, generation, requestedAt)
     }
 
     /**

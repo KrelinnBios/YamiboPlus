@@ -176,10 +176,9 @@ fun NativeMinePage(
         AutoSignManager.getTodaySignStatus()
     }
     val owner = LocalLifecycleOwner.current
-    LaunchedEffect(owner, viewModel, bottomNavBarVM) {
-        var previousProfile = state.profile
+    LaunchedEffect(owner, viewModel) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            // 首次加载和下拉刷新已有资料请求。只有恢复旧主页时才单独核对红点。
+            // Refresh sign-in state at the date boundary; badge checks are centralized.
             val current = viewModel.uiState.value
             val today = AutoSignManager.getServerTodayPublic()
             if (current.profile != null && lastSignStatusRefreshDate.value != today) {
@@ -187,10 +186,6 @@ fun NativeMinePage(
                 lastSignStatusRefreshDate.value = today
                 AutoSignManager.getTodaySignStatus()
             }
-            if (current.profile != null && current.profile === previousProfile && !current.isLoading) {
-                bottomNavBarVM.refreshMessageBadge()
-            }
-            viewModel.uiState.collect { previousProfile = it.profile }
         }
     }
     LaunchedEffect(bottomNavBarVM) {

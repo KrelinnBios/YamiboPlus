@@ -149,6 +149,9 @@ import org.shirakawatyu.yamibo.novel.ui.theme.effectiveScheme
 import org.shirakawatyu.yamibo.novel.ui.theme.yamiboComponentColors
 import org.shirakawatyu.yamibo.novel.ui.vm.BottomNavBarVM
 import org.shirakawatyu.yamibo.novel.ui.vm.shouldCheckMessageBadge
+import org.shirakawatyu.yamibo.novel.ui.vm.shouldForceMessageBadge
+import org.shirakawatyu.yamibo.novel.ui.vm.shouldPollMessageBadge
+import org.shirakawatyu.yamibo.novel.ui.vm.MESSAGE_BADGE_TICK_MS
 import org.shirakawatyu.yamibo.novel.ui.vm.ViewModelFactory
 import org.shirakawatyu.yamibo.novel.ui.widget.BottomNavBar
 import org.shirakawatyu.yamibo.novel.ui.widget.YamiboToastHost
@@ -646,13 +649,22 @@ fun App(webChromeClient: WebChromeClient) {
                         val bottomNavBarVM: BottomNavBarVM = viewModel(stateOwner!!)
                         val accountUid = GlobalData.currentUid
                         LaunchedEffect(lifecycleOwner, accountUid, isNetworkAvailable, navController) {
-                            if (!isNetworkAvailable && accountUid.isNotBlank()) return@LaunchedEffect
+                            if (!isNetworkAvailable || accountUid.isBlank() || accountUid == "0") return@LaunchedEffect
                             lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+                                // Only poll while active and share the rate limit with navigation.
+                                launch {
+                                    while (true) {
+                                        delay(MESSAGE_BADGE_TICK_MS)
+                                        if (shouldPollMessageBadge(navController.currentDestination?.route)) {
+                                            bottomNavBarVM.refreshMessageBadge(force = false)
+                                        }
+                                    }
+                                }
                                 var previous: String? = null
                                 navController.currentBackStackEntryFlow.collect { entry ->
                                     val route = entry.destination.route ?: return@collect
                                     if (shouldCheckMessageBadge(previous, route)) {
-                                        bottomNavBarVM.refreshMessageBadge()
+                                        bottomNavBarVM.refreshMessageBadge(force = shouldForceMessageBadge(previous, route))
                                     }
                                     previous = route
                                 }
